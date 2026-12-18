@@ -23,7 +23,7 @@ class PnkPackerTest {
                 romfsEntries = listOf("Kowloon/Content/Paks/pakchunk0-Switch.pak", "Kowloon/Content/Shaders/base.ushaderbytecode"),
                 engineFamily = "ue4",
             )
-            assertEquals(2, shaderRes.shaderCount)
+            assertEquals(2, shaderRes.shaderEntryCount)
 
             val spec = PnkBuildSpec(
                 titleId = "0100DC20244AE000",
@@ -54,6 +54,14 @@ class PnkPackerTest {
                 assertTrue(kit.contains("profile = { sha256 = \""))
                 assertTrue(kit.contains("shaders = { sha256 = \""))
                 assertFalse(kit.contains("\r"))
+
+                val runtimeEntry = zf.getEntry("profile/runtime.toml")
+                assertTrue(runtimeEntry != null)
+                val runtimeText = zf.getInputStream(runtimeEntry).bufferedReader(Charsets.UTF_8).readText()
+                assertTrue(runtimeText.contains("mem_reserve = 4294967296"))
+                assertTrue(runtimeText.contains("[pacing]"))
+                assertTrue(runtimeText.contains("[display_defaults]"))
+                assertTrue(runtimeText.contains("[metadata]"))
 
                 val shaderMap = zf.getEntry("shaders/base/shader_map.tsv")
                 assertTrue(shaderMap != null)

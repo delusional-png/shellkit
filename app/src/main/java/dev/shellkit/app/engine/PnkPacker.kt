@@ -77,7 +77,7 @@ object PnkPacker {
 
         val payload = linkedMapOf<String, ByteArray>()
         payload["compat.toml"] = buildCompatToml(spec).toByteArray(Charsets.UTF_8)
-        payload["profile/runtime.toml"] = buildRuntimeToml(spec).toByteArray(Charsets.UTF_8)
+        payload["profile/runtime.toml"] = buildRuntimeToml(spec, titleId).toByteArray(Charsets.UTF_8)
         payload["shaders/base/shader_map.tsv"] = normalizeShaderMap(spec.shaderIndexTsv).toByteArray(Charsets.UTF_8)
 
         for ((path, bytes) in spec.extraFiles) {
@@ -190,7 +190,7 @@ object PnkPacker {
     }
 
     /**
-     * Canonical sha256sum-style module digest matching davdxpx/peanuts-kits validate_kits.py.
+     * Canonical sha256sum-style module digest matching davdxpx/peanuts-kits.
      */
     fun computeModuleDigests(payload: Map<String, ByteArray>): Map<String, String> {
         val digests = linkedMapOf<String, String>()
@@ -288,40 +288,128 @@ object PnkPacker {
         return normalizeLf(sb.toString())
     }
 
-    private fun buildRuntimeToml(spec: PnkBuildSpec): String {
+    /**
+     * Emits phase-0 pnk-runtime/1 schema matching davdxpx/peanuts-kits (profile_schema = 8).
+     */
+    private fun buildRuntimeToml(spec: PnkBuildSpec, titleId: String): String {
         val engine = normalizeEngine(spec.engineFamily)
+        val ver = normalizeVersion(spec.gameVersion)
+        val mainId = normalizeBuildId(spec.buildId).lowercase(Locale.US)
         val preset = when (engine) {
             "ue4" -> "ue4_lean_v1"
             "ue5" -> "ue5_lean_v1"
             "unity" -> "unity_default_v1"
+            "nintendo" -> "nintendo_sead_v1"
             else -> "default"
         }
+        val runtimeFamily = when (engine) {
+            "nintendo" -> "nintendo_sead"
+            else -> engine
+        }
+        val marker = spec.romfsMarker?.takeIf { it.isNotBlank() } ?: ""
+
         return normalizeLf(
             buildString {
-                append("format = \"pnk-runtime/1\"\n\n")
+                append("format = \"pnk-runtime/1\"\n")
+                append("driver_rules = []\n")
+                append("options = []\n\n")
+
                 append("[engine]\n")
-                append("family = \"$engine\"\n")
+                append("family = \"$runtimeFamily\"\n")
                 append("preset = \"$preset\"\n\n")
+
                 append("[memory]\n")
-                append("app_pool_bytes = 0xCD500000\n")
-                append("heap_size_bytes = 0x40000000\n")
-                append("stack_size_kb = 1024\n")
-                append("mem_mode = \"standard\"\n\n")
+                append("mem_reserve = 4294967296\n")
+                append("mem_alias = 268435456\n")
+                append("sys_resource = 268435456\n")
+                append("app_pool = 3444572160\n")
+                append("mem_stack = 268435456\n")
+                append("mem_used = 67108864\n")
+                append("address_space_bits = 36\n")
+                append("stdalloc_cap = 0\n")
+                append("mem_map_limit = true\n\n")
+
+                append("[pacing]\n")
+                append("fps_limit = 0\n")
+                append("fps_limit_max = 0\n")
+                append("fps_limit_min = 0\n")
+                append("fps_target = 0\n")
+                append("fps_modes = []\n")
+                append("present_interval = \"game\"\n")
+                append("fps_limit_present = false\n")
+                append("fps_hold = true\n")
+                append("fps_owned_default = false\n")
+                append("fps_step_elapsed = false\n\n")
+
+                append("[display_defaults]\n")
+                append("op_mode = \"auto\"\n")
+                append("perf_mode = \"follow\"\n")
+                append("screen_mode = \"default\"\n")
+                append("screen_mode_free = false\n")
+                append("screen_mode_note = \"\"\n")
+                append("needs_firmware_fonts = false\n")
+                append("movie_nv12_colorspace = 0\n")
+                append("avc_low_latency = true\n\n")
+
                 append("[policies.gpu]\n")
                 append("tex_residency = \"standard\"\n")
-                append("tex_coherency = \"gpu_only\"\n")
+                append("tex_upload_track = \"follow\"\n")
                 append("tex_linger = \"off\"\n")
+                append("tex_soft_mips = 0\n")
+                append("render_pass = \"dynamic\"\n")
                 append("barrier_mode = \"coalesced\"\n")
-                append("pso_prewarm = \"async_seeded\"\n")
-                append("sparse_textures = \"auto\"\n\n")
+                append("pso_prep = \"seeded_and_learned\"\n")
+                append("pso_async = \"async_skip_warm\"\n")
+                append("sparse_textures = \"auto\"\n")
+                append("render_cond = true\n")
+                append("gpu_timestamps = \"segment\"\n")
+                append("image_raw32 = false\n")
+                append("tbuf_copy = true\n")
+                append("mem_fileback = true\n")
+                append("pool_giveback = \"sync\"\n")
+                append("push_desc_qcom_old = true\n")
+                append("sb_gw = false\n")
+                append("fg_grid = false\n")
+                append("fg_compositor_rotate = false\n\n")
+
                 append("[policies.nvn]\n")
-                append("cmd_batching = \"aggressive\"\n")
-                append("dirty_scan = \"off\"\n\n")
+                append("replay_threading = \"worker\"\n")
+                append("dirty_block_kb = 64\n")
+                append("vconv_range = true\n\n")
+
                 append("[policies.host]\n")
                 append("thread_pacing = \"power_save\"\n")
                 append("spin_budget_us = 25\n")
-                append("audio_sync = \"adaptive\"\n")
-                append("fs_prefetch = \"streaming\"\n")
+                append("core_preempt = \"off\"\n")
+                append("alloc_big_align = true\n")
+                append("audio_clock = \"frames\"\n")
+                append("audio_feeder_ring = true\n")
+                append("ikb_appear_delay = 0\n")
+                append("ikb_word_guard = false\n\n")
+
+                append("[policies.power]\n")
+                append("gpu_floor = \"off\"\n")
+                append("adpf = \"hint_only\"\n")
+                append("thermal_cap_30fps = false\n\n")
+
+                append("[metadata]\n")
+                append("title_id = \"$titleId\"\n")
+                append("program_id = \"$titleId\"\n")
+                append("name = \"${escapeToml(spec.gameName)}\"\n")
+                append("package = \"v0\"\n")
+                append("romfs_marker = \"${escapeToml(marker)}\"\n")
+                append("shader_note = \"${escapeToml(spec.gameName)} shaders\"\n")
+                append("baseline = 0\n")
+                append("builds = [\n")
+                append("    \"v0\\t${escapeToml(ver)}\\tmain=$mainId\",\n")
+                append("]\n")
+                append("android_builds = []\n")
+                append("cheats = []\n")
+                append("devtools = []\n")
+                append("graphics_scale = []\n")
+                append("scene_arg = []\n\n")
+
+                append("[legacy_env]\n")
             }
         )
     }
