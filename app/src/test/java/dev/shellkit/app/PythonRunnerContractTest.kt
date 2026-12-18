@@ -9,6 +9,6 @@ class PythonRunnerContractTest {
     @Test
     fun fallbackShaderIndexHasHeader() {
         val empty = ShaderExtractor.emptyIndex("tiger")
-        assertTrue(empty.indexTsv.startsWith("path\tsize\tengine\n"))
+        assertTrue(empty.indexTsv.startsWith("hash\tname\n"))
     }
 }

@@ -5,8 +5,8 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipInputStream
 
-data class ShaderExtractionResult(
-    val shaderCount: Int,
+data class ShaderExtractResult(
+    val shaderEntryCount: Int,
     val indexTsv: String,
     val notes: String,
 )
@@ -22,7 +22,7 @@ object ShaderExtractor {
         engineFamily: String,
         activeToolPacks: List<String>,
         onProgress: (Float, String) -> Unit = { _, _ -> },
-    ): ShaderExtractionResult {
+    ): ShaderExtractResult {
         val rows = mutableListOf("hash\tname")
         var scanned = 0
         var matched = 0
@@ -52,8 +52,8 @@ object ShaderExtractor {
                 append(" with custom packs: ${activeToolPacks.joinToString(", ")}")
             }
         }
-        return ShaderExtractionResult(
-            shaderCount = matched,
+        return ShaderExtractResult(
+            shaderEntryCount = matched,
             indexTsv = rows.joinToString("\n") + "\n",
             notes = note,
         )
@@ -63,7 +63,7 @@ object ShaderExtractor {
         romfsEntries: List<String>,
         engineFamily: String,
         onProgress: (Float, String) -> Unit = { _, _ -> },
-    ): ShaderExtractionResult {
+    ): ShaderExtractResult {
         val rows = mutableListOf("hash\tname")
         var matched = 0
         val total = romfsEntries.size.coerceAtLeast(1)
@@ -83,16 +83,16 @@ object ShaderExtractor {
         } else {
             "Scanned ${romfsEntries.size} RomFS entries for $engineFamily (0 direct shader files; base shader_map.tsv created)."
         }
-        return ShaderExtractionResult(
-            shaderCount = matched,
+        return ShaderExtractResult(
+            shaderEntryCount = matched,
             indexTsv = rows.joinToString("\n") + "\n",
             notes = note,
         )
     }
 
-    fun emptyIndex(engineFamily: String): ShaderExtractionResult {
-        return ShaderExtractionResult(
-            shaderCount = 0,
+    fun emptyIndex(engineFamily: String): ShaderExtractResult {
+        return ShaderExtractResult(
+            shaderEntryCount = 0,
             indexTsv = "hash\tname\n",
             notes = "Baseline shader_map.tsv created for $engineFamily.",
         )
