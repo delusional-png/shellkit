@@ -20,16 +20,19 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
-import dev.shellkit.app.audio.SoundCue
-import dev.shellkit.app.audio.SoundEngine
+import dev.shellkit.app.data.BuildHistoryEntry
+import dev.shellkit.app.data.BuildHistoryStore
 import dev.shellkit.app.data.BuildLogger
 import dev.shellkit.app.data.CacheCategory
 import dev.shellkit.app.data.CacheTracker
+import dev.shellkit.app.data.GameProfileRecipe
 import dev.shellkit.app.data.KeyVault
-import dev.shellkit.app.data.LogEntry
 import dev.shellkit.app.data.LogLevel
+import dev.shellkit.app.data.PipelineCheckpoint
+import dev.shellkit.app.data.PipelineCheckpointStore
 import dev.shellkit.app.data.PipelineRunState
 import dev.shellkit.app.data.PipelineStepState
+import dev.shellkit.app.data.ProfileRecipeManager
 import dev.shellkit.app.data.StepId
 import dev.shellkit.app.data.StepStatus
 import dev.shellkit.app.data.SupportReporter
@@ -37,6 +40,7 @@ import dev.shellkit.app.data.ToolPackInfo
 import dev.shellkit.app.data.ToolPackManager
 import dev.shellkit.app.data.UnsupportedReportInput
 import dev.shellkit.app.data.formatBytes
+import dev.shellkit.app.engine.ContainerSurveyData
 import dev.shellkit.app.engine.DumpFormat
 import dev.shellkit.app.engine.DumpInspector
 import dev.shellkit.app.engine.NativeBridge
@@ -44,16 +48,23 @@ import dev.shellkit.app.engine.PnkBuildSpec
 import dev.shellkit.app.engine.PnkPacker
 import dev.shellkit.app.engine.PythonBridge
 import dev.shellkit.app.engine.ShaderExtractor
+import dev.shellkit.app.engine.SurveyResult
+import dev.shellkit.app.engine.SwitchContainerReader
 import dev.shellkit.app.service.BuildForegroundService
 import dev.shellkit.app.service.NotificationHelper
+import dev.shellkit.app.ui.BatchQueueItem
+import dev.shellkit.app.ui.QueueItemStatus
 import dev.shellkit.app.ui.SelectedDump
 import dev.shellkit.app.ui.ShellKitApp
 import dev.shellkit.app.ui.theme.ShellKitTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 
 class MainActivity : ComponentActivity() {
 
@@ -61,19 +72,29 @@ class MainActivity : ComponentActivity() {
     private lateinit var cacheTracker: CacheTracker
     private lateinit var buildLogger: BuildLogger
     private lateinit var toolPackManager: ToolPackManager
-    private lateinit var soundEngine: SoundEngine
+    private lateinit var recipeManager: ProfileRecipeManager
+    private lateinit var historyStore: BuildHistoryStore
+    private lateinit var checkpointStore: PipelineCheckpointStore
+
+    private var activeBuildJob: Job? = null
 
     private var keyStatus by mutableStateOf(KeyVault(File("")).status())
     private var storageSnapshot by mutableStateOf(CacheTracker(File(""), File("")).scan())
     private var pipelineState by mutableStateOf(PipelineRunState(isPreviewMode = false))
-    private var logEntries by mutableStateOf<List<LogEntry>>(emptyList())
+    private var hasLogs by mutableStateOf(false)
+    private var historyEntries by mutableStateOf<List<BuildHistoryEntry>>(emptyList())
+    private var pendingCheckpoint by mutableStateOf<PipelineCheckpoint?>(null)
+    private var batchQueue by mutableStateOf<List<BatchQueueItem>>(emptyList())
     private var toolPacks by mutableStateOf<List<ToolPackInfo>>(emptyList())
+    private var recipes by mutableStateOf<List<GameProfileRecipe>>(emptyList())
     private var baseDump by mutableStateOf<SelectedDump?>(null)
     private var updateDump by mutableStateOf<SelectedDump?>(null)
-    private var soundMuted by mutableStateOf(false)
     private var autoCleanCache by mutableStateOf(true)
     private var showTour by mutableStateOf(false)
     private var statusBanner by mutableStateOf<String?>(null)
+
+    private var verifiedDumpKey by mutableStateOf<String?>(null)
+    private var lastBuiltDumpKey by mutableStateOf<String?>(null)
 
     private val prefs by lazy { getSharedPreferences("shellkit_prefs", Context.MODE_PRIVATE) }
 
@@ -89,10 +110,8 @@ class MainActivity : ComponentActivity() {
             val result = keyVault.importKeys(text)
             keyStatus = keyVault.status()
             statusBanner = if (result.isReady) {
-                soundEngine.play(SoundCue.STEP_DONE)
                 "Imported prod.keys (${result.validKeyCount} keys verified)."
             } else {
-                soundEngine.play(SoundCue.BUILD_ERROR)
                 result.errorMessage ?: "Could not validate prod.keys."
             }
         }
@@ -102,7 +121,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            persistReadGrant(uri)
             baseDump = resolveDump(uri)
+            verifiedDumpKey = null
+            lastBuiltDumpKey = null
+            pipelineState = PipelineRunState(isPreviewMode = false)
             statusBanner = null
         }
     }
@@ -112,7 +135,21 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             updateDump = resolveDump(uri)
+            lastBuiltDumpKey = null
             statusBanner = null
+        }
+    }
+
+    private val pickBatchQueueLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val queued = uris.map { uri ->
+                persistReadGrant(uri)
+                BatchQueueItem(dump = resolveDump(uri), status = QueueItemStatus.QUEUED)
+            }
+            batchQueue = queued
+            statusBanner = "Added ${queued.size} game(s) to Batch Queue. Tap Run Queue to start."
         }
     }
 
@@ -126,15 +163,27 @@ class MainActivity : ComponentActivity() {
                 toolPackManager.importPack(name, stream)
             } ?: Result.failure(IllegalStateException("Could not open selected file."))
             toolPacks = toolPackManager.listPacks()
+            lastBuiltDumpKey = null
             statusBanner = result.fold(
-                onSuccess = {
-                    soundEngine.play(SoundCue.STEP_DONE)
-                    "Imported tool pack: ${it.name} (${formatBytes(it.sizeBytes)})."
-                },
-                onFailure = {
-                    soundEngine.play(SoundCue.BUILD_ERROR)
-                    it.message ?: "Failed to import tool pack."
-                }
+                onSuccess = { "Imported tool pack: ${it.name} (${formatBytes(it.sizeBytes)})." },
+                onFailure = { it.message ?: "Failed to import tool pack." }
+            )
+        }
+    }
+
+    private val pickRecipeLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val doc = DocumentFile.fromSingleUri(this, uri)
+            val name = doc?.name ?: "custom_game.skrecipe"
+            val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+            val result = recipeManager.importRecipe(name, text)
+            recipes = recipeManager.listRecipes()
+            lastBuiltDumpKey = null
+            statusBanner = result.fold(
+                onSuccess = { "Imported game profile recipe: ${it.name}." },
+                onFailure = { it.message ?: "Failed to import recipe." }
             )
         }
     }
@@ -159,15 +208,18 @@ class MainActivity : ComponentActivity() {
             loadEnabledIds = { prefs.getStringSet("enabled_tool_packs", emptySet()) ?: emptySet() },
             saveEnabledIds = { set -> prefs.edit().putStringSet("enabled_tool_packs", set).apply() },
         )
-        soundEngine = SoundEngine(this)
+        recipeManager = ProfileRecipeManager(File(filesDir, "shellkit_store/recipes"))
+        historyStore = BuildHistoryStore(File(filesDir, "shellkit_store/build_history.tsv"))
+        checkpointStore = PipelineCheckpointStore(File(filesDir, "shellkit_store/pipeline_checkpoint.properties"))
 
-        soundMuted = prefs.getBoolean("sound_muted", false)
-        soundEngine.isMuted = soundMuted
         autoCleanCache = prefs.getBoolean("auto_clean_cache", true)
         showTour = !prefs.getBoolean("tour_completed", false)
         keyStatus = keyVault.status()
         storageSnapshot = cacheTracker.scan()
         toolPacks = toolPackManager.listPacks()
+        recipes = recipeManager.listRecipes()
+        historyEntries = historyStore.listEntries()
+        pendingCheckpoint = checkpointStore.load()
 
         requestNotificationPermissionIfNeeded()
 
@@ -177,11 +229,15 @@ class MainActivity : ComponentActivity() {
                     keyStatus = keyStatus,
                     storage = storageSnapshot,
                     pipeline = pipelineState,
-                    logEntries = logEntries,
+                    hasLogs = hasLogs,
+                    historyEntries = historyEntries,
+                    pendingCheckpoint = pendingCheckpoint,
+                    batchQueue = batchQueue,
                     toolPacks = toolPacks,
+                    recipes = recipes,
                     baseDump = baseDump,
                     updateDump = updateDump,
-                    soundMuted = soundMuted,
+                    isBaseAlreadyVerified = baseDump != null && verifiedDumpKey == dumpFingerprint(baseDump!!),
                     autoCleanCache = autoCleanCache,
                     showTour = showTour,
                     statusBanner = statusBanner,
@@ -190,11 +246,6 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putBoolean("tour_completed", true).apply()
                     },
                     onReplayTour = { showTour = true },
-                    onToggleMute = {
-                        soundMuted = !soundMuted
-                        soundEngine.isMuted = soundMuted
-                        prefs.edit().putBoolean("sound_muted", soundMuted).apply()
-                    },
                     onToggleAutoClean = { enabled ->
                         autoCleanCache = enabled
                         prefs.edit().putBoolean("auto_clean_cache", enabled).apply()
@@ -202,39 +253,73 @@ class MainActivity : ComponentActivity() {
                     onPickKeys = { pickKeysLauncher.launch(arrayOf("*/*")) },
                     onPickBaseDump = { pickBaseLauncher.launch(arrayOf("*/*")) },
                     onPickUpdateDump = { pickUpdateLauncher.launch(arrayOf("*/*")) },
-                    onClearUpdateDump = { updateDump = null },
+                    onClearUpdateDump = {
+                        updateDump = null
+                        lastBuiltDumpKey = null
+                    },
+                    onPickBatchQueue = { pickBatchQueueLauncher.launch(arrayOf("*/*")) },
+                    onRunBatchQueue = { runBatchQueue() },
+                    onClearBatchQueue = {
+                        batchQueue = emptyList()
+                        statusBanner = "Cleared batch queue."
+                    },
                     onRefreshStorage = { storageSnapshot = cacheTracker.scan() },
                     onClearCategory = { category ->
                         val freed = cacheTracker.clearCategory(category)
                         storageSnapshot = cacheTracker.scan()
-                        soundEngine.play(SoundCue.CACHE_CLEARED)
                         statusBanner = "Cleared ${category.label} (${formatBytes(freed)} freed)."
                     },
                     onClearAllCache = {
                         val freed = cacheTracker.clearAllCache()
                         storageSnapshot = cacheTracker.scan()
-                        soundEngine.play(SoundCue.CACHE_CLEARED)
                         statusBanner = "Cleared temporary cache (${formatBytes(freed)} freed)."
                     },
-                    onStartPipeline = { runRealPipeline(verifyOnly = false) },
-                    onVerifyDumpOnly = { runRealPipeline(verifyOnly = true) },
+                    onStartPipeline = {
+                        val dump = baseDump ?: return@ShellKitApp
+                        activeBuildJob = lifecycleScope.launch {
+                            executeSingleBuild(dump, verifyOnly = false, resumeFrom = null, suppressNotification = false)
+                        }
+                    },
+                    onVerifyDumpOnly = {
+                        val dump = baseDump ?: return@ShellKitApp
+                        activeBuildJob = lifecycleScope.launch {
+                            executeSingleBuild(dump, verifyOnly = true, resumeFrom = null, suppressNotification = true)
+                        }
+                    },
+                    onStopPipeline = { stopActiveBuild() },
+                    onResumeCheckpoint = { resumeInterruptedBuild() },
+                    onDiscardCheckpoint = {
+                        checkpointStore.clear()
+                        pendingCheckpoint = null
+                        statusBanner = "Discarded saved build checkpoint."
+                    },
                     onImportToolPack = { pickToolPackLauncher.launch(arrayOf("*/*")) },
+                    onImportRecipe = { pickRecipeLauncher.launch(arrayOf("*/*")) },
                     onToggleToolPack = { id, enabled ->
                         toolPackManager.setEnabled(id, enabled)
                         toolPacks = toolPackManager.listPacks()
+                        lastBuiltDumpKey = null
                     },
                     onDeleteToolPack = { id ->
                         toolPackManager.deletePack(id)
                         toolPacks = toolPackManager.listPacks()
+                        lastBuiltDumpKey = null
                         statusBanner = "Removed tool pack: $id"
+                    },
+                    onDeleteRecipe = { id ->
+                        recipeManager.deleteCustomRecipe(id)
+                        recipes = recipeManager.listRecipes()
+                        lastBuiltDumpKey = null
+                        statusBanner = "Removed game recipe: $id"
                     },
                     onResetToolPacks = {
                         val removed = toolPackManager.resetToBuiltIn()
                         toolPacks = toolPackManager.listPacks()
+                        lastBuiltDumpKey = null
                         statusBanner = "Reset to built-in tools ($removed custom pack(s) removed)."
                     },
-                    onCopyLogs = { text -> copyToClipboard("ShellKit Logs", text) },
-                    onShareLogs = { text -> sharePlainText("ShellKit Build Log", text) },
+                    onCopyLogs = { copyToClipboard("ShellKit Logs", buildLogger.exportText()) },
+                    onShareLogs = { sharePlainText("ShellKit Build Log", buildLogger.exportText()) },
                     onRequestSupport = { report ->
                         val url = SupportReporter.buildIssueUrl(report)
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -243,8 +328,17 @@ class MainActivity : ComponentActivity() {
                         copyToClipboard("ShellKit Support Report", SupportReporter.buildSanitizedBody(report))
                     },
                     onShareCompletedPnk = { fileName -> shareExportedPnk(fileName) },
+                    onDeleteHistoryEntry = { entry -> deleteHistoryEntry(entry) },
                 )
             }
+        }
+    }
+
+    private fun persistReadGrant(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            // Non-persistable URI still works for the active session.
         }
     }
 
@@ -260,10 +354,87 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun runRealPipeline(verifyOnly: Boolean) {
-        val dump = baseDump ?: return
-        lifecycleScope.launch {
+    private fun dumpFingerprint(dump: SelectedDump): String {
+        val packSig = toolPackManager.activePacks().joinToString(",") { it.id }
+        val recipeSig = recipeManager.listRecipes().size
+        return "${dump.uri}|${dump.sizeBytes}|$packSig|$recipeSig"
+    }
+
+    private fun stopActiveBuild() {
+        activeBuildJob?.cancel()
+        activeBuildJob = null
+        BuildForegroundService.stop(this)
+        pipelineState = pipelineState.copy(isRunning = false)
+        pendingCheckpoint = checkpointStore.load()
+        statusBanner = if (pendingCheckpoint != null) {
+            "Build paused. Tap Resume Build when ready to continue."
+        } else {
+            "Build stopped."
+        }
+    }
+
+    private fun resumeInterruptedBuild() {
+        val cp = pendingCheckpoint ?: return
+        val dump = SelectedDump(
+            uri = Uri.parse(cp.dumpUriString),
+            displayName = cp.dumpDisplayName,
+            sizeBytes = cp.dumpSizeBytes,
+        )
+        baseDump = dump
+        lastBuiltDumpKey = null
+        activeBuildJob = lifecycleScope.launch {
+            executeSingleBuild(dump, verifyOnly = false, resumeFrom = cp, suppressNotification = false)
+        }
+    }
+
+    private fun runBatchQueue() {
+        if (pipelineState.isRunning || batchQueue.isEmpty()) return
+        activeBuildJob = lifecycleScope.launch {
+            var builtCount = 0
+            var skippedCount = 0
+            val mutable = batchQueue.toMutableList()
+            for (idx in mutable.indices) {
+                if (mutable[idx].status != QueueItemStatus.QUEUED) continue
+                mutable[idx] = mutable[idx].copy(status = QueueItemStatus.RUNNING)
+                batchQueue = mutable.toList()
+                baseDump = mutable[idx].dump
+                val outcome = executeSingleBuild(
+                    dump = mutable[idx].dump,
+                    verifyOnly = false,
+                    resumeFrom = null,
+                    suppressNotification = true,
+                )
+                mutable[idx] = mutable[idx].copy(status = outcome)
+                batchQueue = mutable.toList()
+                if (outcome == QueueItemStatus.BUILT) builtCount += 1 else skippedCount += 1
+            }
+            val msg = "Batch finished: $builtCount built, $skippedCount unsupported/failed."
+            statusBanner = msg
+            NotificationHelper.showResultNotification(this@MainActivity, "ShellKit Batch Complete", msg)
+        }
+    }
+
+    private suspend fun executeSingleBuild(
+        dump: SelectedDump,
+        verifyOnly: Boolean,
+        resumeFrom: PipelineCheckpoint?,
+        suppressNotification: Boolean,
+    ): QueueItemStatus {
+        if (pipelineState.isRunning) return QueueItemStatus.QUEUED
+
+        val fp = dumpFingerprint(dump)
+        if (verifyOnly && verifiedDumpKey == fp) {
+            statusBanner = "This dump is already verified. Select a new ROM dump to verify again."
+            return QueueItemStatus.BUILT
+        }
+        if (!verifyOnly && resumeFrom == null && lastBuiltDumpKey == fp) {
+            statusBanner = "Already processed this dump. Select a new ROM dump or import a Tool Pack/Recipe to run again."
+            return QueueItemStatus.BUILT
+        }
+
+        try {
             buildLogger.startNewRun(if (verifyOnly) "verify-${dump.displayName}" else dump.displayName)
+            hasLogs = true
             appendLog(LogLevel.INFO, "engine", "Native backend: ${NativeBridge.backendLabel}")
             appendLog(LogLevel.INFO, "python", "Embedded runtime: ${PythonBridge.runtimeLabel()}")
             val activePackNames = toolPackManager.activePacks().map { it.name }
@@ -272,6 +443,14 @@ class MainActivity : ComponentActivity() {
             }
 
             val steps = StepId.entries.map { PipelineStepState(it) }.toMutableList()
+            val startAfter = resumeFrom?.completedStepIndex ?: -1
+            if (startAfter >= 0) {
+                appendLog(LogLevel.INFO, "resume", "Resuming build after step ${startAfter + 1}")
+                for (i in 0..minOf(startAfter, steps.lastIndex)) {
+                    steps[i] = steps[i].copy(status = StepStatus.COMPLETED, detail = "Restored from checkpoint")
+                }
+            }
+
             pipelineState = PipelineRunState(
                 isRunning = true,
                 isPreviewMode = false,
@@ -279,135 +458,261 @@ class MainActivity : ComponentActivity() {
                 steps = steps.toList(),
             )
 
-            // Step 1: Streaming ROM dump integrity verification
-            val t0 = System.currentTimeMillis()
-            BuildForegroundService.updateProgress(
-                this@MainActivity,
-                if (verifyOnly) "Verifying ${dump.displayName}" else "Building ${dump.displayName}",
-                "1/6: Verify Dump Integrity",
-                0,
-                steps.size,
-            )
-            steps[0] = steps[0].copy(status = StepStatus.RUNNING, detail = "Streaming header & NCA SHA-256...", progress = 0f)
-            pipelineState = pipelineState.copy(steps = steps.toList())
+            // Step 1: Streaming ROM dump integrity verification (never notifies on verifyOnly)
+            var dumpFormat = when {
+                dump.displayName.lowercase().endsWith(".nup") -> DumpFormat.NUP_ARCHIVE
+                dump.displayName.lowercase().endsWith(".xci") -> DumpFormat.XCI_HEAD
+                dump.displayName.lowercase().endsWith(".nsp") -> DumpFormat.NSP_PFS0
+                else -> DumpFormat.UNKNOWN
+            }
+            var detectedTitleId: String? = resumeFrom?.titleId?.ifBlank { null }
+            var ncaNames: List<String> = emptyList()
 
-            val integrity = withContext(Dispatchers.IO) {
-                contentResolver.openInputStream(dump.uri)?.use { stream ->
-                    DumpInspector.verifyIntegrity(
-                        fileName = dump.displayName,
-                        fileSizeBytes = dump.sizeBytes,
-                        inputStream = stream,
-                        onProgress = { pct, msg ->
-                            runOnUiThread {
-                                steps[0] = steps[0].copy(progress = pct, detail = msg)
-                                pipelineState = pipelineState.copy(steps = steps.toList())
+            if (startAfter < 0) {
+                val t0 = System.currentTimeMillis()
+                if (!verifyOnly) {
+                    BuildForegroundService.updateProgress(
+                        this@MainActivity,
+                        "Building ${dump.displayName}",
+                        "1/6: Verify Dump Integrity",
+                        0,
+                        steps.size,
+                    )
+                }
+                steps[0] = steps[0].copy(status = StepStatus.RUNNING, detail = "Streaming header & NCA SHA-256...", progress = 0f)
+                pipelineState = pipelineState.copy(steps = steps.toList())
+
+                val integrity = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(dump.uri)?.use { stream ->
+                        DumpInspector.verifyIntegrity(
+                            fileName = dump.displayName,
+                            fileSizeBytes = dump.sizeBytes,
+                            inputStream = stream,
+                            onProgress = { pct, msg ->
+                                runOnUiThread {
+                                    steps[0] = steps[0].copy(progress = pct, detail = msg)
+                                    pipelineState = pipelineState.copy(steps = steps.toList())
+                                }
+                            }
+                        )
+                    }
+                }
+
+                val dur0 = System.currentTimeMillis() - t0
+                if (integrity == null || !integrity.passed) {
+                    val err = integrity?.summary ?: "Could not open selected file."
+                    steps[0] = steps[0].copy(status = StepStatus.FAILED, detail = err, progress = null, durationMs = dur0)
+                    appendLog(LogLevel.ERROR, "integrity", err)
+                    integrity?.ncaResults?.filter { !it.passed }?.forEach { bad ->
+                        appendLog(LogLevel.ERROR, "nca", "${bad.name}: ${bad.note}")
+                    }
+                    pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), errorSummary = err)
+                    if (!verifyOnly) {
+                        BuildForegroundService.stop(this@MainActivity)
+                        if (!suppressNotification) {
+                            NotificationHelper.showResultNotification(this@MainActivity, "Build Failed", err)
+                        }
+                    }
+                    storageSnapshot = cacheTracker.scan()
+                    statusBanner = err
+                    return QueueItemStatus.FAILED
+                }
+
+                dumpFormat = integrity.format
+                detectedTitleId = integrity.detectedTitleId
+                ncaNames = integrity.ncaResults.map { it.name }
+                verifiedDumpKey = fp
+
+                steps[0] = steps[0].copy(status = StepStatus.COMPLETED, detail = integrity.summary, progress = null, durationMs = dur0)
+                appendLog(LogLevel.INFO, "integrity", "${integrity.format.label}: ${integrity.summary}")
+                pipelineState = pipelineState.copy(steps = steps.toList())
+
+                if (verifyOnly) {
+                    pipelineState = pipelineState.copy(isRunning = false)
+                    storageSnapshot = cacheTracker.scan()
+                    statusBanner = integrity.summary
+                    return QueueItemStatus.BUILT
+                }
+
+                saveCheckpoint(
+                    PipelineCheckpoint(
+                        dumpUriString = dump.uri.toString(),
+                        dumpDisplayName = dump.displayName,
+                        dumpSizeBytes = dump.sizeBytes,
+                        completedStepIndex = 0,
+                        titleId = detectedTitleId.orEmpty(),
+                    )
+                )
+            }
+
+            // Step 2: Prepare / Direct Streaming Source
+            if (startAfter < 1) {
+                val t1 = System.currentTimeMillis()
+                BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "2/6: Prepare .nup Source", 1, steps.size)
+                val nupMsg = if (dumpFormat == DumpFormat.NUP_ARCHIVE) {
+                    "Reusing .nup directly in place (0 B copied)"
+                } else {
+                    "Streaming directly from ${dumpFormat.label} with prod.keys (0 B unpacked)"
+                }
+                steps[1] = steps[1].copy(status = StepStatus.RUNNING, detail = nupMsg)
+                pipelineState = pipelineState.copy(steps = steps.toList())
+                delay(120)
+                steps[1] = steps[1].copy(status = StepStatus.COMPLETED, durationMs = System.currentTimeMillis() - t1)
+                appendLog(LogLevel.INFO, "nup", nupMsg)
+                pipelineState = pipelineState.copy(steps = steps.toList())
+
+                saveCheckpoint(
+                    PipelineCheckpoint(
+                        dumpUriString = dump.uri.toString(),
+                        dumpDisplayName = dump.displayName,
+                        dumpSizeBytes = dump.sizeBytes,
+                        completedStepIndex = 1,
+                        titleId = detectedTitleId.orEmpty(),
+                    )
+                )
+            }
+
+            // Step 3: Survey ExeFS, NACP, Cover Art & RomFS (supports .nup, .xci, .nsp + Game Recipes!)
+            var extractedIconPath = ""
+            var matchedRecipe: GameProfileRecipe? = null
+
+            val survey: SurveyResult = if (startAfter >= 2 && resumeFrom != null && resumeFrom.engineFamily.isNotBlank()) {
+                SurveyResult(
+                    titleId = resumeFrom.titleId.ifBlank { "0100000000000000" },
+                    gameName = resumeFrom.gameName.ifBlank { dump.displayName },
+                    gameVersion = resumeFrom.gameVersion.ifBlank { "v0" },
+                    buildId = "survey-ready",
+                    engineFamily = resumeFrom.engineFamily,
+                    romfsMarker = resumeFrom.romfsMarker.ifBlank { null },
+                    is64Bit = true,
+                    supported = true,
+                    unsupportedReason = null,
+                    activeToolPacks = activePackNames,
+                )
+            } else {
+                val t2 = System.currentTimeMillis()
+                BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "3/6: Survey ExeFS & --heads", 2, steps.size)
+                steps[2] = steps[2].copy(status = StepStatus.RUNNING, detail = "Reading NACP, ExeFS & RomFS markers...")
+                pipelineState = pipelineState.copy(steps = steps.toList())
+
+                val containerInfo: ContainerSurveyData? = withContext(Dispatchers.IO) {
+                    if (dumpFormat == DumpFormat.XCI_HEAD || dumpFormat == DumpFormat.NSP_PFS0) {
+                        val keyMap = keyVault.loadKeyMap()
+                        contentResolver.openFileDescriptor(dump.uri, "r")?.use { pfd ->
+                            FileInputStream(pfd.fileDescriptor).use { fis ->
+                                SwitchContainerReader.inspectContainer(fis.channel, dumpFormat, keyMap)
                             }
                         }
-                    )
-                }
-            }
-
-            val dur0 = System.currentTimeMillis() - t0
-            if (integrity == null || !integrity.passed) {
-                val err = integrity?.summary ?: "Could not open selected file."
-                steps[0] = steps[0].copy(status = StepStatus.FAILED, detail = err, progress = null, durationMs = dur0)
-                appendLog(LogLevel.ERROR, "integrity", err)
-                integrity?.ncaResults?.filter { !it.passed }?.forEach { bad ->
-                    appendLog(LogLevel.ERROR, "nca", "${bad.name}: ${bad.note}")
-                }
-                pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), errorSummary = err)
-                BuildForegroundService.stop(this@MainActivity)
-                soundEngine.play(SoundCue.BUILD_ERROR)
-                NotificationHelper.showResultNotification(this@MainActivity, "Dump Verification Failed", err)
-                storageSnapshot = cacheTracker.scan()
-                statusBanner = err
-                return@launch
-            }
-
-            steps[0] = steps[0].copy(status = StepStatus.COMPLETED, detail = integrity.summary, progress = null, durationMs = dur0)
-            appendLog(LogLevel.INFO, "integrity", "${integrity.format.label}: ${integrity.summary}")
-            pipelineState = pipelineState.copy(steps = steps.toList())
-            soundEngine.play(SoundCue.STEP_DONE)
-
-            if (verifyOnly) {
-                BuildForegroundService.stop(this@MainActivity)
-                pipelineState = pipelineState.copy(isRunning = false)
-                storageSnapshot = cacheTracker.scan()
-                soundEngine.play(SoundCue.BUILD_COMPLETE)
-                NotificationHelper.showResultNotification(this@MainActivity, "Dump Verified", integrity.summary)
-                statusBanner = integrity.summary
-                return@launch
-            }
-
-            // Step 2: Prepare / Reuse .nup
-            val t1 = System.currentTimeMillis()
-            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "2/6: Prepare .nup Source", 1, steps.size)
-            val nupMsg = if (integrity.format == DumpFormat.NUP_ARCHIVE) {
-                "Reusing .nup directly in place (0 B copied)"
-            } else {
-                "Using low-storage streaming source (${integrity.format.label})"
-            }
-            steps[1] = steps[1].copy(status = StepStatus.RUNNING, detail = nupMsg)
-            pipelineState = pipelineState.copy(steps = steps.toList())
-            delay(120)
-            steps[1] = steps[1].copy(status = StepStatus.COMPLETED, durationMs = System.currentTimeMillis() - t1)
-            appendLog(LogLevel.INFO, "nup", nupMsg)
-            pipelineState = pipelineState.copy(steps = steps.toList())
-            soundEngine.play(SoundCue.STEP_DONE)
-
-            // Step 3: Survey & Support Gate
-            val t2 = System.currentTimeMillis()
-            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "3/6: Survey ExeFS & --heads", 2, steps.size)
-            steps[2] = steps[2].copy(status = StepStatus.RUNNING, detail = "Inspecting engine & archive markers...")
-            pipelineState = pipelineState.copy(steps = steps.toList())
-
-            val survey = withContext(Dispatchers.IO) {
-                if (integrity.format == DumpFormat.NUP_ARCHIVE) {
-                    contentResolver.openInputStream(dump.uri)?.use { stream ->
-                        DumpInspector.surveyNupArchive(dump.displayName, stream, activePackNames)
+                    } else {
+                        null
                     }
+                }
+                if (containerInfo != null) {
+                    appendLog(LogLevel.INFO, "crypto", containerInfo.notes)
+                }
+
+                val computedRaw = withContext(Dispatchers.IO) {
+                    if (dumpFormat == DumpFormat.NUP_ARCHIVE) {
+                        contentResolver.openInputStream(dump.uri)?.use { stream ->
+                            DumpInspector.surveyNupArchive(dump.displayName, stream, activePackNames)
+                        }
+                    } else {
+                        val entries = containerInfo?.romfsEntries?.ifEmpty { ncaNames } ?: ncaNames
+                        DumpInspector.classifyEntries(
+                            fileName = dump.displayName,
+                            entryNames = entries,
+                            activeToolPacks = activePackNames,
+                        )
+                    }
+                } ?: return QueueItemStatus.FAILED
+
+                val resolvedTid = containerInfo?.titleId ?: detectedTitleId ?: computedRaw.titleId
+                val resolvedName = containerInfo?.gameName ?: computedRaw.gameName
+                val resolvedVer = containerInfo?.displayVersion ?: computedRaw.gameVersion
+                val resolvedBuildId = containerInfo?.mainBuildId ?: computedRaw.buildId
+
+                if (containerInfo?.iconJpegBytes != null) {
+                    val iconDir = File(filesDir, "shellkit_store/icons").apply { mkdirs() }
+                    val iconFile = File(iconDir, "$resolvedTid.jpg")
+                    iconFile.writeBytes(containerInfo.iconJpegBytes)
+                    extractedIconPath = iconFile.absolutePath
+                }
+
+                // Check Game Profile Recipes (custom recipes can unlock custom games without APK rebuild)
+                val allRomfs = containerInfo?.romfsEntries.orEmpty()
+                matchedRecipe = recipeManager.findMatch(resolvedTid, allRomfs)
+                val computed = if (!computedRaw.supported && matchedRecipe != null) {
+                    appendLog(LogLevel.INFO, "recipe", "Matched game recipe: ${matchedRecipe.name} (${matchedRecipe.engineFamily})")
+                    computedRaw.copy(
+                        titleId = resolvedTid,
+                        gameName = resolvedName,
+                        gameVersion = resolvedVer,
+                        buildId = resolvedBuildId,
+                        engineFamily = matchedRecipe.engineFamily,
+                        supported = true,
+                        unsupportedReason = null,
+                    )
                 } else {
-                    DumpInspector.classifyEntries(
-                        fileName = dump.displayName,
-                        entryNames = integrity.ncaResults.map { it.name },
-                        activeToolPacks = activePackNames,
+                    computedRaw.copy(
+                        titleId = resolvedTid,
+                        gameName = resolvedName,
+                        gameVersion = resolvedVer,
+                        buildId = resolvedBuildId,
                     )
                 }
-            } ?: return@launch
 
-            val dur2 = System.currentTimeMillis() - t2
-            val resolvedTitleId = integrity.detectedTitleId ?: survey.titleId
-            if (!survey.supported) {
-                val reason = survey.unsupportedReason ?: "Title format is not supported yet."
-                steps[2] = steps[2].copy(status = StepStatus.UNSUPPORTED, detail = reason, durationMs = dur2)
-                appendLog(LogLevel.WARN, "survey", "Unsupported title ($resolvedTitleId): $reason")
-                val report = UnsupportedReportInput(
-                    gameName = survey.gameName,
-                    titleId = resolvedTitleId,
-                    gameVersion = survey.gameVersion,
-                    buildId = survey.buildId,
-                    detectedEngine = survey.engineFamily,
-                    reason = reason,
-                    integrityPassed = true,
-                    activeToolPacks = activePackNames,
-                    logExcerpt = buildLogger.exportText(),
+                val dur2 = System.currentTimeMillis() - t2
+                if (!computed.supported) {
+                    val reason = computed.unsupportedReason ?: "Title format is not supported yet."
+                    steps[2] = steps[2].copy(status = StepStatus.UNSUPPORTED, detail = reason, durationMs = dur2)
+                    appendLog(LogLevel.WARN, "survey", "Unsupported title ($resolvedTid): $reason")
+                    val report = UnsupportedReportInput(
+                        gameName = computed.gameName,
+                        titleId = resolvedTid,
+                        gameVersion = computed.gameVersion,
+                        buildId = computed.buildId,
+                        detectedEngine = computed.engineFamily,
+                        reason = reason,
+                        integrityPassed = true,
+                        activeToolPacks = activePackNames,
+                        logExcerpt = buildLogger.exportText(),
+                    )
+                    clearCheckpoint()
+                    lastBuiltDumpKey = fp
+                    pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), unsupportedReport = report)
+                    BuildForegroundService.stop(this@MainActivity)
+                    if (!suppressNotification) {
+                        NotificationHelper.showResultNotification(this@MainActivity, "Title Not Supported Yet", reason)
+                    }
+                    storageSnapshot = cacheTracker.scan()
+                    statusBanner = "Not supported yet. Import a Recipe/Tool Pack or tap Request Support."
+                    return QueueItemStatus.UNSUPPORTED
+                }
+
+                val surveyMsg = "Engine: ${computed.engineFamily} | TitleID: $resolvedTid | Version: ${computed.gameVersion}"
+                steps[2] = steps[2].copy(status = StepStatus.COMPLETED, detail = surveyMsg, durationMs = dur2)
+                appendLog(LogLevel.INFO, "survey", surveyMsg)
+                pipelineState = pipelineState.copy(steps = steps.toList())
+
+                saveCheckpoint(
+                    PipelineCheckpoint(
+                        dumpUriString = dump.uri.toString(),
+                        dumpDisplayName = dump.displayName,
+                        dumpSizeBytes = dump.sizeBytes,
+                        completedStepIndex = 2,
+                        titleId = resolvedTid,
+                        gameName = computed.gameName,
+                        gameVersion = computed.gameVersion,
+                        engineFamily = computed.engineFamily,
+                        romfsMarker = computed.romfsMarker.orEmpty(),
+                    )
                 )
-                pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), unsupportedReport = report)
-                BuildForegroundService.stop(this@MainActivity)
-                soundEngine.play(SoundCue.BUILD_ERROR)
-                NotificationHelper.showResultNotification(this@MainActivity, "Title Not Supported Yet", reason)
-                storageSnapshot = cacheTracker.scan()
-                statusBanner = "Not supported yet. Tap Request Support to submit a sanitized report."
-                return@launch
+                computed
             }
 
-            val surveyMsg = "Engine: ${survey.engineFamily} | TitleID: $resolvedTitleId | Version: ${survey.gameVersion}"
-            steps[2] = steps[2].copy(status = StepStatus.COMPLETED, detail = surveyMsg, durationMs = dur2)
-            appendLog(LogLevel.INFO, "survey", surveyMsg)
-            pipelineState = pipelineState.copy(steps = steps.toList())
-            soundEngine.play(SoundCue.STEP_DONE)
+            val resolvedTitleId = survey.titleId
 
-            // Step 4: In-Place Low-Storage Shader Extraction (Chaquopy Python + Custom Tool Packs)
+            // Step 4: In-Place Low-Storage Shader Extraction
             val t3 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "4/6: Extract Shaders In Place", 3, steps.size)
             steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Running shader extraction...", progress = 0f)
@@ -421,7 +726,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     null
                 }
-                pyResult ?: if (integrity.format == DumpFormat.NUP_ARCHIVE) {
+                pyResult ?: if (dumpFormat == DumpFormat.NUP_ARCHIVE) {
                     contentResolver.openInputStream(dump.uri)?.use { stream ->
                         ShaderExtractor.extractInPlaceFromNup(
                             inputStream = stream,
@@ -447,7 +752,20 @@ class MainActivity : ComponentActivity() {
             )
             appendLog(LogLevel.INFO, "shaders", shaderRes.notes)
             pipelineState = pipelineState.copy(steps = steps.toList())
-            soundEngine.play(SoundCue.STEP_DONE)
+
+            saveCheckpoint(
+                PipelineCheckpoint(
+                    dumpUriString = dump.uri.toString(),
+                    dumpDisplayName = dump.displayName,
+                    dumpSizeBytes = dump.sizeBytes,
+                    completedStepIndex = 3,
+                    titleId = resolvedTitleId,
+                    gameName = survey.gameName,
+                    gameVersion = survey.gameVersion,
+                    engineFamily = survey.engineFamily,
+                    romfsMarker = survey.romfsMarker.orEmpty(),
+                )
+            )
 
             // Step 5: Pack & Validate strict .pnk v1
             val t4 = System.currentTimeMillis()
@@ -456,8 +774,16 @@ class MainActivity : ComponentActivity() {
             pipelineState = pipelineState.copy(steps = steps.toList())
 
             val outDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
-            val pnkFileName = "${resolvedTitleId}-${survey.gameVersion}.pnk"
+            val safeVer = survey.gameVersion.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val pnkFileName = "${resolvedTitleId}-${safeVer}.pnk"
             val pnkFile = File(outDir, pnkFileName)
+
+            val extraFiles = linkedMapOf<String, ByteArray>()
+            matchedRecipe?.let { recipe ->
+                if (recipe.runtimeExtraToml.isNotBlank()) {
+                    extraFiles["profile/recipe_overrides.toml"] = (recipe.runtimeExtraToml + "\n").toByteArray(Charsets.UTF_8)
+                }
+            }
 
             val verify = withContext(Dispatchers.IO) {
                 val spec = PnkBuildSpec(
@@ -468,6 +794,7 @@ class MainActivity : ComponentActivity() {
                     engineFamily = survey.engineFamily,
                     romfsMarker = survey.romfsMarker,
                     shaderIndexTsv = shaderRes.indexTsv,
+                    extraFiles = extraFiles,
                 )
                 val packed = PnkPacker.pack(spec, pnkFile)
                 if (packed.isFailure) {
@@ -484,10 +811,12 @@ class MainActivity : ComponentActivity() {
                 appendLog(LogLevel.ERROR, "pnk", err)
                 pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), errorSummary = err)
                 BuildForegroundService.stop(this@MainActivity)
-                soundEngine.play(SoundCue.BUILD_ERROR)
-                NotificationHelper.showResultNotification(this@MainActivity, ".pnk Verification Failed", err)
+                if (!suppressNotification) {
+                    NotificationHelper.showResultNotification(this@MainActivity, ".pnk Build Failed", err)
+                }
                 storageSnapshot = cacheTracker.scan()
-                return@launch
+                statusBanner = err
+                return QueueItemStatus.FAILED
             }
 
             steps[4] = steps[4].copy(
@@ -497,9 +826,8 @@ class MainActivity : ComponentActivity() {
             )
             appendLog(LogLevel.INFO, "pnk", "Exported $pnkFileName (${formatBytes(verifyResult.archiveSizeBytes)})")
             pipelineState = pipelineState.copy(steps = steps.toList())
-            soundEngine.play(SoundCue.STEP_DONE)
 
-            // Step 6: Finalize & Optional Auto-Clean Cache
+            // Step 6: Finalize, Record History, Auto-Clean Cache & Clear Workspace
             val t5 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "6/6: Export & Cache Cleanup", 5, steps.size)
             steps[5] = steps[5].copy(status = StepStatus.RUNNING, detail = "Finalizing export...")
@@ -516,17 +844,67 @@ class MainActivity : ComponentActivity() {
             steps[5] = steps[5].copy(status = StepStatus.COMPLETED, detail = cleanNote, durationMs = System.currentTimeMillis() - t5)
             appendLog(LogLevel.INFO, "export", cleanNote)
 
+            historyStore.addEntry(
+                BuildHistoryEntry(
+                    id = "${resolvedTitleId}_${System.currentTimeMillis()}",
+                    fileName = pnkFileName,
+                    gameName = survey.gameName,
+                    titleId = resolvedTitleId,
+                    gameVersion = survey.gameVersion,
+                    engineFamily = survey.engineFamily,
+                    sizeBytes = verifyResult.archiveSizeBytes,
+                    builtAtEpochMs = System.currentTimeMillis(),
+                    iconPath = extractedIconPath,
+                )
+            )
+            historyEntries = historyStore.listEntries()
+            clearCheckpoint()
+
+            baseDump = null
+            updateDump = null
+            verifiedDumpKey = null
+            lastBuiltDumpKey = null
+
             BuildForegroundService.stop(this@MainActivity)
             pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), completedPnkName = pnkFileName)
             storageSnapshot = cacheTracker.scan()
-            soundEngine.play(SoundCue.BUILD_COMPLETE)
-            NotificationHelper.showResultNotification(
-                this@MainActivity,
-                "ShellKit .pnk Ready",
-                "$pnkFileName (${formatBytes(verifyResult.archiveSizeBytes)}) verified and ready to import.",
-            )
-            statusBanner = cleanNote
+            if (!suppressNotification) {
+                NotificationHelper.showResultNotification(
+                    this@MainActivity,
+                    "ShellKit .pnk Ready",
+                    "$pnkFileName (${formatBytes(verifyResult.archiveSizeBytes)}) built and ready for another game.",
+                )
+            }
+            statusBanner = "Built $pnkFileName. Workspace cleared and ready for another game."
+            return QueueItemStatus.BUILT
+        } catch (ce: CancellationException) {
+            BuildForegroundService.stop(this@MainActivity)
+            pipelineState = pipelineState.copy(isRunning = false)
+            throw ce
         }
+    }
+
+    private fun saveCheckpoint(cp: PipelineCheckpoint) {
+        checkpointStore.save(cp)
+        pendingCheckpoint = cp
+    }
+
+    private fun clearCheckpoint() {
+        checkpointStore.clear()
+        pendingCheckpoint = null
+    }
+
+    private fun deleteHistoryEntry(entry: BuildHistoryEntry) {
+        val file = File(cacheTracker.dirFor(CacheCategory.EXPORTED_PNK), entry.fileName)
+        if (file.exists()) file.delete()
+        if (entry.iconPath.isNotBlank()) {
+            val icon = File(entry.iconPath)
+            if (icon.exists()) icon.delete()
+        }
+        historyStore.removeEntry(entry.id)
+        historyEntries = historyStore.listEntries()
+        storageSnapshot = cacheTracker.scan()
+        statusBanner = "Deleted ${entry.fileName} from History."
     }
 
     private fun shareExportedPnk(fileName: String) {
@@ -546,7 +924,7 @@ class MainActivity : ComponentActivity() {
 
     private fun appendLog(level: LogLevel, tag: String, msg: String) {
         buildLogger.log(level, tag, msg)
-        logEntries = buildLogger.snapshot()
+        hasLogs = true
     }
 
     private fun copyToClipboard(label: String, text: String) {

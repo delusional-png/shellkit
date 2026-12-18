@@ -1,7 +1,6 @@
 package dev.shellkit.app.engine
 
 import java.io.BufferedInputStream
-import java.io.EOFException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -11,7 +10,7 @@ import java.util.zip.ZipInputStream
 
 object DumpInspector {
     private val NCA_HASH_NAME = Regex("^([0-9a-fA-F]{32})(?:\\.cnmt)?\\.nca$")
-    private val TITLE_ID_REGEX = Regex("\\b(0100[0-9a-fA-F]{12})\\b")
+    private val TITLE_ID_REGEX = Regex("(?<![0-9a-fA-F])(0100[0-9a-fA-F]{12})(?![0-9a-fA-F])")
 
     private data class Pfs0Entry(
         val offset: Long,
@@ -325,7 +324,10 @@ object DumpInspector {
         val gameName = fileName
             .substringBeforeLast('.')
             .replace(Regex("\\[.*?\\]"), "")
-            .trim()
+            .replace(Regex("_*0100[0-9a-fA-F]{12}_*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("_*v\\d+_*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+"), " ")
+            .trim(' ', '_', '-')
             .ifBlank { "Unknown Title" }
         val lowerNames = entryNames.map { it.lowercase(Locale.US) }
         val activeLower = activeToolPacks.map { it.lowercase(Locale.US) }
@@ -379,6 +381,7 @@ object DumpInspector {
 
         val versionMatch = Regex("update/v?(\\d+)/", RegexOption.IGNORE_CASE)
             .find(entryNames.joinToString("\n"))
+            ?: Regex("[\\[_\\s]v(\\d+)[\\]_\\s.]", RegexOption.IGNORE_CASE).find(fileName)
         val gameVersion = versionMatch?.let { "v${it.groupValues[1]}" } ?: "v0"
 
         return SurveyResult(
@@ -414,7 +417,7 @@ object DumpInspector {
         return extractTitleIdFromText(fallbackName)
     }
 
-    private fun extractTitleIdFromText(text: String): String? {
+    fun extractTitleIdFromText(text: String): String? {
         return TITLE_ID_REGEX.find(text)?.groupValues?.get(1)?.uppercase(Locale.US)
     }
 

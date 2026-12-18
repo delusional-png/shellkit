@@ -23,21 +23,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PauseCircleOutline
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Queue
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,27 +71,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.shellkit.app.data.BuildHistoryEntry
 import dev.shellkit.app.data.CacheCategory
 import dev.shellkit.app.data.CategoryUsage
+import dev.shellkit.app.data.GameProfileRecipe
 import dev.shellkit.app.data.KeyVaultStatus
-import dev.shellkit.app.data.LogEntry
+import dev.shellkit.app.data.PipelineCheckpoint
 import dev.shellkit.app.data.PipelineRunState
 import dev.shellkit.app.data.StorageSnapshot
 import dev.shellkit.app.data.ToolPackInfo
 import dev.shellkit.app.data.UnsupportedReportInput
 import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.ui.theme.ShellKitColors
+import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
 enum class AppTab(val label: String, val icon: ImageVector) {
     BUILD("Build", Icons.Rounded.Build),
-    STORAGE("Storage", Icons.Rounded.Storage),
+    HISTORY("History", Icons.Rounded.History),
+    SHADERS("Shaders", Icons.Rounded.AutoAwesome),
     TOOLS("Tools", Icons.Rounded.Extension),
-    LOGS("Logs", Icons.Rounded.Terminal),
+    STORAGE("Storage", Icons.Rounded.Storage),
 }
 
 data class SelectedDump(
@@ -97,62 +103,89 @@ data class SelectedDump(
     val sizeBytes: Long,
 )
 
+enum class QueueItemStatus(val label: String) {
+    QUEUED("Queued"),
+    RUNNING("Building..."),
+    BUILT("Built"),
+    UNSUPPORTED("Not Supported"),
+    FAILED("Failed"),
+}
+
+data class BatchQueueItem(
+    val dump: SelectedDump,
+    val status: QueueItemStatus = QueueItemStatus.QUEUED,
+    val note: String = "",
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShellKitApp(
     keyStatus: KeyVaultStatus,
     storage: StorageSnapshot,
     pipeline: PipelineRunState,
-    logEntries: List<LogEntry>,
+    hasLogs: Boolean,
+    historyEntries: List<BuildHistoryEntry>,
+    pendingCheckpoint: PipelineCheckpoint?,
+    batchQueue: List<BatchQueueItem>,
     toolPacks: List<ToolPackInfo>,
+    recipes: List<GameProfileRecipe>,
     baseDump: SelectedDump?,
     updateDump: SelectedDump?,
-    soundMuted: Boolean,
+    isBaseAlreadyVerified: Boolean,
     autoCleanCache: Boolean,
     showTour: Boolean,
     statusBanner: String?,
     onFinishTour: () -> Unit,
     onReplayTour: () -> Unit,
-    onToggleMute: () -> Unit,
     onToggleAutoClean: (Boolean) -> Unit,
     onPickKeys: () -> Unit,
     onPickBaseDump: () -> Unit,
     onPickUpdateDump: () -> Unit,
     onClearUpdateDump: () -> Unit,
+    onPickBatchQueue: () -> Unit,
+    onRunBatchQueue: () -> Unit,
+    onClearBatchQueue: () -> Unit,
     onRefreshStorage: () -> Unit,
     onClearCategory: (CacheCategory) -> Unit,
     onClearAllCache: () -> Unit,
-    onStartPipeline: (simulateUnsupported: Boolean) -> Unit,
+    onStartPipeline: () -> Unit,
     onVerifyDumpOnly: () -> Unit,
+    onStopPipeline: () -> Unit,
+    onResumeCheckpoint: () -> Unit,
+    onDiscardCheckpoint: () -> Unit,
     onImportToolPack: () -> Unit,
+    onImportRecipe: () -> Unit,
     onToggleToolPack: (String, Boolean) -> Unit,
     onDeleteToolPack: (String) -> Unit,
+    onDeleteRecipe: (String) -> Unit,
     onResetToolPacks: () -> Unit,
-    onCopyLogs: (String) -> Unit,
-    onShareLogs: (String) -> Unit,
+    onCopyLogs: () -> Unit,
+    onShareLogs: () -> Unit,
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
-    onShareCompletedPnk: (String) -> Unit = {},
+    onShareCompletedPnk: (String) -> Unit,
+    onDeleteHistoryEntry: (BuildHistoryEntry) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ShellKitColors.Background)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(cs.background)) {
         val isWide = maxWidth >= 840.dp
 
         Scaffold(
-            containerColor = ShellKitColors.Background,
+            containerColor = cs.background,
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = ShellKitColors.Background,
-                        titleContentColor = ShellKitColors.TextPrimary,
+                        containerColor = cs.background,
+                        titleContentColor = cs.onBackground,
                     ),
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Inventory2,
                                 contentDescription = null,
-                                tint = ShellKitColors.Accent,
+                                tint = cs.primary,
                                 modifier = Modifier.size(24.dp),
                             )
                             Spacer(Modifier.width(10.dp))
@@ -165,20 +198,22 @@ fun ShellKitApp(
                     },
                     actions = {
                         KeyStatusChip(status = keyStatus, onClick = onPickKeys)
-                        Spacer(Modifier.width(6.dp))
-                        IconButton(onClick = onToggleMute) {
-                            Icon(
-                                imageVector = if (soundMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                                contentDescription = if (soundMuted) "Unmute UI sounds" else "Mute UI sounds",
-                                tint = if (soundMuted) ShellKitColors.TextSecondary else ShellKitColors.Accent,
-                            )
+                        if (hasLogs) {
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(onClick = onShareLogs) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "Share background build logs",
+                                    tint = cs.primary,
+                                )
+                            }
                         }
                     }
                 )
             },
             bottomBar = {
                 if (!isWide) {
-                    NavigationBar(containerColor = ShellKitColors.Surface) {
+                    NavigationBar(containerColor = cs.surface) {
                         AppTab.entries.forEach { tab ->
                             NavigationBarItem(
                                 selected = selectedTab == tab,
@@ -197,7 +232,7 @@ fun ShellKitApp(
                     .padding(innerPadding)
             ) {
                 if (isWide) {
-                    NavigationRail(containerColor = ShellKitColors.Surface) {
+                    NavigationRail(containerColor = cs.surface) {
                         Spacer(Modifier.height(12.dp))
                         AppTab.entries.forEach { tab ->
                             NavigationRailItem(
@@ -217,20 +252,51 @@ fun ShellKitApp(
                             keyStatus = keyStatus,
                             storage = storage,
                             pipeline = pipeline,
+                            pendingCheckpoint = pendingCheckpoint,
+                            batchQueue = batchQueue,
                             baseDump = baseDump,
                             updateDump = updateDump,
+                            isBaseAlreadyVerified = isBaseAlreadyVerified,
                             statusBanner = statusBanner,
                             onPickKeys = onPickKeys,
                             onPickBaseDump = onPickBaseDump,
                             onPickUpdateDump = onPickUpdateDump,
                             onClearUpdateDump = onClearUpdateDump,
+                            onPickBatchQueue = onPickBatchQueue,
+                            onRunBatchQueue = onRunBatchQueue,
+                            onClearBatchQueue = onClearBatchQueue,
                             onOpenStorage = { selectedTab = AppTab.STORAGE },
-                            onOpenLogs = { selectedTab = AppTab.LOGS },
+                            onOpenHistory = { selectedTab = AppTab.HISTORY },
                             onVerifyDump = onVerifyDumpOnly,
-                            onStartBuild = { onStartPipeline(false) },
+                            onStartBuild = onStartPipeline,
+                            onStopBuild = onStopPipeline,
+                            onResumeCheckpoint = onResumeCheckpoint,
+                            onDiscardCheckpoint = onDiscardCheckpoint,
+                            onShareLogs = onShareLogs,
+                            onCopyLogs = onCopyLogs,
                             onRequestSupport = onRequestSupport,
                             onCopyReport = onCopyReport,
                             onShareCompletedPnk = onShareCompletedPnk,
+                        )
+                        AppTab.HISTORY -> HistoryScreen(
+                            entries = historyEntries,
+                            onSharePnk = onShareCompletedPnk,
+                            onDeleteEntry = onDeleteHistoryEntry,
+                        )
+                        AppTab.SHADERS -> SupportedShadersScreen(
+                            activeToolPacks = toolPacks.filter { it.enabled },
+                            recipes = recipes,
+                        )
+                        AppTab.TOOLS -> ToolsScreen(
+                            packs = toolPacks,
+                            recipes = recipes,
+                            onImportToolPack = onImportToolPack,
+                            onImportRecipe = onImportRecipe,
+                            onTogglePack = onToggleToolPack,
+                            onDeletePack = onDeleteToolPack,
+                            onDeleteRecipe = onDeleteRecipe,
+                            onResetToBuiltIn = onResetToolPacks,
+                            onReplayTour = onReplayTour,
                         )
                         AppTab.STORAGE -> StorageScreen(
                             storage = storage,
@@ -239,19 +305,6 @@ fun ShellKitApp(
                             onRefresh = onRefreshStorage,
                             onClearCategory = onClearCategory,
                             onClearAllCache = onClearAllCache,
-                        )
-                        AppTab.TOOLS -> ToolsScreen(
-                            packs = toolPacks,
-                            onImportToolPack = onImportToolPack,
-                            onTogglePack = onToggleToolPack,
-                            onDeletePack = onDeleteToolPack,
-                            onResetToBuiltIn = onResetToolPacks,
-                            onReplayTour = onReplayTour,
-                        )
-                        AppTab.LOGS -> LogsScreen(
-                            entries = logEntries,
-                            onCopyLogs = onCopyLogs,
-                            onShareLogs = onShareLogs,
                         )
                     }
                 }
@@ -266,8 +319,10 @@ fun ShellKitApp(
 
 @Composable
 private fun KeyStatusChip(status: KeyVaultStatus, onClick: () -> Unit) {
-    val bg = if (status.isReady) ShellKitColors.AccentMuted else Color(0xFF3A2512)
-    val tint = if (status.isReady) ShellKitColors.Accent else ShellKitColors.Warning
+    val cs = MaterialTheme.colorScheme
+    val bg = if (status.isReady) cs.primaryContainer else cs.errorContainer
+    val tint = if (status.isReady) cs.primary else cs.error
+    val textColor = if (status.isReady) cs.onPrimaryContainer else cs.onErrorContainer
     val text = if (status.isReady) "Keys Ready (${status.validKeyCount})" else "Import prod.keys"
 
     Surface(
@@ -290,7 +345,7 @@ private fun KeyStatusChip(status: KeyVaultStatus, onClick: () -> Unit) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelMedium,
-                color = ShellKitColors.TextPrimary,
+                color = textColor,
             )
         }
     }
@@ -302,38 +357,61 @@ private fun BuildScreen(
     keyStatus: KeyVaultStatus,
     storage: StorageSnapshot,
     pipeline: PipelineRunState,
+    pendingCheckpoint: PipelineCheckpoint?,
+    batchQueue: List<BatchQueueItem>,
     baseDump: SelectedDump?,
     updateDump: SelectedDump?,
+    isBaseAlreadyVerified: Boolean,
     statusBanner: String?,
     onPickKeys: () -> Unit,
     onPickBaseDump: () -> Unit,
     onPickUpdateDump: () -> Unit,
     onClearUpdateDump: () -> Unit,
+    onPickBatchQueue: () -> Unit,
+    onRunBatchQueue: () -> Unit,
+    onClearBatchQueue: () -> Unit,
     onOpenStorage: () -> Unit,
-    onOpenLogs: () -> Unit,
+    onOpenHistory: () -> Unit,
     onVerifyDump: () -> Unit,
     onStartBuild: () -> Unit,
+    onStopBuild: () -> Unit,
+    onResumeCheckpoint: () -> Unit,
+    onDiscardCheckpoint: () -> Unit,
+    onShareLogs: () -> Unit,
+    onCopyLogs: () -> Unit,
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (pendingCheckpoint != null && !pipeline.isRunning) {
+            item {
+                ResumeCheckpointBanner(
+                    checkpoint = pendingCheckpoint,
+                    onResume = onResumeCheckpoint,
+                    onDiscard = onDiscardCheckpoint,
+                )
+            }
+        }
+
         if (statusBanner != null) {
             item {
                 Surface(
-                    color = ShellKitColors.SurfaceElevated,
+                    color = cs.surfaceVariant,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, ShellKitColors.Accent.copy(alpha = 0.5f)),
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = statusBanner,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = ShellKitColors.TextPrimary,
+                        color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp),
                     )
                 }
@@ -343,8 +421,8 @@ private fun BuildScreen(
         if (!keyStatus.isReady) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = ShellKitColors.Surface),
-                    border = BorderStroke(1.dp, ShellKitColors.Warning.copy(alpha = 0.5f)),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, ShellKitColors.Warning.copy(alpha = 0.55f)),
                     shape = RoundedCornerShape(16.dp),
                 ) {
                     Row(
@@ -363,11 +441,12 @@ private fun BuildScreen(
                                 text = "Import prod.keys to unlock builds",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
                             )
                             Text(
                                 text = "Stored privately on device. Never packed into .pnk kits or logs.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ShellKitColors.TextSecondary,
+                                color = cs.onSurfaceVariant,
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -389,6 +468,8 @@ private fun BuildScreen(
                         selected = baseDump,
                         onPick = onPickBaseDump,
                         onClear = null,
+                        secondaryLabel = "Batch Queue",
+                        onSecondary = onPickBatchQueue,
                     )
                     DumpPickerCard(
                         modifier = Modifier.weight(1f),
@@ -408,6 +489,8 @@ private fun BuildScreen(
                         selected = baseDump,
                         onPick = onPickBaseDump,
                         onClear = null,
+                        secondaryLabel = "Batch Queue",
+                        onSecondary = onPickBatchQueue,
                     )
                     DumpPickerCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -421,37 +504,60 @@ private fun BuildScreen(
             }
         }
 
+        if (batchQueue.isNotEmpty()) {
+            item {
+                BatchQueueCard(
+                    items = batchQueue,
+                    isRunning = pipeline.isRunning,
+                    keysReady = keyStatus.isReady,
+                    onRunQueue = onRunBatchQueue,
+                    onClearQueue = onClearBatchQueue,
+                )
+            }
+        }
+
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            if (pipeline.isRunning) {
                 OutlinedButton(
-                    onClick = onVerifyDump,
-                    enabled = baseDump != null && keyStatus.isReady && !pipeline.isRunning,
-                    modifier = Modifier.weight(1f).height(50.dp),
+                    onClick = onStopBuild,
+                    border = BorderStroke(1.dp, cs.error),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.PauseCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Verify Dump")
+                    Text("Pause / Stop Build (Can Resume Later)", fontWeight = FontWeight.SemiBold)
                 }
-                Button(
-                    onClick = onStartBuild,
-                    enabled = baseDump != null && keyStatus.isReady && !pipeline.isRunning,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ShellKitColors.Accent,
-                        contentColor = Color(0xFF061319),
-                    ),
-                    modifier = Modifier.weight(1f).height(50.dp),
-                    shape = RoundedCornerShape(12.dp),
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (pipeline.isRunning) "Building..." else "Build .pnk Kit",
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    OutlinedButton(
+                        onClick = onVerifyDump,
+                        enabled = baseDump != null && keyStatus.isReady,
+                        modifier = Modifier.weight(1f).height(50.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isBaseAlreadyVerified) "Verified" else "Verify Dump")
+                    }
+                    Button(
+                        onClick = onStartBuild,
+                        enabled = baseDump != null && keyStatus.isReady,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary,
+                        ),
+                        modifier = Modifier.weight(1f).height(50.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Build .pnk Kit", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -460,23 +566,26 @@ private fun BuildScreen(
             Text(
                 text = "Build Pipeline",
                 style = MaterialTheme.typography.titleSmall,
-                color = ShellKitColors.TextSecondary,
+                color = cs.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
             AnimatedPipelineDeck(
                 state = pipeline,
-                onOpenLogs = onOpenLogs,
+                onShareLogs = onShareLogs,
+                onCopyLogs = onCopyLogs,
                 onRequestSupport = onRequestSupport,
                 onCopyReport = onCopyReport,
                 onShareCompletedPnk = onShareCompletedPnk,
+                onOpenHistory = onOpenHistory,
+                onPickNextGame = onPickBaseDump,
             )
         }
 
         item {
             Card(
                 onClick = onOpenStorage,
-                colors = CardDefaults.cardColors(containerColor = ShellKitColors.Surface),
-                border = BorderStroke(1.dp, ShellKitColors.Border),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Row(
@@ -486,7 +595,7 @@ private fun BuildScreen(
                     Icon(
                         imageVector = Icons.Rounded.Storage,
                         contentDescription = null,
-                        tint = ShellKitColors.Accent,
+                        tint = cs.primary,
                         modifier = Modifier.size(24.dp),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -495,18 +604,153 @@ private fun BuildScreen(
                             text = "Cache Tracker",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
                         )
                         Text(
                             text = "Temp cache: ${formatBytes(storage.totalCacheBytes)}  |  Free: ${formatBytes(storage.freeDeviceBytes)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = ShellKitColors.TextSecondary,
+                            color = cs.onSurfaceVariant,
                         )
                     }
                     Text(
                         text = "Manage",
                         style = MaterialTheme.typography.labelLarge,
-                        color = ShellKitColors.Accent,
+                        color = cs.primary,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchQueueCard(
+    items: List<BatchQueueItem>,
+    isRunning: Boolean,
+    keysReady: Boolean,
+    onRunQueue: () -> Unit,
+    onClearQueue: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val successColor = shellKitSuccessColor()
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.55f)),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Queue, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Batch Queue (${items.size} games)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onRunQueue,
+                        enabled = !isRunning && keysReady && items.any { it.status == QueueItemStatus.QUEUED },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Run Queue")
+                    }
+                    OutlinedButton(
+                        onClick = onClearQueue,
+                        enabled = !isRunning,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Clear")
+                    }
+                }
+            }
+
+            items.forEach { item ->
+                val statusColor = when (item.status) {
+                    QueueItemStatus.BUILT -> successColor
+                    QueueItemStatus.RUNNING -> cs.primary
+                    QueueItemStatus.UNSUPPORTED, QueueItemStatus.FAILED -> cs.error
+                    QueueItemStatus.QUEUED -> cs.onSurfaceVariant
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = item.dump.displayName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = item.status.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = statusColor,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumeCheckpointBanner(
+    checkpoint: PipelineCheckpoint,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Card(
+        colors = CardDefaults.cardColors(containerColor = cs.primaryContainer),
+        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Interrupted Build Found",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onPrimaryContainer,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${checkpoint.dumpDisplayName} stopped after step ${checkpoint.completedStepIndex + 1} of 6.",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onPrimaryContainer.copy(alpha = 0.85f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onResume,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Resume Build", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(onClick = onDiscard, shape = RoundedCornerShape(10.dp)) {
+                    Text("Discard")
                 }
             }
         }
@@ -521,13 +765,18 @@ private fun DumpPickerCard(
     selected: SelectedDump?,
     onPick: () -> Unit,
     onClear: (() -> Unit)?,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val successColor = shellKitSuccessColor()
+
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = ShellKitColors.Surface),
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
         border = BorderStroke(
             1.dp,
-            if (selected != null) ShellKitColors.Accent.copy(alpha = 0.6f) else ShellKitColors.Border
+            if (selected != null) cs.primary.copy(alpha = 0.6f) else cs.outline.copy(alpha = 0.5f)
         ),
         shape = RoundedCornerShape(16.dp),
     ) {
@@ -536,7 +785,7 @@ private fun DumpPickerCard(
                 Icon(
                     imageVector = if (selected != null) Icons.Rounded.CheckCircle else Icons.Rounded.FolderOpen,
                     contentDescription = null,
-                    tint = if (selected != null) ShellKitColors.Success else ShellKitColors.Accent,
+                    tint = if (selected != null) successColor else cs.primary,
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(10.dp))
@@ -544,13 +793,14 @@ private fun DumpPickerCard(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurface,
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = selected?.let { "${it.displayName} (${formatBytes(it.sizeBytes)})" } ?: subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (selected != null) ShellKitColors.TextPrimary else ShellKitColors.TextSecondary,
+                color = if (selected != null) cs.onSurface else cs.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -558,6 +808,13 @@ private fun DumpPickerCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onPick, shape = RoundedCornerShape(10.dp)) {
                     Text(if (selected != null) "Change File" else "Select File")
+                }
+                if (secondaryLabel != null && onSecondary != null) {
+                    OutlinedButton(onClick = onSecondary, shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Rounded.Queue, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(secondaryLabel)
+                    }
                 }
                 if (onClear != null) {
                     OutlinedButton(onClick = onClear, shape = RoundedCornerShape(10.dp)) {
@@ -578,6 +835,7 @@ private fun StorageScreen(
     onClearCategory: (CacheCategory) -> Unit,
     onClearAllCache: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val usedRatio = if (storage.totalDeviceBytes > 0L) {
         ((storage.totalDeviceBytes - storage.freeDeviceBytes).toFloat() / storage.totalDeviceBytes.toFloat())
             .coerceIn(0f, 1f)
@@ -595,8 +853,8 @@ private fun StorageScreen(
     ) {
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = ShellKitColors.Surface),
-                border = BorderStroke(1.dp, ShellKitColors.Border),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -609,13 +867,13 @@ private fun StorageScreen(
                             Text(
                                 text = "Generated Cache",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = ShellKitColors.TextSecondary,
+                                color = cs.onSurfaceVariant,
                             )
                             Text(
                                 text = formatBytes(storage.totalCacheBytes),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = ShellKitColors.TextPrimary,
+                                color = cs.onSurface,
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -626,8 +884,8 @@ private fun StorageScreen(
                                 onClick = onClearAllCache,
                                 enabled = storage.totalCacheBytes > 0L,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = ShellKitColors.Accent,
-                                    contentColor = Color(0xFF061319),
+                                    containerColor = cs.primary,
+                                    contentColor = cs.onPrimary,
                                 ),
                                 shape = RoundedCornerShape(10.dp),
                             ) {
@@ -645,14 +903,14 @@ private fun StorageScreen(
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = ShellKitColors.Accent,
-                        trackColor = ShellKitColors.SurfaceElevated,
+                        color = cs.primary,
+                        trackColor = cs.surfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Device free: ${formatBytes(storage.freeDeviceBytes)}  |  Exported .pnk kits: ${formatBytes(storage.totalExportedBytes)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ShellKitColors.TextSecondary,
+                        color = cs.onSurfaceVariant,
                     )
 
                     Spacer(Modifier.height(12.dp))
@@ -666,11 +924,12 @@ private fun StorageScreen(
                                 text = "Auto-clean cache after .pnk export",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
+                                color = cs.onSurface,
                             )
                             Text(
                                 text = "Deletes temp .nup, survey heads, and shader scratch once verified.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ShellKitColors.TextSecondary,
+                                color = cs.onSurfaceVariant,
                             )
                         }
                         Switch(checked = autoCleanCache, onCheckedChange = onToggleAutoClean)
@@ -687,9 +946,10 @@ private fun StorageScreen(
 
 @Composable
 private fun CategoryRow(usage: CategoryUsage, onClear: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = ShellKitColors.Surface),
-        border = BorderStroke(1.dp, ShellKitColors.Border),
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
         shape = RoundedCornerShape(14.dp),
     ) {
         Row(
@@ -701,18 +961,19 @@ private fun CategoryRow(usage: CategoryUsage, onClear: () -> Unit) {
                     text = usage.category.label,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
+                    color = cs.onSurface,
                 )
                 Text(
                     text = "${usage.fileCount} files  |  ${if (usage.category.isTemporary) "Temporary cache" else "Kept on Clear Cache"}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ShellKitColors.TextSecondary,
+                    color = cs.onSurfaceVariant,
                 )
             }
             Text(
                 text = formatBytes(usage.bytes),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (usage.bytes > 0L) ShellKitColors.TextPrimary else ShellKitColors.TextSecondary,
+                color = if (usage.bytes > 0L) cs.onSurface else cs.onSurfaceVariant,
             )
             Spacer(Modifier.width(8.dp))
             IconButton(
@@ -722,7 +983,7 @@ private fun CategoryRow(usage: CategoryUsage, onClear: () -> Unit) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "Clear ${usage.category.label}",
-                    tint = if (usage.bytes > 0L) ShellKitColors.Error else ShellKitColors.TextSecondary.copy(alpha = 0.4f),
+                    tint = if (usage.bytes > 0L) cs.error else cs.onSurfaceVariant.copy(alpha = 0.4f),
                 )
             }
         }

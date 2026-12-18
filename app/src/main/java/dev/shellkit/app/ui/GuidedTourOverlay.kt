@@ -18,9 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.shellkit.app.ui.theme.ShellKitColors
 
 private data class TourSlide(
     val icon: ImageVector,
@@ -63,18 +62,18 @@ private val TOUR_SLIDES = listOf(
     ),
     TourSlide(
         icon = Icons.Rounded.Memory,
-        title = "3. Automatic Low-Storage Build",
-        body = "Survey, shader extraction, and .pnk v1 packing run automatically in the background with live step animations, audio cues, and a completion notification.",
+        title = "3. Automatic & Resumable Build",
+        body = "Survey, shader extraction, and .pnk v1 packing run automatically in the background with a single completion notification. If a build stops mid-way, resume right where it left off.",
     ),
     TourSlide(
-        icon = Icons.Rounded.Storage,
-        title = "4. Cache Tracker & Auto-Clean",
-        body = "See exactly how much temporary cache is generated and wipe it in one tap (or automatically after export) without ever touching your finished .pnk kits.",
+        icon = Icons.Rounded.History,
+        title = "4. Build History & Auto-Clean",
+        body = "Every finished .pnk kit is saved in the History tab for quick sharing, while temporary cache is tracked and cleaned automatically.",
     ),
     TourSlide(
         icon = Icons.Rounded.Extension,
-        title = "5. Tool Packs & Support Reports",
-        body = "Drop in custom .py readers or .sktool.zip packs anytime to add new game support. If a title is unsupported, generate a clean, key-free support request in one tap.",
+        title = "5. Shaders & Custom Tool Packs",
+        body = "Check supported shader formats anytime in the Shaders tab, or drop in custom .py readers to support new games without rebuilding the APK.",
     ),
 )
 
@@ -82,6 +81,7 @@ private val TOUR_SLIDES = listOf(
 fun GuidedTourOverlay(
     onFinish: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     var index by remember { mutableIntStateOf(0) }
 
     Box(
@@ -92,8 +92,8 @@ fun GuidedTourOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = ShellKitColors.SurfaceElevated),
-            border = BorderStroke(1.dp, ShellKitColors.Accent.copy(alpha = 0.55f)),
+            colors = CardDefaults.cardColors(containerColor = cs.surfaceVariant),
+            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.55f)),
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         ) {
@@ -106,10 +106,10 @@ fun GuidedTourOverlay(
                     Text(
                         text = "Quick Tour",
                         style = MaterialTheme.typography.labelLarge,
-                        color = ShellKitColors.Accent,
+                        color = cs.primary,
                     )
                     TextButton(onClick = onFinish) {
-                        Text("Skip", color = ShellKitColors.TextSecondary)
+                        Text("Skip", color = cs.onSurfaceVariant)
                     }
                 }
 
@@ -120,7 +120,7 @@ fun GuidedTourOverlay(
                         Icon(
                             imageVector = slide.icon,
                             contentDescription = null,
-                            tint = ShellKitColors.Accent,
+                            tint = cs.primary,
                             modifier = Modifier.size(38.dp),
                         )
                         Spacer(Modifier.height(14.dp))
@@ -128,13 +128,13 @@ fun GuidedTourOverlay(
                             text = slide.title,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = ShellKitColors.TextPrimary,
+                            color = cs.onSurface,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = slide.body,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ShellKitColors.TextSecondary,
+                            color = cs.onSurfaceVariant,
                         )
                     }
                 }
@@ -153,8 +153,8 @@ fun GuidedTourOverlay(
                                     .size(if (i == index) 10.dp else 7.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (i == index) ShellKitColors.Accent
-                                        else ShellKitColors.Border
+                                        if (i == index) cs.primary
+                                        else cs.outline
                                     )
                             )
                         }
@@ -171,8 +171,8 @@ fun GuidedTourOverlay(
                                 if (index < TOUR_SLIDES.lastIndex) index += 1 else onFinish()
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ShellKitColors.Accent,
-                                contentColor = Color(0xFF061319),
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
                             ),
                             shape = RoundedCornerShape(10.dp),
                         ) {

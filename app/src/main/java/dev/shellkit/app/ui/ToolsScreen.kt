@@ -22,35 +22,44 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.shellkit.app.data.GameProfileRecipe
 import dev.shellkit.app.data.ToolPackInfo
 import dev.shellkit.app.data.formatBytes
-import dev.shellkit.app.ui.theme.ShellKitColors
+import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
 @Composable
 fun ToolsScreen(
     packs: List<ToolPackInfo>,
+    recipes: List<GameProfileRecipe>,
     onImportToolPack: () -> Unit,
+    onImportRecipe: () -> Unit,
     onTogglePack: (String, Boolean) -> Unit,
     onDeletePack: (String) -> Unit,
+    onDeleteRecipe: (String) -> Unit,
     onResetToBuiltIn: () -> Unit,
     onReplayTour: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val successColor = shellKitSuccessColor()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -58,8 +67,8 @@ fun ToolsScreen(
     ) {
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = ShellKitColors.Surface),
-                border = BorderStroke(1.dp, ShellKitColors.Border),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -67,7 +76,7 @@ fun ToolsScreen(
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = ShellKitColors.Success,
+                            tint = successColor,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(10.dp))
@@ -76,28 +85,37 @@ fun ToolsScreen(
                                 text = "Built-In Core Runtime (Option A)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
                             )
                             Text(
-                                text = "Bundled inside APK (arm64-v8a). No one-time external download required.",
+                                text = "Bundled Python 3.12 + streaming Switch NCA/XCI/NSP reader. Drop in custom readers or game recipes anytime without rebuilding the APK.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ShellKitColors.TextSecondary,
+                                color = cs.onSurfaceVariant,
                             )
                         }
                     }
 
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onImportToolPack,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ShellKitColors.Accent,
-                                contentColor = Color(0xFF061319),
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
                             ),
                             shape = RoundedCornerShape(10.dp),
                         ) {
                             Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Import Reader / Pack", fontWeight = FontWeight.SemiBold)
+                            Text("Import Reader", fontWeight = FontWeight.SemiBold)
+                        }
+                        FilledTonalButton(
+                            onClick = onImportRecipe,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Import Recipe")
                         }
                         OutlinedButton(
                             onClick = onResetToBuiltIn,
@@ -105,8 +123,80 @@ fun ToolsScreen(
                             shape = RoundedCornerShape(10.dp),
                         ) {
                             Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text("Reset")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Game Profile Recipes (${recipes.size})",
+                style = MaterialTheme.typography.titleSmall,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        items(recipes, key = { it.id }) { recipe ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(
+                    1.dp,
+                    if (!recipe.isBuiltIn) cs.primary.copy(alpha = 0.55f) else cs.outline.copy(alpha = 0.45f)
+                ),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = if (!recipe.isBuiltIn) cs.primary else cs.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = recipe.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        val desc = buildString {
+                            append("Engine: ${recipe.engineFamily}")
+                            if (recipe.titleId.isNotBlank()) append("  |  ${recipe.titleId}")
+                            if (recipe.matchMarkers.isNotEmpty()) append("  |  ${recipe.matchMarkers.joinToString(", ")}")
+                        }
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    if (recipe.isBuiltIn) {
+                        Surface(
+                            color = cs.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = "Built-in",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = { onDeleteRecipe(recipe.id) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Remove ${recipe.name}",
+                                tint = cs.error,
+                            )
                         }
                     }
                 }
@@ -117,7 +207,7 @@ fun ToolsScreen(
             Text(
                 text = "Custom Tool Packs & Readers (${packs.size})",
                 style = MaterialTheme.typography.titleSmall,
-                color = ShellKitColors.TextSecondary,
+                color = cs.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
@@ -125,8 +215,8 @@ fun ToolsScreen(
         if (packs.isEmpty()) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = ShellKitColors.Surface),
-                    border = BorderStroke(1.dp, ShellKitColors.Border),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Row(
@@ -136,14 +226,14 @@ fun ToolsScreen(
                         Icon(
                             imageVector = Icons.Rounded.Extension,
                             contentDescription = null,
-                            tint = ShellKitColors.Accent,
+                            tint = cs.primary,
                             modifier = Modifier.size(24.dp),
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(
                             text = "Drop in a .py archive reader or .sktool.zip bundle anytime to add support for new games without rebuilding the APK. Active packs load ahead of built-in scripts.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = ShellKitColors.TextSecondary,
+                            color = cs.onSurfaceVariant,
                         )
                     }
                 }
@@ -151,10 +241,10 @@ fun ToolsScreen(
         } else {
             items(packs, key = { it.id }) { pack ->
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = ShellKitColors.Surface),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
                     border = BorderStroke(
                         1.dp,
-                        if (pack.enabled) ShellKitColors.Accent.copy(alpha = 0.55f) else ShellKitColors.Border
+                        if (pack.enabled) cs.primary.copy(alpha = 0.6f) else cs.outline.copy(alpha = 0.5f)
                     ),
                     shape = RoundedCornerShape(14.dp),
                 ) {
@@ -165,7 +255,7 @@ fun ToolsScreen(
                         Icon(
                             imageVector = Icons.Rounded.Extension,
                             contentDescription = null,
-                            tint = if (pack.enabled) ShellKitColors.Accent else ShellKitColors.TextSecondary,
+                            tint = if (pack.enabled) cs.primary else cs.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(12.dp))
@@ -174,11 +264,12 @@ fun ToolsScreen(
                                 text = pack.name,
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium,
+                                color = cs.onSurface,
                             )
                             Text(
                                 text = "${pack.kind.label}  |  ${formatBytes(pack.sizeBytes)}  |  ${pack.entryCount} file(s)",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ShellKitColors.TextSecondary,
+                                color = cs.onSurfaceVariant,
                             )
                         }
                         Switch(
@@ -189,7 +280,7 @@ fun ToolsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
                                 contentDescription = "Remove ${pack.name}",
-                                tint = ShellKitColors.Error,
+                                tint = cs.error,
                             )
                         }
                     }

@@ -1,0 +1,282 @@
+package dev.shellkit.app.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.shellkit.app.data.GameProfileRecipe
+import dev.shellkit.app.data.ToolPackInfo
+import dev.shellkit.app.ui.theme.shellKitSuccessColor
+
+private data class SupportedShaderFamily(
+    val engine: String,
+    val archiveMarkers: String,
+    val shaderFormats: String,
+    val notes: String,
+)
+
+private val BUILTIN_SHADER_FAMILIES = listOf(
+    SupportedShaderFamily(
+        engine = "Unreal Engine 4",
+        archiveMarkers = ".pak",
+        shaderFormats = ".ushaderbytecode, Switch GLSL / SPIR-V",
+        notes = "In-place streaming scan for UE4 Switch shader libraries and bytecode tables.",
+    ),
+    SupportedShaderFamily(
+        engine = "Unreal Engine 5",
+        archiveMarkers = ".utoc / .ucas (IoStore)",
+        shaderFormats = ".ushaderbytecode, IoStore shader chunks",
+        notes = "Supports UE5 IoStore container markers and streaming shader index extraction.",
+    ),
+    SupportedShaderFamily(
+        engine = "Crystal Dynamics Tiger",
+        archiveMarkers = ".tiger (bigfile*.tiger)",
+        shaderFormats = ".drm / Tiger shader streams",
+        notes = "Built-in Tiger archive detection; override or extend anytime with a custom tiger_reader.py pack.",
+    ),
+    SupportedShaderFamily(
+        engine = "Telltale Tool",
+        archiveMarkers = ".ttarch2",
+        shaderFormats = "Telltale shader packs & material binaries",
+        notes = "Detects Telltale .ttarch2 RomFS layouts for in-place shader indexing.",
+    ),
+    SupportedShaderFamily(
+        engine = "Unity",
+        archiveMarkers = "globalgamemanagers, .assets",
+        shaderFormats = "Unity Switch ShaderLab / GLSL / SPIR-V variants",
+        notes = "Recognizes standard Unity Switch data layouts for shader metadata extraction.",
+    ),
+    SupportedShaderFamily(
+        engine = "Nintendo Standard / Direct",
+        archiveMarkers = "Loose RomFS shader files",
+        shaderFormats = ".bnsh, .shbin, .spv",
+        notes = "Direct Switch binary shader containers (.bnsh / .shbin) and raw SPIR-V.",
+    ),
+)
+
+@Composable
+fun SupportedShadersScreen(
+    activeToolPacks: List<ToolPackInfo>,
+    recipes: List<GameProfileRecipe>,
+) {
+    val cs = MaterialTheme.colorScheme
+    val successColor = shellKitSuccessColor()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Supported Shaders & Engines",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Target ABI: Peanuts Native 0.3.0-core.1.5+ (shader_chain = 2, .pnk/1). Works directly on .nsp, .xci (with prod.keys), and .nup dumps.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        items(BUILTIN_SHADER_FAMILIES, key = { it.engine }) { fam ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(modifier = Modifier.padding(15.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = successColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = fam.engine,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                        }
+                        Surface(
+                            color = cs.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = "Built-in",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Archives: ${fam.archiveMarkers}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = cs.onSurface,
+                    )
+                    Text(
+                        text = "Shaders: ${fam.shaderFormats}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.primary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = fam.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        val customRecipes = recipes.filter { !it.isBuiltIn }
+        if (customRecipes.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Imported Game Profile Recipes (${customRecipes.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            items(customRecipes, key = { it.id }) { recipe ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = recipe.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = "Engine: ${recipe.engineFamily}  |  Markers: ${recipe.matchMarkers.joinToString(", ").ifBlank { recipe.titleId }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (activeToolPacks.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Active Custom Readers (${activeToolPacks.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            items(activeToolPacks, key = { it.id }) { pack ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = pack.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = "Custom Tool Pack active for archive & shader extraction",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
