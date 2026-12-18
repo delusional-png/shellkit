@@ -155,13 +155,18 @@ class SwitchContainerReaderTest {
         val exefs = buildPfs0(listOf("main" to fakeMain, "rtld" to ByteArray(16)))
         val romfs = buildSimpleRomfs("Paks", "game-Switch.pak", "PACKDATA".toByteArray())
 
-        // Build NCA3 with section 0 = ExeFS (plaintext cryptoType=1), section 1 = RomFS (plaintext cryptoType=1)
+        val logoPfs0 = buildPfs0(listOf("NintendoLogo.png" to ByteArray(32)))
+
+        // Build NCA3 with section 0 = ExeFS, section 1 = RomFS, section 2 = Logo PFS0 (no `main`)
         val sec0StartBlk = 6 // 0xC00
         val sec0SizeAligned = ((exefs.size + 0x1FF) / 0x200) * 0x200
         val sec0EndBlk = sec0StartBlk + sec0SizeAligned / 0x200
         val sec1StartBlk = sec0EndBlk
         val sec1SizeAligned = ((romfs.size + 0x1FF) / 0x200) * 0x200
         val sec1EndBlk = sec1StartBlk + sec1SizeAligned / 0x200
+        val sec2StartBlk = sec1EndBlk
+        val sec2SizeAligned = ((logoPfs0.size + 0x1FF) / 0x200) * 0x200
+        val sec2EndBlk = sec2StartBlk + sec2SizeAligned / 0x200
 
         val ncaPlainHeader = ByteArray(0xC00)
         val hb = ByteBuffer.wrap(ncaPlainHeader).order(ByteOrder.LITTLE_ENDIAN)
@@ -179,6 +184,7 @@ class SwitchContainerReaderTest {
         // Section table
         hb.putInt(0x240, sec0StartBlk); hb.putInt(0x244, sec0EndBlk)
         hb.putInt(0x250, sec1StartBlk); hb.putInt(0x254, sec1EndBlk)
+        hb.putInt(0x260, sec2StartBlk); hb.putInt(0x264, sec2EndBlk)
 
         // FS header 0 (ExeFS PFS0 at +0x40)
         val fs0 = 0x400
@@ -198,12 +204,22 @@ class SwitchContainerReaderTest {
         hb.putLong(fs1 + 0x18 + 5 * 0x18, 0L)
         hb.putLong(fs1 + 0x18 + 5 * 0x18 + 8, romfs.size.toLong())
 
+        // FS header 2 (Logo PFS0 — must NOT clobber ExeFS main!)
+        val fs2 = 0x800
+        ncaPlainHeader[fs2 + 2] = 1 // PFS0
+        ncaPlainHeader[fs2 + 3] = 2 // HierarchicalSha256
+        ncaPlainHeader[fs2 + 4] = 1 // None (plaintext)
+        hb.putLong(fs2 + 0x40, 0L)
+        hb.putLong(fs2 + 0x48, logoPfs0.size.toLong())
+
         val ncaOut = ByteArrayOutputStream()
         ncaOut.write(encryptNcaHeaderXts(ncaPlainHeader, headerKey))
         ncaOut.write(exefs)
         ncaOut.write(ByteArray(sec0SizeAligned - exefs.size))
         ncaOut.write(romfs)
         ncaOut.write(ByteArray(sec1SizeAligned - romfs.size))
+        ncaOut.write(logoPfs0)
+        ncaOut.write(ByteArray(sec2SizeAligned - logoPfs0.size))
 
         val nspBytes = buildPfs0(listOf("program.nca" to ncaOut.toByteArray()))
         val tmpDir = Files.createTempDirectory("sk_nca_test").toFile()

@@ -284,11 +284,14 @@ object SwitchContainerReader {
             for (sec in sections) {
                 if (sec.cryptoType != 3 && sec.cryptoType != 1) continue
                 val secBase = entry.absoluteOffset + sec.mediaStartOffset
-                if (sec.fsType == 1 && sec.pfs0Size > 0L) {
+                if (sec.fsType == 1 && sec.pfs0Size > 0L && !mainExtracted) {
                     val exefsBase = secBase + sec.pfs0Offset
-                    exefsModules = readExefsModuleNames(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
-                    mainExtracted = extractExefsMain(channel, exefsBase, sec.pfs0Offset, sec, bodyKey, exefsMainOut)
-                } else if (sec.fsType == 0 && sec.romfsSize > 0L) {
+                    val extracted = extractExefsMain(channel, exefsBase, sec.pfs0Offset, sec, bodyKey, exefsMainOut)
+                    if (extracted) {
+                        mainExtracted = true
+                        exefsModules = readExefsModuleNames(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                    }
+                } else if (sec.fsType == 0 && sec.romfsSize > 0L && romfsSec == null) {
                     romfsSec = sec
                     romfsBase = secBase + sec.romfsOffset
                 }
