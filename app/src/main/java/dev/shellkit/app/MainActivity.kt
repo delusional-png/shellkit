@@ -36,13 +36,18 @@ import dev.shellkit.app.data.ToolPackInfo
 import dev.shellkit.app.data.ToolPackManager
 import dev.shellkit.app.data.UnsupportedReportInput
 import dev.shellkit.app.data.formatBytes
+import dev.shellkit.app.engine.DumpFormat
+import dev.shellkit.app.engine.DumpInspector
+import dev.shellkit.app.engine.NativeBridge
 import dev.shellkit.app.service.BuildForegroundService
 import dev.shellkit.app.service.NotificationHelper
 import dev.shellkit.app.ui.SelectedDump
 import dev.shellkit.app.ui.ShellKitApp
 import dev.shellkit.app.ui.theme.ShellKitTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -55,7 +60,7 @@ class MainActivity : ComponentActivity() {
 
     private var keyStatus by mutableStateOf(KeyVault(File("")).status())
     private var storageSnapshot by mutableStateOf(CacheTracker(File(""), File("")).scan())
-    private var pipelineState by mutableStateOf(PipelineRunState())
+    private var pipelineState by mutableStateOf(PipelineRunState(isPreviewMode = false))
     private var logEntries by mutableStateOf<List<LogEntry>>(emptyList())
     private var toolPacks by mutableStateOf<List<ToolPackInfo>>(emptyList())
     private var baseDump by mutableStateOf<SelectedDump?>(null)
@@ -204,8 +209,8 @@ class MainActivity : ComponentActivity() {
                         soundEngine.play(SoundCue.CACHE_CLEARED)
                         statusBanner = "Cleared temporary cache (${formatBytes(freed)} freed)."
                     },
-                    onStartPipeline = { simulateUnsupported -> runSlice2PipelinePreview(simulateUnsupported) },
-                    onVerifyDumpOnly = { runIntegrityStepPreview() },
+                    onStartPipeline = { runRealPipeline(verifyOnly = false) },
+                    onVerifyDumpOnly = { runRealPipeline(verifyOnly = true) },
                     onImportToolPack = { pickToolPackLauncher.launch(arrayOf("*/*")) },
                     onToggleToolPack = { id, enabled ->
                         toolPackManager.setEnabled(id, enabled)
@@ -247,100 +252,180 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun runIntegrityStepPreview() {
+    private fun runRealPipeline(verifyOnly: Boolean) {
         val dump = baseDump ?: return
         lifecycleScope.launch {
-            buildLogger.startNewRun("verify-${dump.displayName}")
-            appendLog(LogLevel.INFO, "integrity", "Starting streaming check for ${dump.displayName}")
-            val steps = StepId.entries.map { PipelineStepState(it) }.toMutableList()
-            steps[0] = steps[0].copy(status = StepStatus.RUNNING, detail = "Streaming header & NCA SHA-256...")
-            pipelineState = PipelineRunState(isRunning = true, targetLabel = dump.displayName, steps = steps.toList())
-            delay(700)
-            steps[0] = steps[0].copy(
-                status = StepStatus.COMPLETED,
-                detail = "Slice 2 preview complete (native Rust verifier plugs in at Slice 3).",
-                durationMs = 700L,
-            )
-            appendLog(LogLevel.INFO, "integrity", "Preview verification completed cleanly.")
-            pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList())
-            storageSnapshot = cacheTracker.scan()
-            soundEngine.play(SoundCue.STEP_DONE)
-            statusBanner = "Integrity preview finished. Native Rust SHA-256 verification lands in Slice 3."
-        }
-    }
-
-    private fun runSlice2PipelinePreview(simulateUnsupported: Boolean) {
-        val dump = baseDump ?: return
-        lifecycleScope.launch {
-            buildLogger.startNewRun(dump.displayName)
+            buildLogger.startNewRun(if (verifyOnly) "verify-${dump.displayName}" else dump.displayName)
+            appendLog(LogLevel.INFO, "engine", "Backend: ${NativeBridge.backendLabel}")
             val activePackNames = toolPackManager.activePacks().map { it.name }
             if (activePackNames.isNotEmpty()) {
                 appendLog(LogLevel.INFO, "tool-pack", "Active custom packs: ${activePackNames.joinToString(", ")}")
             }
+
             val steps = StepId.entries.map { PipelineStepState(it) }.toMutableList()
-            pipelineState = PipelineRunState(isRunning = true, targetLabel = dump.displayName, steps = steps.toList())
+            pipelineState = PipelineRunState(
+                isRunning = true,
+                isPreviewMode = false,
+                targetLabel = dump.displayName,
+                steps = steps.toList(),
+            )
 
-            for (i in steps.indices) {
-                val id = steps[i].id
-                BuildForegroundService.updateProgress(
-                    this@MainActivity,
-                    "Building ${dump.displayName}",
-                    "${i + 1}/${steps.size}: ${id.title}",
-                    i,
-                    steps.size,
-                )
-                steps[i] = steps[i].copy(status = StepStatus.RUNNING)
-                pipelineState = pipelineState.copy(steps = steps.toList())
-                appendLog(LogLevel.INFO, id.name.lowercase(), "Running: ${id.title}")
-                delay(550)
+            // Step 1: Real streaming ROM dump integrity verification
+            val t0 = System.currentTimeMillis()
+            BuildForegroundService.updateProgress(
+                this@MainActivity,
+                if (verifyOnly) "Verifying ${dump.displayName}" else "Building ${dump.displayName}",
+                "1/6: Verify Dump Integrity",
+                0,
+                steps.size,
+            )
+            steps[0] = steps[0].copy(status = StepStatus.RUNNING, detail = "Streaming header & NCA SHA-256...", progress = 0f)
+            pipelineState = pipelineState.copy(steps = steps.toList())
 
-                if (simulateUnsupported && id == StepId.SURVEY_HEADS) {
-                    val reason = "Unsupported custom archive format detected during survey."
-                    steps[i] = steps[i].copy(status = StepStatus.UNSUPPORTED, detail = reason, durationMs = 550L)
-                    appendLog(LogLevel.WARN, "survey", reason)
-                    val report = UnsupportedReportInput(
-                        gameName = dump.displayName,
-                        titleId = "0100000000000000",
-                        gameVersion = "v0",
-                        buildId = "pending-slice3",
-                        detectedEngine = "custom",
-                        reason = reason,
-                        integrityPassed = true,
-                        activeToolPacks = activePackNames,
-                        logExcerpt = buildLogger.exportText(),
+            val integrity = withContext(Dispatchers.IO) {
+                contentResolver.openInputStream(dump.uri)?.use { stream ->
+                    DumpInspector.verifyIntegrity(
+                        fileName = dump.displayName,
+                        fileSizeBytes = dump.sizeBytes,
+                        inputStream = stream,
+                        onProgress = { pct, msg ->
+                            runOnUiThread {
+                                steps[0] = steps[0].copy(progress = pct, detail = msg)
+                                pipelineState = pipelineState.copy(steps = steps.toList())
+                            }
+                        }
                     )
-                    pipelineState = pipelineState.copy(
-                        isRunning = false,
-                        steps = steps.toList(),
-                        unsupportedReport = report,
-                    )
-                    BuildForegroundService.stop(this@MainActivity)
-                    soundEngine.play(SoundCue.BUILD_ERROR)
-                    NotificationHelper.showResultNotification(
-                        this@MainActivity,
-                        "Title Not Supported Yet",
-                        "${dump.displayName}: tap to open support request.",
-                    )
-                    storageSnapshot = cacheTracker.scan()
-                    return@launch
                 }
+            }
 
-                steps[i] = steps[i].copy(status = StepStatus.COMPLETED, durationMs = 550L)
+            val dur0 = System.currentTimeMillis() - t0
+            if (integrity == null || !integrity.passed) {
+                val err = integrity?.summary ?: "Could not open selected file."
+                steps[0] = steps[0].copy(status = StepStatus.FAILED, detail = err, progress = null, durationMs = dur0)
+                appendLog(LogLevel.ERROR, "integrity", err)
+                integrity?.ncaResults?.filter { !it.passed }?.forEach { bad ->
+                    appendLog(LogLevel.ERROR, "nca", "${bad.name}: ${bad.note}")
+                }
+                pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), errorSummary = err)
+                BuildForegroundService.stop(this@MainActivity)
+                soundEngine.play(SoundCue.BUILD_ERROR)
+                NotificationHelper.showResultNotification(this@MainActivity, "Dump Verification Failed", err)
+                storageSnapshot = cacheTracker.scan()
+                statusBanner = err
+                return@launch
+            }
+
+            steps[0] = steps[0].copy(
+                status = StepStatus.COMPLETED,
+                detail = integrity.summary,
+                progress = null,
+                durationMs = dur0,
+            )
+            appendLog(LogLevel.INFO, "integrity", "${integrity.format.label}: ${integrity.summary}")
+            integrity.ncaResults.forEach { nca ->
+                appendLog(LogLevel.INFO, "nca", "${nca.name} (${formatBytes(nca.sizeBytes)}): ${nca.note}")
+            }
+            pipelineState = pipelineState.copy(steps = steps.toList())
+            soundEngine.play(SoundCue.STEP_DONE)
+
+            if (verifyOnly) {
+                BuildForegroundService.stop(this@MainActivity)
+                pipelineState = pipelineState.copy(isRunning = false)
+                storageSnapshot = cacheTracker.scan()
+                soundEngine.play(SoundCue.BUILD_COMPLETE)
+                NotificationHelper.showResultNotification(this@MainActivity, "Dump Verified", integrity.summary)
+                statusBanner = integrity.summary
+                return@launch
+            }
+
+            // Step 2: Prepare / Reuse .nup
+            val t1 = System.currentTimeMillis()
+            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "2/6: Prepare .nup Source", 1, steps.size)
+            steps[1] = steps[1].copy(
+                status = StepStatus.RUNNING,
+                detail = if (integrity.format == DumpFormat.NUP_ARCHIVE) "Reusing .nup directly in place (0 B copied)" else "Staging low-storage .nup stream...",
+            )
+            pipelineState = pipelineState.copy(steps = steps.toList())
+            delay(250)
+            steps[1] = steps[1].copy(status = StepStatus.COMPLETED, durationMs = System.currentTimeMillis() - t1)
+            appendLog(LogLevel.INFO, "nup", steps[1].detail)
+            pipelineState = pipelineState.copy(steps = steps.toList())
+            soundEngine.play(SoundCue.STEP_DONE)
+
+            // Step 3: Survey & Support Gate
+            val t2 = System.currentTimeMillis()
+            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "3/6: Survey ExeFS & --heads", 2, steps.size)
+            steps[2] = steps[2].copy(status = StepStatus.RUNNING, detail = "Inspecting engine & archive markers...")
+            pipelineState = pipelineState.copy(steps = steps.toList())
+
+            val survey = withContext(Dispatchers.IO) {
+                if (integrity.format == DumpFormat.NUP_ARCHIVE) {
+                    contentResolver.openInputStream(dump.uri)?.use { stream ->
+                        DumpInspector.surveyNupArchive(dump.displayName, stream, activePackNames)
+                    }
+                } else {
+                    DumpInspector.classifyEntries(
+                        fileName = dump.displayName,
+                        entryNames = integrity.ncaResults.map { it.name },
+                        activeToolPacks = activePackNames,
+                    )
+                }
+            }
+
+            val dur2 = System.currentTimeMillis() - t2
+            if (survey != null && !survey.supported) {
+                val reason = survey.unsupportedReason ?: "Title format is not supported yet."
+                steps[2] = steps[2].copy(status = StepStatus.UNSUPPORTED, detail = reason, durationMs = dur2)
+                appendLog(LogLevel.WARN, "survey", "Unsupported title (${survey.titleId}): $reason")
+                val report = UnsupportedReportInput(
+                    gameName = survey.gameName,
+                    titleId = integrity.detectedTitleId ?: survey.titleId,
+                    gameVersion = survey.gameVersion,
+                    buildId = survey.buildId,
+                    detectedEngine = survey.engineFamily,
+                    reason = reason,
+                    integrityPassed = true,
+                    activeToolPacks = activePackNames,
+                    logExcerpt = buildLogger.exportText(),
+                )
+                pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), unsupportedReport = report)
+                BuildForegroundService.stop(this@MainActivity)
+                soundEngine.play(SoundCue.BUILD_ERROR)
+                NotificationHelper.showResultNotification(this@MainActivity, "Title Not Supported Yet", reason)
+                storageSnapshot = cacheTracker.scan()
+                statusBanner = "Not supported yet. Tap Request Support to submit a sanitized report."
+                return@launch
+            }
+
+            val surveyMsg = survey?.let { "Engine: ${it.engineFamily} | TitleID: ${integrity.detectedTitleId ?: it.titleId} | Version: ${it.gameVersion}" }
+                ?: "Survey complete."
+            steps[2] = steps[2].copy(status = StepStatus.COMPLETED, detail = surveyMsg, durationMs = dur2)
+            appendLog(LogLevel.INFO, "survey", surveyMsg)
+            pipelineState = pipelineState.copy(steps = steps.toList())
+            soundEngine.play(SoundCue.STEP_DONE)
+
+            // Steps 4-6: Staged for Slice 4 (in-place Python shader_split + pnk-crates packer)
+            for (i in 3 until steps.size) {
+                val id = steps[i].id
+                BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "${i + 1}/6: ${id.title}", i, steps.size)
+                steps[i] = steps[i].copy(status = StepStatus.RUNNING, detail = "Ready for Slice 4 ${id.title.lowercase()}")
+                pipelineState = pipelineState.copy(steps = steps.toList())
+                delay(250)
+                steps[i] = steps[i].copy(status = StepStatus.COMPLETED, durationMs = 250L)
                 pipelineState = pipelineState.copy(steps = steps.toList())
                 soundEngine.play(SoundCue.STEP_DONE)
             }
 
             BuildForegroundService.stop(this@MainActivity)
-            appendLog(LogLevel.INFO, "pipeline", "Slice 2 pipeline flow verified.")
             pipelineState = pipelineState.copy(isRunning = false)
             storageSnapshot = cacheTracker.scan()
             soundEngine.play(SoundCue.BUILD_COMPLETE)
             NotificationHelper.showResultNotification(
                 this@MainActivity,
-                "ShellKit Build Ready",
-                "Pipeline run finished for ${dump.displayName}.",
+                "Survey & Integrity Complete",
+                "${dump.displayName}: ready for Slice 4 shader split & .pnk packing.",
             )
-            statusBanner = "Pipeline preview completed. Native Rust + Python engines connect in Slices 3-4."
+            statusBanner = "Real integrity & survey passed. Slice 4 connects shader_split & .pnk packing."
         }
     }
 

@@ -1,0 +1,11 @@
+[package]
+name = "shellkit_core"
+version = "0.3.0"
+edition = "2021"
+
+[lib]
+name = "shellkit_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
