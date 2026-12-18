@@ -758,6 +758,32 @@ class MainActivity : ComponentActivity() {
                     else -> ShaderExtractor.emptyIndex(survey.engineFamily)
                 }
             }
+            if (shaderRes.shaderEntryCount <= 0 || survey.romfsMarker.isNullOrBlank()) {
+                val err = if (survey.romfsMarker.isNullOrBlank()) {
+                    "No verified RomFS marker found for this dump. Refusing to build an incomplete .pnk."
+                } else {
+                    "No extractable shader archives found in this dump (${survey.engineFamily}). Refusing to build an incomplete .pnk."
+                }
+                steps[3] = steps[3].copy(
+                    status = StepStatus.FAILED,
+                    detail = err,
+                    progress = null,
+                    durationMs = System.currentTimeMillis() - t3,
+                )
+                appendLog(LogLevel.ERROR, "shaders", err)
+                pipelineState = pipelineState.copy(
+                    isRunning = false,
+                    steps = steps.toList(),
+                    unsupportedSummary = err,
+                    errorSummary = err,
+                )
+                BuildForegroundService.stop(this@MainActivity)
+                clearCheckpoint()
+                storageSnapshot = cacheTracker.scan()
+                statusBanner = err
+                return QueueItemStatus.FAILED
+            }
+
             steps[3] = steps[3].copy(
                 status = StepStatus.COMPLETED,
                 detail = shaderRes.notes,
