@@ -85,8 +85,7 @@ fun LogsScreen(
                 )
             }
             Row {
-                val exportText = filtered.joinToString("
-") { it.formatLine() }
+                val exportText = filtered.joinToString("\n") { it.formatLine() }
                 IconButton(onClick = { onCopyLogs(exportText) }, enabled = filtered.isNotEmpty()) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy logs")
                 }

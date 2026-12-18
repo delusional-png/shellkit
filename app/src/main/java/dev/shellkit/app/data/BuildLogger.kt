@@ -38,8 +38,7 @@ class BuildLogger(private val logsDir: File) {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val entry = LogEntry(ts, level, tag, clean)
         entries.add(entry)
-        currentFile?.appendText(entry.formatLine() + "
-")
+        currentFile?.appendText(entry.formatLine() + "\n")
         return entry
     }
 
@@ -61,8 +60,7 @@ class BuildLogger(private val logsDir: File) {
                     it.message.lowercase(Locale.US).contains(q) ||
                     it.tag.lowercase(Locale.US).contains(q)
             }
-            .joinToString("
-") { it.formatLine() }
+            .joinToString("\n") { it.formatLine() }
     }
 
     fun savedLogFiles(): List<File> {
@@ -74,14 +72,15 @@ class BuildLogger(private val logsDir: File) {
     }
 
     companion object {
-        private val HEX_KEY_ASSIGN = Regex("(?i)([a-z0-9_]+key[a-z0-9_]*\s*=\s*)[0-9a-f]{16,64}")
-        private val LONG_HEX_SECRET = Regex("(?i)\b[0-9a-f]{32,64}\b")
-        private val LOCAL_STORAGE_PATH = Regex("/storage/emulated/\d+/[^\s"']+")
+        private val HEX_KEY_ASSIGN = Regex("(?i)([a-z0-9_]+key[a-z0-9_]*\\s*=\\s*)[0-9a-f]{16,64}")
+        private val LONG_HEX_SECRET = Regex("(?i)\\b[0-9a-f]{32,64}\\b")
+        private val LOCAL_STORAGE_PATH = Regex("/storage/emulated/\\d+/[^\\s\"']+")
 
         fun redactSensitive(input: String): String {
-            var out = HEX_KEY_ASSIGN.replace(input, "$1[REDACTED_KEY]")
+            var out = HEX_KEY_ASSIGN.replace(input) { match ->
+                match.groupValues[1] + "[REDACTED_KEY]"
+            }
             out = LOCAL_STORAGE_PATH.replace(out, "[LOCAL_PATH]")
-            // Preserve 16-hex Title IDs (length 16), redact 32/64-hex key material when labeled or bare.
             if (out.contains("prod.keys", ignoreCase = true) || out.contains("title.keys", ignoreCase = true)) {
                 out = LONG_HEX_SECRET.replace(out, "[REDACTED]")
             }

@@ -21,8 +21,7 @@ class ToolPackManagerTest {
             saveEnabledIds = { enabled = it },
         )
 
-        val imported = manager.importPack("tiger_reader.py", "def read(): pass
-".byteInputStream())
+        val imported = manager.importPack("tiger_reader.py", "def read(): pass\n".byteInputStream())
         assertTrue(imported.isSuccess)
         assertEquals(1, manager.activePacks().size)
 

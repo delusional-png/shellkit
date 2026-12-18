@@ -28,8 +28,7 @@ object SupportReporter {
         val cleanLogs = BuildLogger.redactSensitive(input.logExcerpt)
             .lines()
             .takeLast(25)
-            .joinToString("
-")
+            .joinToString("\n")
 
         return buildString {
             appendLine("## Title Support Request")
