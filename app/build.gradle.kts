@@ -16,10 +16,16 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = 10 + ciRunNumber
-        versionName = "0.8.0"
+        versionName = "0.9.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 

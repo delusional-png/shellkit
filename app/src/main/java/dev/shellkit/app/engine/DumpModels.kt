@@ -41,4 +41,5 @@ data class SurveyResult(
     val supported: Boolean,
     val unsupportedReason: String? = null,
     val activeToolPacks: List<String> = emptyList(),
+    val exefsModules: List<String> = emptyList(),
 )

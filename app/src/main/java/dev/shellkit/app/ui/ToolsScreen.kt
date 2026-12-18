@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -25,19 +26,27 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import dev.shellkit.app.data.GameProfileRecipe
 import dev.shellkit.app.data.KeyVaultStatus
 import dev.shellkit.app.data.ToolPackInfo
+import dev.shellkit.app.data.ToolPackManager
 import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
@@ -53,9 +63,13 @@ fun ToolsScreen(
     keyStatus: KeyVaultStatus,
     packs: List<ToolPackInfo>,
     recipes: List<GameProfileRecipe>,
+    extractorStatus: String,
+    unoodleStatus: String,
+    isUpdatingExtractor: Boolean,
     onPickKeys: () -> Unit,
     onImportToolPack: () -> Unit,
     onImportRecipe: () -> Unit,
+    onUpdateExtractorFromGithub: (String, String) -> Unit,
     onTogglePack: (String, Boolean) -> Unit,
     onDeletePack: (String) -> Unit,
     onDeleteRecipe: (String) -> Unit,
@@ -64,6 +78,55 @@ fun ToolsScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var repoInput by remember { mutableStateOf(ToolPackManager.DEFAULT_UPSTREAM_REPO) }
+    var branchInput by remember { mutableStateOf(ToolPackManager.DEFAULT_UPSTREAM_BRANCH) }
+
+    if (showUpdateDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isUpdatingExtractor) showUpdateDialog = false },
+            title = { Text("Update Shader Extractor", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Downloads the latest Peanuts Native shader_split and archive readers directly from GitHub so future games work without rebuilding ShellKit.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = repoInput,
+                        onValueChange = { repoInput = it },
+                        label = { Text("GitHub Repository (owner/repo)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = branchInput,
+                        onValueChange = { branchInput = it },
+                        label = { Text("Branch") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showUpdateDialog = false
+                        onUpdateExtractorFromGithub(repoInput, branchInput)
+                    },
+                    enabled = repoInput.isNotBlank() && !isUpdatingExtractor,
+                ) {
+                    Text("Download & Enable")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpdateDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -125,32 +188,64 @@ fun ToolsScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Built-In Tools Ready",
+                                text = "Shader Extractor & Oodle Engine",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.onSurface,
                             )
                             Text(
-                                text = "Python 3.12 and Switch ROM reader are bundled inside the app. Add custom readers or game recipes anytime.",
+                                text = "$extractorStatus  |  Oodle: $unoodleStatus",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = onImportToolPack,
+                            onClick = { showUpdateDialog = true },
+                            enabled = !isUpdatingExtractor,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = cs.primary,
                                 contentColor = cs.onPrimary,
                             ),
                             shape = RoundedCornerShape(10.dp),
                         ) {
+                            if (isUpdatingExtractor) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = cs.onPrimary,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Updating...", fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Update from GitHub", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onResetToBuiltIn,
+                            enabled = packs.isNotEmpty() && !isUpdatingExtractor,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Reset")
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = onImportToolPack,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
                             Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Import Reader", fontWeight = FontWeight.SemiBold)
+                            Text("Import Reader")
                         }
                         FilledTonalButton(
                             onClick = onImportRecipe,
@@ -159,15 +254,6 @@ fun ToolsScreen(
                             Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Import Recipe")
-                        }
-                        OutlinedButton(
-                            onClick = onResetToBuiltIn,
-                            enabled = packs.isNotEmpty(),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Reset")
                         }
                     }
                 }
@@ -274,7 +360,7 @@ fun ToolsScreen(
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            text = "Drop in a .py archive reader or .sktool.zip bundle anytime to add support for new games without rebuilding the APK. Active packs load ahead of built-in scripts.",
+                            text = "Update directly from GitHub or drop in a .py archive reader or .sktool.zip bundle anytime to add support for new games without rebuilding the APK. Active packs load ahead of built-in scripts.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )

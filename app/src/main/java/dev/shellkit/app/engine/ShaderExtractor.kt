@@ -9,6 +9,10 @@ data class ShaderExtractResult(
     val shaderEntryCount: Int,
     val indexTsv: String,
     val notes: String,
+    val shaderFactsTsv: String? = null,
+    val shaderPairsTsv: String? = null,
+    val psoPairsTsv: String? = null,
+    val isRealExtraction: Boolean = false,
 )
 
 object ShaderExtractor {

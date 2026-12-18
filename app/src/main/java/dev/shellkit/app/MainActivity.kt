@@ -48,6 +48,7 @@ import dev.shellkit.app.engine.PnkBuildSpec
 import dev.shellkit.app.engine.PnkPacker
 import dev.shellkit.app.engine.PythonBridge
 import dev.shellkit.app.engine.ShaderExtractor
+import dev.shellkit.app.engine.ShaderExtractResult
 import dev.shellkit.app.engine.SurveyResult
 import dev.shellkit.app.engine.SwitchContainerReader
 import dev.shellkit.app.service.BuildForegroundService
@@ -86,6 +87,9 @@ class MainActivity : ComponentActivity() {
     private var pendingCheckpoint by mutableStateOf<PipelineCheckpoint?>(null)
     private var batchQueue by mutableStateOf<List<BatchQueueItem>>(emptyList())
     private var toolPacks by mutableStateOf<List<ToolPackInfo>>(emptyList())
+    private var extractorStatus by mutableStateOf("Built-in Peanuts Native packer (88 modules)")
+    private var unoodleStatus by mutableStateOf("Checking...")
+    private var isUpdatingExtractor by mutableStateOf(false)
     private var recipes by mutableStateOf<List<GameProfileRecipe>>(emptyList())
     private var baseDump by mutableStateOf<SelectedDump?>(null)
     private var updateDump by mutableStateOf<SelectedDump?>(null)
@@ -163,6 +167,7 @@ class MainActivity : ComponentActivity() {
                 toolPackManager.importPack(name, stream)
             } ?: Result.failure(IllegalStateException("Could not open selected file."))
             toolPacks = toolPackManager.listPacks()
+        extractorStatus = toolPackManager.upstreamExtractorStatus()
             lastBuiltDumpKey = null
             statusBanner = result.fold(
                 onSuccess = { "Imported tool pack: ${it.name} (${formatBytes(it.sizeBytes)})." },
@@ -191,7 +196,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        PythonBridge.ensureStarted(this)
+        val pyReady = PythonBridge.ensureStarted(this)
+        unoodleStatus = if (pyReady) PythonBridge.unoodleLabel(this) else "python-unavailable" 
 
         keyVault = KeyVault(File(filesDir, "vault"))
         cacheTracker = CacheTracker(
@@ -311,6 +317,37 @@ class MainActivity : ComponentActivity() {
                         recipes = recipeManager.listRecipes()
                         lastBuiltDumpKey = null
                         statusBanner = "Removed game recipe: $id"
+                    },
+                    extractorStatus = extractorStatus,
+                    unoodleStatus = unoodleStatus,
+                    isUpdatingExtractor = isUpdatingExtractor,
+                    onUpdateExtractorFromGithub = { repo, branch ->
+                        if (!isUpdatingExtractor) {
+                            isUpdatingExtractor = true
+                            statusBanner = "Updating shader extractor from $repo@$branch..."
+                            appendLog(LogLevel.INFO, "tools", "Downloading extractor update from $repo@$branch")
+                            lifecycleScope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    toolPackManager.updateExtractorFromGithub(repo, branch) { msg ->
+                                        runOnUiThread { statusBanner = msg }
+                                    }
+                                }
+                                isUpdatingExtractor = false
+                                toolPacks = toolPackManager.listPacks()
+                                extractorStatus = toolPackManager.upstreamExtractorStatus()
+                                storageSnapshot = cacheTracker.scan()
+                                if (res.isSuccess) {
+                                    val info = res.getOrThrow()
+                                    val okMsg = "Updated extractor (${info.entryCount} files from $repo@$branch)."
+                                    statusBanner = okMsg
+                                    appendLog(LogLevel.INFO, "tools", okMsg)
+                                } else {
+                                    val err = res.exceptionOrNull()?.message ?: "GitHub update failed."
+                                    statusBanner = "Extractor update failed: $err"
+                                    appendLog(LogLevel.ERROR, "tools", "Extractor update failed: $err")
+                                }
+                            }
+                        }
                     },
                     onResetToolPacks = {
                         val removed = toolPackManager.resetToBuiltIn()
@@ -652,6 +689,7 @@ class MainActivity : ComponentActivity() {
                         engineFamily = matchedRecipe.engineFamily,
                         supported = true,
                         unsupportedReason = null,
+                        exefsModules = containerInfo?.exefsModules.orEmpty(),
                     )
                 } else {
                     computedRaw.copy(
@@ -659,6 +697,7 @@ class MainActivity : ComponentActivity() {
                         gameName = resolvedName,
                         gameVersion = resolvedVer,
                         buildId = resolvedBuildId,
+                        exefsModules = containerInfo?.exefsModules.orEmpty(),
                     )
                 }
 
@@ -720,15 +759,79 @@ class MainActivity : ComponentActivity() {
             pipelineState = pipelineState.copy(steps = steps.toList())
 
             val packsDir = File(filesDir, "shellkit_store/tool_packs").absolutePath
+            var shaderExtractError: String? = null
             val shaderRes = withContext(Dispatchers.IO) {
-                val pyResult = if (activePackNames.isNotEmpty() || dump.uri.scheme == "file") {
-                    val path = dump.uri.path ?: ""
-                    PythonBridge.runShaderSplit(path, survey.engineFamily, packsDir, activePackNames)
+                if (dumpFormat == DumpFormat.XCI_HEAD || dumpFormat == DumpFormat.NSP_PFS0) {
+                    runOnUiThread {
+                        steps[3] = steps[3].copy(
+                            progress = 0.15f,
+                            detail = "Extracting ExeFS main & opening zero-copy RomFS stream...",
+                        )
+                        pipelineState = pipelineState.copy(steps = steps.toList())
+                    }
+                    val workDir = File(cacheDir, "sk_split_${resolvedTitleId}_${System.currentTimeMillis()}").apply { mkdirs() }
+                    val mainNsoFile = File(workDir, "exefs/main")
+                    try {
+                        val keyMap = keyVault.loadKeyMap()
+                        val provisionalSpec = PnkBuildSpec(
+                            titleId = resolvedTitleId,
+                            gameName = survey.gameName,
+                            gameVersion = survey.gameVersion,
+                            buildId = survey.buildId,
+                            engineFamily = survey.engineFamily,
+                            romfsMarker = survey.romfsMarker,
+                            shaderIndexTsv = "hash\tname\n",
+                            exefsModules = survey.exefsModules,
+                        )
+                        val provisionalGameTsv = PnkPacker.buildProvisionalGameTsv(provisionalSpec)
+
+                        val extracted: Result<ShaderExtractResult> = contentResolver.openFileDescriptor(dump.uri, "r")?.use { pfd ->
+                            FileInputStream(pfd.fileDescriptor).use { fis ->
+                                val session = SwitchContainerReader.openProgramRomfsSession(
+                                    channel = fis.channel,
+                                    format = dumpFormat,
+                                    keys = keyMap,
+                                    exefsMainOut = mainNsoFile,
+                                )
+                                if (session == null) {
+                                    Result.failure(IllegalStateException("Could not open Program NCA RomFS/ExeFS with your prod.keys."))
+                                } else {
+                                    runOnUiThread {
+                                        steps[3] = steps[3].copy(
+                                            progress = 0.35f,
+                                            detail = "Running real shader_split + arm64 unoodle Oodle decoder...",
+                                        )
+                                        pipelineState = pipelineState.copy(steps = steps.toList())
+                                    }
+                                    PythonBridge.runRealShaderSplit(
+                                        context = this@MainActivity,
+                                        romfsSession = session,
+                                        mainNsoPath = session.mainNsoPath,
+                                        workDir = workDir.absolutePath,
+                                        titleId = resolvedTitleId,
+                                        gameTsvContent = provisionalGameTsv,
+                                        toolPacksDir = packsDir,
+                                        activeToolPacks = activePackNames,
+                                    )
+                                }
+                            }
+                        } ?: Result.failure(IllegalStateException("Could not open selected dump file."))
+
+                        extracted.getOrElse { exc ->
+                            shaderExtractError = exc.message ?: "Real shader extraction failed."
+                            ShaderExtractor.emptyIndex(survey.engineFamily)
+                        }
+                    } finally {
+                        workDir.deleteRecursively()
+                    }
                 } else {
-                    null
-                }
-                pyResult ?: when {
-                    dumpFormat == DumpFormat.NUP_ARCHIVE -> {
+                    val pyResult = if (activePackNames.isNotEmpty() || dump.uri.scheme == "file") {
+                        val path = dump.uri.path ?: ""
+                        PythonBridge.runShaderSplit(path, survey.engineFamily, packsDir, activePackNames)
+                    } else {
+                        null
+                    }
+                    pyResult ?: if (dumpFormat == DumpFormat.NUP_ARCHIVE) {
                         contentResolver.openInputStream(dump.uri)?.use { stream ->
                             ShaderExtractor.extractInPlaceFromNup(
                                 inputStream = stream,
@@ -742,27 +845,16 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         } ?: ShaderExtractor.emptyIndex(survey.engineFamily)
+                    } else {
+                        ShaderExtractor.emptyIndex(survey.engineFamily)
                     }
-                    discoveredRomfsEntries.isNotEmpty() -> {
-                        ShaderExtractor.buildIndexFromRomfsEntries(
-                            romfsEntries = discoveredRomfsEntries,
-                            engineFamily = survey.engineFamily,
-                            onProgress = { pct, msg ->
-                                runOnUiThread {
-                                    steps[3] = steps[3].copy(progress = pct, detail = msg)
-                                    pipelineState = pipelineState.copy(steps = steps.toList())
-                                }
-                            }
-                        )
-                    }
-                    else -> ShaderExtractor.emptyIndex(survey.engineFamily)
                 }
             }
-            if (shaderRes.shaderEntryCount <= 0 || survey.romfsMarker.isNullOrBlank()) {
-                val err = if (survey.romfsMarker.isNullOrBlank()) {
+            if (shaderExtractError != null || shaderRes.shaderEntryCount <= 0 || survey.romfsMarker.isNullOrBlank()) {
+                val err = shaderExtractError ?: if (survey.romfsMarker.isNullOrBlank()) {
                     "No verified RomFS marker found for this dump. Refusing to build an incomplete .pnk."
                 } else {
-                    "No extractable shader archives found in this dump (${survey.engineFamily}). Refusing to build an incomplete .pnk."
+                    "0 real shaders were extracted from this dump (${survey.engineFamily}). Refusing to build an incomplete .pnk."
                 }
                 steps[3] = steps[3].copy(
                     status = StepStatus.FAILED,
@@ -834,6 +926,10 @@ class MainActivity : ComponentActivity() {
                     romfsMarker = survey.romfsMarker,
                     shaderIndexTsv = shaderRes.indexTsv,
                     extraFiles = extraFiles,
+                    exefsModules = survey.exefsModules,
+                    shaderFactsTsv = shaderRes.shaderFactsTsv,
+                    shaderPairsTsv = shaderRes.shaderPairsTsv,
+                    psoPairsTsv = shaderRes.psoPairsTsv,
                 )
                 val packed = PnkPacker.pack(spec, pnkFile)
                 if (packed.isFailure) {

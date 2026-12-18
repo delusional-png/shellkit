@@ -20,6 +20,10 @@ data class PnkBuildSpec(
     val romfsMarker: String?,
     val shaderIndexTsv: String,
     val extraFiles: Map<String, ByteArray> = emptyMap(),
+    val exefsModules: List<String> = emptyList(),
+    val shaderFactsTsv: String? = null,
+    val shaderPairsTsv: String? = null,
+    val psoPairsTsv: String? = null,
 )
 
 data class PnkVerifyResult(
@@ -69,6 +73,11 @@ object PnkPacker {
         return null
     }
 
+    fun buildProvisionalGameTsv(spec: PnkBuildSpec): String {
+        val titleId = spec.titleId.uppercase(Locale.US)
+        return buildGameTsv(spec, titleId)
+    }
+
     fun pack(spec: PnkBuildSpec, outputFile: File): Result<File> {
         val titleId = spec.titleId.uppercase(Locale.US)
         if (!Regex("^[0-9A-F]{16}$").matches(titleId)) {
@@ -81,10 +90,10 @@ object PnkPacker {
         }
 
         val normalizedShaders = normalizeShaderMap(spec.shaderIndexTsv)
-        val shaderDataRows = normalizedShaders.lines().count { it.isNotBlank() && !it.startsWith("hash\t") }
+        val shaderDataRows = countShaderDataRows(normalizedShaders)
         if (shaderDataRows == 0) {
             return Result.failure(
-                IllegalArgumentException("No shader or archive entries were indexed; refusing to build an empty .pnk.")
+                IllegalArgumentException("No real shaders were extracted; refusing to build an empty .pnk.")
             )
         }
 
@@ -92,6 +101,21 @@ object PnkPacker {
         payload["compat.toml"] = buildCompatToml(spec).toByteArray(Charsets.UTF_8)
         payload["profile/game.tsv"] = buildGameTsv(spec, titleId).toByteArray(Charsets.UTF_8)
         payload["profile/runtime.toml"] = buildRuntimeToml(spec, titleId).toByteArray(Charsets.UTF_8)
+
+        // Peanuts Native's PnkStore.java copies all .tsv files inside profile/ flat into games/<TID>/,
+        // unlocking targeted split + fast ooz Oodle decoding in Core v2!
+        payload["profile/shader_map.tsv"] = normalizedShaders.toByteArray(Charsets.UTF_8)
+        spec.shaderFactsTsv?.takeIf { it.isNotBlank() }?.let {
+            payload["profile/shader_facts.tsv"] = normalizeLf(it).toByteArray(Charsets.UTF_8)
+        }
+        spec.shaderPairsTsv?.takeIf { it.isNotBlank() }?.let {
+            payload["profile/shader_pairs.tsv"] = normalizeLf(it).toByteArray(Charsets.UTF_8)
+        }
+        spec.psoPairsTsv?.takeIf { it.isNotBlank() }?.let {
+            payload["profile/pso_pairs.tsv"] = normalizeLf(it).toByteArray(Charsets.UTF_8)
+        }
+
+        // Also keep shaders/base/shader_map.tsv so kit.toml [modules.shaders] matches davdxpx/peanuts-kits pnk/1.
         payload["shaders/base/shader_map.tsv"] = normalizedShaders.toByteArray(Charsets.UTF_8)
 
         for ((path, bytes) in spec.extraFiles) {
@@ -190,13 +214,12 @@ object PnkPacker {
                 }
             }
 
-            val shaderMapBytes = payload["shaders/base/shader_map.tsv"]
-                ?: return PnkVerifyResult(false, "Missing shaders/base/shader_map.tsv.", size, entries.size)
-            val shaderRows = shaderMapBytes.toString(Charsets.UTF_8)
-                .lines()
-                .count { it.isNotBlank() && !it.startsWith("hash\t") }
+            val shaderMapBytes = payload["profile/shader_map.tsv"]
+                ?: payload["shaders/base/shader_map.tsv"]
+                ?: return PnkVerifyResult(false, "Missing profile/shader_map.tsv.", size, entries.size)
+            val shaderRows = countShaderDataRows(shaderMapBytes.toString(Charsets.UTF_8))
             if (shaderRows == 0) {
-                return PnkVerifyResult(false, "shaders/base/shader_map.tsv has 0 indexed entries.", size, entries.size)
+                return PnkVerifyResult(false, "shader_map.tsv has 0 shader rows.", size, entries.size)
             }
 
             val expectedDigests = computeModuleDigests(payload)
@@ -214,7 +237,7 @@ object PnkPacker {
 
             return PnkVerifyResult(
                 passed = true,
-                summary = "Verified .pnk v1 (${entries.size} entries, $shaderRows shader index rows, game.tsv + runtime.toml valid).",
+                summary = "Verified .pnk v1 (${entries.size} entries, $shaderRows shader rows, game.tsv + runtime.toml valid).",
                 archiveSizeBytes = size,
                 entryCount = entries.size,
             )
@@ -267,15 +290,25 @@ object PnkPacker {
         return if (v.isBlank() || v.equals("v0", ignoreCase = true)) "1.0.0" else v
     }
 
-    /**
-     * Generates profile/game.tsv required by Peanuts Native's PnkStore and packer/shader_split.py.
-     */
+    private fun normalizeVersionTag(raw: String): String {
+        val v = raw.trim().lowercase(Locale.US)
+        if (Regex("^v\\d+$").matches(v)) return v
+        val digits = Regex("\\bv(\\d+)\\b").find(v)?.groupValues?.getOrNull(1)
+        return if (digits != null) "v$digits" else "v0"
+    }
+
     private fun buildGameTsv(spec: PnkBuildSpec, titleId: String): String {
         val ver = normalizeVersion(spec.gameVersion)
+        val vTag = normalizeVersionTag(spec.gameVersion)
         val mainId = normalizeBuildId(spec.buildId).lowercase(Locale.US)
         val cleanName = spec.gameName.replace('\t', ' ').replace('\n', ' ').trim().ifBlank { titleId }
         val marker = spec.romfsMarker.orEmpty().replace('\t', ' ').replace('\n', ' ').trim()
         val engine = normalizeEngine(spec.engineFamily)
+        val modulesLine = spec.exefsModules
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.equals("rtld", ignoreCase = true) && !it.equals("main.npdm", ignoreCase = true) }
+            .ifEmpty { listOf("main", "subsdk0", "sdk") }
+            .joinToString(" ")
         val shaderGroups = when (engine) {
             "ue4", "ue5" -> "/Content/Paks/=paks /Content/Shaders/=shaders"
             "unity" -> "/Data/=data /StreamingAssets/=assets"
@@ -291,10 +324,10 @@ object PnkPacker {
                 append("app_category\tpublic.app-category.action-games\n")
                 append("screen_mode\tdefault\n")
                 append("pad_layout\tfull\n")
-                append("build\tv0\t$ver\tmain=$mainId\n")
-                append("package\tv0\n")
-                append("shader_versions\tv0\n")
-                append("modules\tmain subsdk0 sdk\n")
+                append("build\t$vTag\t$ver\tmain=$mainId\n")
+                append("package\t$vTag\n")
+                append("shader_versions\t$vTag\n")
+                append("modules\t$modulesLine\n")
                 append("romfs_marker\t$marker\n")
                 append("mem_reserve\t0x100000000\n")
                 append("mem_alias\t0x10000000\n")
@@ -359,12 +392,10 @@ object PnkPacker {
         return normalizeLf(sb.toString())
     }
 
-    /**
-     * Emits phase-0 pnk-runtime/1 schema matching davdxpx/peanuts-kits (profile_schema = 8).
-     */
     private fun buildRuntimeToml(spec: PnkBuildSpec, titleId: String): String {
         val engine = normalizeEngine(spec.engineFamily)
         val ver = normalizeVersion(spec.gameVersion)
+        val vTag = normalizeVersionTag(spec.gameVersion)
         val mainId = normalizeBuildId(spec.buildId).lowercase(Locale.US)
         val preset = when (engine) {
             "ue4" -> "ue4_lean_v1"
@@ -467,12 +498,12 @@ object PnkPacker {
                 append("title_id = \"$titleId\"\n")
                 append("program_id = \"$titleId\"\n")
                 append("name = \"${escapeToml(spec.gameName)}\"\n")
-                append("package = \"v0\"\n")
+                append("package = \"$vTag\"\n")
                 append("romfs_marker = \"${escapeToml(marker)}\"\n")
                 append("shader_note = \"${escapeToml(spec.gameName)} shaders\"\n")
                 append("baseline = 0\n")
                 append("builds = [\n")
-                append("    \"v0\\t${escapeToml(ver)}\\tmain=$mainId\",\n")
+                append("    \"$vTag\\t${escapeToml(ver)}\\tmain=$mainId\",\n")
                 append("]\n")
                 append("android_builds = []\n")
                 append("cheats = []\n")
@@ -500,14 +531,34 @@ object PnkPacker {
         )
     }
 
-    private fun normalizeShaderMap(rawTsv: String): String {
-        val lines = normalizeLf(rawTsv).lines().filter { it.isNotBlank() }
-        if (lines.isEmpty()) return "hash\tname\n"
-        if (lines.first().startsWith("hash\tname")) {
-            return lines.joinToString("\n") + "\n"
+    private fun countShaderDataRows(tsv: String): Int {
+        return normalizeLf(tsv).lines().count { line ->
+            val s = line.trim()
+            s.isNotEmpty() &&
+                !s.startsWith("#") &&
+                !s.startsWith("hash\t") &&
+                !s.startsWith("key\t") &&
+                !s.startsWith("path\t")
         }
+    }
+
+    /**
+     * Preserves real Peanuts Native shader_split.py shader_map.tsv verbatim (LF-normalized),
+     * while still normalizing legacy 2-column or path\tsize tables for unit tests.
+     */
+    private fun normalizeShaderMap(rawTsv: String): String {
+        val lf = normalizeLf(rawTsv)
+        val nonBlank = lf.lines().filter { it.isNotBlank() }
+        if (nonBlank.isEmpty()) return "hash\tname\n"
+
+        // Real Peanuts Native shader_split.py output starts with `#` comments or has >= 4 tab columns.
+        val firstData = nonBlank.firstOrNull { !it.trimStart().startsWith("#") } ?: return lf
+        if (nonBlank.first().trimStart().startsWith("#") || firstData.split("\t").size >= 4 || firstData.startsWith("hash\tname")) {
+            return if (lf.endsWith("\n")) lf else "$lf\n"
+        }
+
         val out = StringBuilder("hash\tname\n")
-        for (ln in lines) {
+        for (ln in nonBlank) {
             if (ln.startsWith("path\t") || ln.startsWith("hash\t")) continue
             val cols = ln.split("\t")
             val name = cols.firstOrNull()?.trim().orEmpty()
