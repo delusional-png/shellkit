@@ -774,7 +774,6 @@ class MainActivity : ComponentActivity() {
                 pipelineState = pipelineState.copy(
                     isRunning = false,
                     steps = steps.toList(),
-                    unsupportedSummary = err,
                     errorSummary = err,
                 )
                 BuildForegroundService.stop(this@MainActivity)
