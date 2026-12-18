@@ -5,6 +5,8 @@ plugins {
     id("com.chaquo.python")
 }
 
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
 android {
     namespace = "dev.shellkit.app"
     compileSdk = 35
@@ -13,17 +15,31 @@ android {
         applicationId = "dev.shellkit.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.5.0-py"
+        versionCode = 10 + ciRunNumber
+        versionName = "0.8.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
     }
 
+    signingConfigs {
+        create("persistent") {
+            val ksPath = System.getenv("SHELLKIT_KEYSTORE_PATH") ?: "keystore/shellkit-dev.jks"
+            storeFile = file(ksPath)
+            storePassword = System.getenv("SHELLKIT_KEYSTORE_PASS") ?: "shellkit2026"
+            keyAlias = System.getenv("SHELLKIT_KEY_ALIAS") ?: "shellkit"
+            keyPassword = System.getenv("SHELLKIT_KEY_PASS") ?: "shellkit2026"
+        }
+    }
+
     buildTypes {
-        release {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("persistent")
+        }
+        getByName("release") {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("persistent")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

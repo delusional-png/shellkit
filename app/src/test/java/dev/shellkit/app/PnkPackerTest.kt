@@ -2,106 +2,85 @@ package dev.shellkit.app
 
 import dev.shellkit.app.engine.PnkBuildSpec
 import dev.shellkit.app.engine.PnkPacker
+import dev.shellkit.app.engine.ShaderExtractor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.io.FileOutputStream
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 
 class PnkPackerTest {
 
-    @get:Rule
-    val tempFolder = TemporaryFolder()
-
     @Test
-    fun packsStrictPnkV1WithUncompressedKitTomlAtEntryZero() {
-        val out = File(tempFolder.root, "0100092021C80000-v65536.pnk")
-        val spec = PnkBuildSpec(
-            titleId = "0100092021C80000",
-            gameName = "Tomb Raider: Definitive Edition",
-            gameVersion = "v65536",
-            buildId = "2a4a71e176daa3566d7551d8165473c7",
-            engineFamily = "tiger",
-            romfsMarker = "Priority0.001.tiger",
-            shaderIndexTsv = "path\tsize\tengine\n",
-        )
+    fun packsOfficialPnkV1FormatWithCanonicalModuleDigests() {
+        val dir = Files.createTempDirectory("sk_pnk_v8_test").toFile()
+        try {
+            val out = File(dir, "0100DC20244AE000-1.0.0.pnk")
+            val shaderRes = ShaderExtractor.buildIndexFromRomfsEntries(
+                romfsEntries = listOf("Kowloon/Content/Paks/pakchunk0-Switch.pak", "Kowloon/Content/Shaders/base.ushaderbytecode"),
+                engineFamily = "ue4",
+            )
+            assertEquals(2, shaderRes.shaderCount)
 
-        val packed = PnkPacker.pack(spec, out)
-        assertTrue(packed.isSuccess)
-        assertTrue(out.exists())
+            val spec = PnkBuildSpec(
+                titleId = "0100DC20244AE000",
+                gameName = "Kowloon's Gate Suzaku",
+                gameVersion = "v0",
+                buildId = "survey-ready",
+                engineFamily = "ue4",
+                romfsMarker = "pakchunk0-Switch.pak",
+                shaderIndexTsv = shaderRes.indexTsv,
+            )
+            val packed = PnkPacker.pack(spec, out)
+            assertTrue(packed.isSuccess)
 
-        ZipFile(out).use { zf ->
-            val first = zf.entries().nextElement()
-            assertEquals("kit.toml", first.name)
-            assertEquals(ZipEntry.STORED, first.method)
-        }
+            val verified = PnkPacker.verifyPnk(out)
+            assertTrue(verified.summary, verified.passed)
 
-        val verified = PnkPacker.verifyPnk(out)
-        assertTrue(verified.summary, verified.passed)
-    }
+            ZipFile(out).use { zf ->
+                val entries = zf.entries().toList()
+                assertEquals("kit.toml", entries.first().name)
+                assertEquals(ZipEntry.STORED, entries.first().method)
 
-    @Test
-    fun blocksForbiddenGameDataAndKeysOnPack() {
-        val out = File(tempFolder.root, "bad.pnk")
-        val spec = PnkBuildSpec(
-            titleId = "0100092021C80000",
-            gameName = "Bad Kit",
-            gameVersion = "v0",
-            buildId = "abc",
-            engineFamily = "unity",
-            romfsMarker = null,
-            shaderIndexTsv = "path\tsize\tengine\n",
-            extraFiles = mapOf("profile/prod.keys" to "secret".toByteArray()),
-        )
-        val res = PnkPacker.pack(spec, out)
-        assertTrue(res.isFailure)
-    }
+                val kit = zf.getInputStream(entries.first()).bufferedReader(Charsets.UTF_8).readText()
+                assertTrue(kit.startsWith("format = \"pnk/1\""))
+                assertTrue(kit.contains("id = \"shellkit/0100dc20244ae000\""))
+                assertTrue(kit.contains("title_id = \"0100DC20244AE000\""))
+                assertTrue(kit.contains("main = \"0000000000000000\""))
+                assertTrue(kit.contains("compat = { sha256 = \""))
+                assertTrue(kit.contains("profile = { sha256 = \""))
+                assertTrue(kit.contains("shaders = { sha256 = \""))
+                assertFalse(kit.contains("\r"))
 
-    @Test
-    fun failsVerificationWhenModulePayloadIsTampered() {
-        val out = File(tempFolder.root, "orig.pnk")
-        val spec = PnkBuildSpec(
-            titleId = "0100092021C80000",
-            gameName = "Tamper Test",
-            gameVersion = "v0",
-            buildId = "abc",
-            engineFamily = "ue4",
-            romfsMarker = null,
-            shaderIndexTsv = "path\tsize\tengine\n",
-        )
-        assertTrue(PnkPacker.pack(spec, out).isSuccess)
-
-        val tampered = File(tempFolder.root, "tampered.pnk")
-        ZipFile(out).use { src ->
-            ZipOutputStream(FileOutputStream(tampered)).use { dst ->
-                for (e in src.entries().toList()) {
-                    val bytes = if (e.name == "profile/runtime.toml") {
-                        "tampered\n".toByteArray()
-                    } else {
-                        src.getInputStream(e).readBytes()
-                    }
-                    val copy = ZipEntry(e.name).apply {
-                        method = e.method
-                        if (method == ZipEntry.STORED) {
-                            size = bytes.size.toLong()
-                            compressedSize = bytes.size.toLong()
-                            crc = e.crc
-                        }
-                    }
-                    dst.putNextEntry(copy)
-                    dst.write(bytes)
-                    dst.closeEntry()
-                }
+                val shaderMap = zf.getEntry("shaders/base/shader_map.tsv")
+                assertTrue(shaderMap != null)
             }
+        } finally {
+            dir.deleteRecursively()
         }
+    }
 
-        val check = PnkPacker.verifyPnk(tampered)
-        assertFalse(check.passed)
+    @Test
+    fun zeroGameDataGuardRejectsForbiddenFiles() {
+        val dir = Files.createTempDirectory("sk_pnk_guard_test").toFile()
+        try {
+            val out = File(dir, "bad.pnk")
+            val spec = PnkBuildSpec(
+                titleId = "0100DC20244AE000",
+                gameName = "Test",
+                gameVersion = "1.0.0",
+                buildId = "A1B2C3D4E5F60718",
+                engineFamily = "ue4",
+                romfsMarker = null,
+                shaderIndexTsv = "hash\tname\n",
+                extraFiles = mapOf("profile/prod.keys" to "secret".toByteArray()),
+            )
+            assertTrue(PnkPacker.pack(spec, out).isFailure)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

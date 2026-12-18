@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -197,9 +196,7 @@ fun ShellKitApp(
                         }
                     },
                     actions = {
-                        KeyStatusChip(status = keyStatus, onClick = onPickKeys)
                         if (hasLogs) {
-                            Spacer(Modifier.width(4.dp))
                             IconButton(onClick = onShareLogs) {
                                 Icon(
                                     imageVector = Icons.Rounded.Share,
@@ -288,8 +285,10 @@ fun ShellKitApp(
                             recipes = recipes,
                         )
                         AppTab.TOOLS -> ToolsScreen(
+                            keyStatus = keyStatus,
                             packs = toolPacks,
                             recipes = recipes,
+                            onPickKeys = onPickKeys,
                             onImportToolPack = onImportToolPack,
                             onImportRecipe = onImportRecipe,
                             onTogglePack = onToggleToolPack,
@@ -313,40 +312,6 @@ fun ShellKitApp(
 
         if (showTour) {
             GuidedTourOverlay(onFinish = onFinishTour)
-        }
-    }
-}
-
-@Composable
-private fun KeyStatusChip(status: KeyVaultStatus, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val bg = if (status.isReady) cs.primaryContainer else cs.errorContainer
-    val tint = if (status.isReady) cs.primary else cs.error
-    val textColor = if (status.isReady) cs.onPrimaryContainer else cs.onErrorContainer
-    val text = if (status.isReady) "Keys Ready (${status.validKeyCount})" else "Import prod.keys"
-
-    Surface(
-        onClick = onClick,
-        color = bg,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = if (status.isReady) Icons.Rounded.Key else Icons.Rounded.WarningAmber,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                color = textColor,
-            )
         }
     }
 }

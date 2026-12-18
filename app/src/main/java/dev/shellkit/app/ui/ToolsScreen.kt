@@ -21,8 +21,10 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,14 +43,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.shellkit.app.data.GameProfileRecipe
+import dev.shellkit.app.data.KeyVaultStatus
 import dev.shellkit.app.data.ToolPackInfo
 import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
 @Composable
 fun ToolsScreen(
+    keyStatus: KeyVaultStatus,
     packs: List<ToolPackInfo>,
     recipes: List<GameProfileRecipe>,
+    onPickKeys: () -> Unit,
     onImportToolPack: () -> Unit,
     onImportRecipe: () -> Unit,
     onTogglePack: (String, Boolean) -> Unit,
@@ -71,6 +76,44 @@ fun ToolsScreen(
                 border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(16.dp),
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = if (keyStatus.isReady) Icons.Rounded.Key else Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = if (keyStatus.isReady) successColor else cs.error,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (keyStatus.isReady) "Switch Keys Installed (${keyStatus.validKeyCount})" else "Switch Keys Missing",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Text(
+                            text = "Stored privately on device for reading .nsp and .xci dumps. Never included in .pnk kits.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    FilledTonalButton(onClick = onPickKeys, shape = RoundedCornerShape(10.dp)) {
+                        Text(if (keyStatus.isReady) "Replace" else "Import")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(16.dp),
+            ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -82,13 +125,13 @@ fun ToolsScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Built-In Core Runtime (Option A)",
+                                text = "Built-In Tools Ready",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.onSurface,
                             )
                             Text(
-                                text = "Bundled Python 3.12 + streaming Switch NCA/XCI/NSP reader. Drop in custom readers or game recipes anytime without rebuilding the APK.",
+                                text = "Python 3.12 and Switch ROM reader are bundled inside the app. Add custom readers or game recipes anytime.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )

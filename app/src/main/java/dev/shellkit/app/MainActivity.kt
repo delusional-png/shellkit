@@ -575,13 +575,14 @@ class MainActivity : ComponentActivity() {
             // Step 3: Survey ExeFS, NACP, Cover Art & RomFS (supports .nup, .xci, .nsp + Game Recipes!)
             var extractedIconPath = ""
             var matchedRecipe: GameProfileRecipe? = null
+            var discoveredRomfsEntries: List<String> = emptyList()
 
             val survey: SurveyResult = if (startAfter >= 2 && resumeFrom != null && resumeFrom.engineFamily.isNotBlank()) {
                 SurveyResult(
                     titleId = resumeFrom.titleId.ifBlank { "0100000000000000" },
                     gameName = resumeFrom.gameName.ifBlank { dump.displayName },
-                    gameVersion = resumeFrom.gameVersion.ifBlank { "v0" },
-                    buildId = "survey-ready",
+                    gameVersion = resumeFrom.gameVersion.ifBlank { "1.0.0" },
+                    buildId = "0000000000000000",
                     engineFamily = resumeFrom.engineFamily,
                     romfsMarker = resumeFrom.romfsMarker.ifBlank { null },
                     is64Bit = true,
@@ -609,6 +610,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (containerInfo != null) {
                     appendLog(LogLevel.INFO, "crypto", containerInfo.notes)
+                    discoveredRomfsEntries = containerInfo.romfsEntries
                 }
 
                 val computedRaw = withContext(Dispatchers.IO) {
@@ -638,7 +640,6 @@ class MainActivity : ComponentActivity() {
                     extractedIconPath = iconFile.absolutePath
                 }
 
-                // Check Game Profile Recipes (custom recipes can unlock custom games without APK rebuild)
                 val allRomfs = containerInfo?.romfsEntries.orEmpty()
                 matchedRecipe = recipeManager.findMatch(resolvedTid, allRomfs)
                 val computed = if (!computedRaw.supported && matchedRecipe != null) {
@@ -712,7 +713,7 @@ class MainActivity : ComponentActivity() {
 
             val resolvedTitleId = survey.titleId
 
-            // Step 4: In-Place Low-Storage Shader Extraction
+            // Step 4: In-Place Low-Storage Shader Indexing (.nup, .xci, .nsp + Python custom readers)
             val t3 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "4/6: Extract Shaders In Place", 3, steps.size)
             steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Running shader extraction...", progress = 0f)
@@ -726,12 +727,26 @@ class MainActivity : ComponentActivity() {
                 } else {
                     null
                 }
-                pyResult ?: if (dumpFormat == DumpFormat.NUP_ARCHIVE) {
-                    contentResolver.openInputStream(dump.uri)?.use { stream ->
-                        ShaderExtractor.extractInPlaceFromNup(
-                            inputStream = stream,
+                pyResult ?: when {
+                    dumpFormat == DumpFormat.NUP_ARCHIVE -> {
+                        contentResolver.openInputStream(dump.uri)?.use { stream ->
+                            ShaderExtractor.extractInPlaceFromNup(
+                                inputStream = stream,
+                                engineFamily = survey.engineFamily,
+                                activeToolPacks = activePackNames,
+                                onProgress = { pct, msg ->
+                                    runOnUiThread {
+                                        steps[3] = steps[3].copy(progress = pct, detail = msg)
+                                        pipelineState = pipelineState.copy(steps = steps.toList())
+                                    }
+                                }
+                            )
+                        } ?: ShaderExtractor.emptyIndex(survey.engineFamily)
+                    }
+                    discoveredRomfsEntries.isNotEmpty() -> {
+                        ShaderExtractor.buildIndexFromRomfsEntries(
+                            romfsEntries = discoveredRomfsEntries,
                             engineFamily = survey.engineFamily,
-                            activeToolPacks = activePackNames,
                             onProgress = { pct, msg ->
                                 runOnUiThread {
                                     steps[3] = steps[3].copy(progress = pct, detail = msg)
@@ -739,9 +754,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
-                    } ?: ShaderExtractor.emptyIndex(survey.engineFamily)
-                } else {
-                    ShaderExtractor.emptyIndex(survey.engineFamily)
+                    }
+                    else -> ShaderExtractor.emptyIndex(survey.engineFamily)
                 }
             }
             steps[3] = steps[3].copy(
@@ -767,7 +781,7 @@ class MainActivity : ComponentActivity() {
                 )
             )
 
-            // Step 5: Pack & Validate strict .pnk v1
+            // Step 5: Pack & Validate strict .pnk v1 (matching davdxpx/peanuts-kits validate_kits.py)
             val t4 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "5/6: Pack & Validate .pnk v1", 4, steps.size)
             steps[4] = steps[4].copy(status = StepStatus.RUNNING, detail = "Writing kit.toml (STORED) & SHA-256 digests...")
