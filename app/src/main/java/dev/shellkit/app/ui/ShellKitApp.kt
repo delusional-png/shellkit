@@ -132,6 +132,7 @@ fun ShellKitApp(
     onShareLogs: (String) -> Unit,
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
+    onShareCompletedPnk: (String) -> Unit = {},
 ) {
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
 
@@ -229,6 +230,7 @@ fun ShellKitApp(
                             onStartBuild = { onStartPipeline(false) },
                             onRequestSupport = onRequestSupport,
                             onCopyReport = onCopyReport,
+                            onShareCompletedPnk = onShareCompletedPnk,
                         )
                         AppTab.STORAGE -> StorageScreen(
                             storage = storage,
@@ -313,6 +315,7 @@ private fun BuildScreen(
     onStartBuild: () -> Unit,
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
+    onShareCompletedPnk: (String) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -465,6 +468,7 @@ private fun BuildScreen(
                 onOpenLogs = onOpenLogs,
                 onRequestSupport = onRequestSupport,
                 onCopyReport = onCopyReport,
+                onShareCompletedPnk = onShareCompletedPnk,
             )
         }
 

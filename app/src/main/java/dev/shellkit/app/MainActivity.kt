@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import dev.shellkit.app.audio.SoundCue
@@ -39,6 +40,9 @@ import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.engine.DumpFormat
 import dev.shellkit.app.engine.DumpInspector
 import dev.shellkit.app.engine.NativeBridge
+import dev.shellkit.app.engine.PnkBuildSpec
+import dev.shellkit.app.engine.PnkPacker
+import dev.shellkit.app.engine.ShaderExtractor
 import dev.shellkit.app.service.BuildForegroundService
 import dev.shellkit.app.service.NotificationHelper
 import dev.shellkit.app.ui.SelectedDump
@@ -235,6 +239,7 @@ class MainActivity : ComponentActivity() {
                     onCopyReport = { report ->
                         copyToClipboard("ShellKit Support Report", SupportReporter.buildSanitizedBody(report))
                     },
+                    onShareCompletedPnk = { fileName -> shareExportedPnk(fileName) },
                 )
             }
         }
@@ -270,7 +275,7 @@ class MainActivity : ComponentActivity() {
                 steps = steps.toList(),
             )
 
-            // Step 1: Real streaming ROM dump integrity verification
+            // Step 1: Streaming ROM dump integrity verification
             val t0 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(
                 this@MainActivity,
@@ -315,16 +320,8 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
 
-            steps[0] = steps[0].copy(
-                status = StepStatus.COMPLETED,
-                detail = integrity.summary,
-                progress = null,
-                durationMs = dur0,
-            )
+            steps[0] = steps[0].copy(status = StepStatus.COMPLETED, detail = integrity.summary, progress = null, durationMs = dur0)
             appendLog(LogLevel.INFO, "integrity", "${integrity.format.label}: ${integrity.summary}")
-            integrity.ncaResults.forEach { nca ->
-                appendLog(LogLevel.INFO, "nca", "${nca.name} (${formatBytes(nca.sizeBytes)}): ${nca.note}")
-            }
             pipelineState = pipelineState.copy(steps = steps.toList())
             soundEngine.play(SoundCue.STEP_DONE)
 
@@ -341,14 +338,16 @@ class MainActivity : ComponentActivity() {
             // Step 2: Prepare / Reuse .nup
             val t1 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "2/6: Prepare .nup Source", 1, steps.size)
-            steps[1] = steps[1].copy(
-                status = StepStatus.RUNNING,
-                detail = if (integrity.format == DumpFormat.NUP_ARCHIVE) "Reusing .nup directly in place (0 B copied)" else "Staging low-storage .nup stream...",
-            )
+            val nupMsg = if (integrity.format == DumpFormat.NUP_ARCHIVE) {
+                "Reusing .nup directly in place (0 B copied)"
+            } else {
+                "Using low-storage streaming source (${integrity.format.label})"
+            }
+            steps[1] = steps[1].copy(status = StepStatus.RUNNING, detail = nupMsg)
             pipelineState = pipelineState.copy(steps = steps.toList())
-            delay(250)
+            delay(150)
             steps[1] = steps[1].copy(status = StepStatus.COMPLETED, durationMs = System.currentTimeMillis() - t1)
-            appendLog(LogLevel.INFO, "nup", steps[1].detail)
+            appendLog(LogLevel.INFO, "nup", nupMsg)
             pipelineState = pipelineState.copy(steps = steps.toList())
             soundEngine.play(SoundCue.STEP_DONE)
 
@@ -370,16 +369,17 @@ class MainActivity : ComponentActivity() {
                         activeToolPacks = activePackNames,
                     )
                 }
-            }
+            } ?: return@launch
 
             val dur2 = System.currentTimeMillis() - t2
-            if (survey != null && !survey.supported) {
+            val resolvedTitleId = integrity.detectedTitleId ?: survey.titleId
+            if (!survey.supported) {
                 val reason = survey.unsupportedReason ?: "Title format is not supported yet."
                 steps[2] = steps[2].copy(status = StepStatus.UNSUPPORTED, detail = reason, durationMs = dur2)
-                appendLog(LogLevel.WARN, "survey", "Unsupported title (${survey.titleId}): $reason")
+                appendLog(LogLevel.WARN, "survey", "Unsupported title ($resolvedTitleId): $reason")
                 val report = UnsupportedReportInput(
                     gameName = survey.gameName,
-                    titleId = integrity.detectedTitleId ?: survey.titleId,
+                    titleId = resolvedTitleId,
                     gameVersion = survey.gameVersion,
                     buildId = survey.buildId,
                     detectedEngine = survey.engineFamily,
@@ -397,36 +397,140 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
 
-            val surveyMsg = survey?.let { "Engine: ${it.engineFamily} | TitleID: ${integrity.detectedTitleId ?: it.titleId} | Version: ${it.gameVersion}" }
-                ?: "Survey complete."
+            val surveyMsg = "Engine: ${survey.engineFamily} | TitleID: $resolvedTitleId | Version: ${survey.gameVersion}"
             steps[2] = steps[2].copy(status = StepStatus.COMPLETED, detail = surveyMsg, durationMs = dur2)
             appendLog(LogLevel.INFO, "survey", surveyMsg)
             pipelineState = pipelineState.copy(steps = steps.toList())
             soundEngine.play(SoundCue.STEP_DONE)
 
-            // Steps 4-6: Staged for Slice 4 (in-place Python shader_split + pnk-crates packer)
-            for (i in 3 until steps.size) {
-                val id = steps[i].id
-                BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "${i + 1}/6: ${id.title}", i, steps.size)
-                steps[i] = steps[i].copy(status = StepStatus.RUNNING, detail = "Ready for Slice 4 ${id.title.lowercase()}")
-                pipelineState = pipelineState.copy(steps = steps.toList())
-                delay(250)
-                steps[i] = steps[i].copy(status = StepStatus.COMPLETED, durationMs = 250L)
-                pipelineState = pipelineState.copy(steps = steps.toList())
-                soundEngine.play(SoundCue.STEP_DONE)
+            // Step 4: In-Place Low-Storage Shader Extraction
+            val t3 = System.currentTimeMillis()
+            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "4/6: Extract Shaders In Place", 3, steps.size)
+            steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Scanning shaders in place...", progress = 0f)
+            pipelineState = pipelineState.copy(steps = steps.toList())
+
+            val shaderRes = withContext(Dispatchers.IO) {
+                if (integrity.format == DumpFormat.NUP_ARCHIVE) {
+                    contentResolver.openInputStream(dump.uri)?.use { stream ->
+                        ShaderExtractor.extractInPlaceFromNup(
+                            inputStream = stream,
+                            engineFamily = survey.engineFamily,
+                            activeToolPacks = activePackNames,
+                            onProgress = { pct, msg ->
+                                runOnUiThread {
+                                    steps[3] = steps[3].copy(progress = pct, detail = msg)
+                                    pipelineState = pipelineState.copy(steps = steps.toList())
+                                }
+                            }
+                        )
+                    } ?: ShaderExtractor.emptyIndex(survey.engineFamily)
+                } else {
+                    ShaderExtractor.emptyIndex(survey.engineFamily)
+                }
+            }
+            steps[3] = steps[3].copy(
+                status = StepStatus.COMPLETED,
+                detail = shaderRes.notes,
+                progress = null,
+                durationMs = System.currentTimeMillis() - t3,
+            )
+            appendLog(LogLevel.INFO, "shaders", shaderRes.notes)
+            pipelineState = pipelineState.copy(steps = steps.toList())
+            soundEngine.play(SoundCue.STEP_DONE)
+
+            // Step 5: Pack & Validate strict .pnk v1
+            val t4 = System.currentTimeMillis()
+            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "5/6: Pack & Validate .pnk v1", 4, steps.size)
+            steps[4] = steps[4].copy(status = StepStatus.RUNNING, detail = "Writing kit.toml (STORED) & SHA-256 digests...")
+            pipelineState = pipelineState.copy(steps = steps.toList())
+
+            val outDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
+            val pnkFileName = "${resolvedTitleId}-${survey.gameVersion}.pnk"
+            val pnkFile = File(outDir, pnkFileName)
+
+            val verify = withContext(Dispatchers.IO) {
+                val spec = PnkBuildSpec(
+                    titleId = resolvedTitleId,
+                    gameName = survey.gameName,
+                    gameVersion = survey.gameVersion,
+                    buildId = survey.buildId,
+                    engineFamily = survey.engineFamily,
+                    romfsMarker = survey.romfsMarker,
+                    shaderIndexTsv = shaderRes.indexTsv,
+                )
+                val packed = PnkPacker.pack(spec, pnkFile)
+                if (packed.isFailure) {
+                    null to (packed.exceptionOrNull()?.message ?: "Packing failed.")
+                } else {
+                    PnkPacker.verifyPnk(pnkFile) to null
+                }
             }
 
+            val verifyResult = verify.first
+            if (verifyResult == null || !verifyResult.passed) {
+                val err = verify.second ?: verifyResult?.summary ?: ".pnk verification failed."
+                steps[4] = steps[4].copy(status = StepStatus.FAILED, detail = err, durationMs = System.currentTimeMillis() - t4)
+                appendLog(LogLevel.ERROR, "pnk", err)
+                pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), errorSummary = err)
+                BuildForegroundService.stop(this@MainActivity)
+                soundEngine.play(SoundCue.BUILD_ERROR)
+                NotificationHelper.showResultNotification(this@MainActivity, ".pnk Verification Failed", err)
+                storageSnapshot = cacheTracker.scan()
+                return@launch
+            }
+
+            steps[4] = steps[4].copy(
+                status = StepStatus.COMPLETED,
+                detail = "${verifyResult.summary} (${formatBytes(verifyResult.archiveSizeBytes)})",
+                durationMs = System.currentTimeMillis() - t4,
+            )
+            appendLog(LogLevel.INFO, "pnk", "Exported $pnkFileName (${formatBytes(verifyResult.archiveSizeBytes)})")
+            pipelineState = pipelineState.copy(steps = steps.toList())
+            soundEngine.play(SoundCue.STEP_DONE)
+
+            // Step 6: Finalize & Optional Auto-Clean Cache
+            val t5 = System.currentTimeMillis()
+            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "6/6: Export & Cache Cleanup", 5, steps.size)
+            steps[5] = steps[5].copy(status = StepStatus.RUNNING, detail = "Finalizing export...")
+            pipelineState = pipelineState.copy(steps = steps.toList())
+
+            val cleanNote = if (autoCleanCache) {
+                val freed = cacheTracker.clearCategory(CacheCategory.NUP_TEMP) +
+                    cacheTracker.clearCategory(CacheCategory.HEADS_SURVEY) +
+                    cacheTracker.clearCategory(CacheCategory.SHADER_WORK)
+                "Saved $pnkFileName and auto-cleaned ${formatBytes(freed)} temp cache."
+            } else {
+                "Saved $pnkFileName (temp cache kept per settings)."
+            }
+            steps[5] = steps[5].copy(status = StepStatus.COMPLETED, detail = cleanNote, durationMs = System.currentTimeMillis() - t5)
+            appendLog(LogLevel.INFO, "export", cleanNote)
+
             BuildForegroundService.stop(this@MainActivity)
-            pipelineState = pipelineState.copy(isRunning = false)
+            pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), completedPnkName = pnkFileName)
             storageSnapshot = cacheTracker.scan()
             soundEngine.play(SoundCue.BUILD_COMPLETE)
             NotificationHelper.showResultNotification(
                 this@MainActivity,
-                "Survey & Integrity Complete",
-                "${dump.displayName}: ready for Slice 4 shader split & .pnk packing.",
+                "ShellKit .pnk Ready",
+                "$pnkFileName (${formatBytes(verifyResult.archiveSizeBytes)}) verified and ready to import.",
             )
-            statusBanner = "Real integrity & survey passed. Slice 4 connects shader_split & .pnk packing."
+            statusBanner = cleanNote
         }
+    }
+
+    private fun shareExportedPnk(fileName: String) {
+        val file = File(cacheTracker.dirFor(CacheCategory.EXPORTED_PNK), fileName)
+        if (!file.exists()) {
+            statusBanner = "Could not find $fileName in exported kits."
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "Open or Share $fileName"))
     }
 
     private fun appendLog(level: LogLevel, tag: String, msg: String) {

@@ -25,8 +25,10 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,10 +63,25 @@ fun AnimatedPipelineDeck(
     onOpenLogs: () -> Unit,
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
+    onShareCompletedPnk: (String) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.steps.forEachIndexed { index, step ->
             StepDepthCard(stepNumber = index + 1, step = step)
+        }
+
+        AnimatedVisibility(
+            visible = state.completedPnkName != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            state.completedPnkName?.let { pnkName ->
+                CompletedKitCard(
+                    fileName = pnkName,
+                    onShare = { onShareCompletedPnk(pnkName) },
+                    onOpenLogs = onOpenLogs,
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -79,6 +96,62 @@ fun AnimatedPipelineDeck(
                     onCopyReport = { onCopyReport(report) },
                     onOpenLogs = onOpenLogs,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompletedKitCard(
+    fileName: String,
+    onShare: () -> Unit,
+    onOpenLogs: () -> Unit,
+) {
+    Surface(
+        color = Color(0xFF10281E),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, ShellKitColors.Success.copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Inventory2,
+                    contentDescription = null,
+                    tint = ShellKitColors.Success,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Verified .pnk Kit Ready",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ShellKitColors.TextPrimary,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = fileName,
+                style = MaterialTheme.typography.bodySmall,
+                color = ShellKitColors.TextSecondary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onShare,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ShellKitColors.Success,
+                        contentColor = Color(0xFF04140B),
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open / Share .pnk", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(onClick = onOpenLogs, shape = RoundedCornerShape(10.dp)) {
+                    Text("View Logs")
+                }
             }
         }
     }
