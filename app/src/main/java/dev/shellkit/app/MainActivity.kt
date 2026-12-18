@@ -42,6 +42,7 @@ import dev.shellkit.app.engine.DumpInspector
 import dev.shellkit.app.engine.NativeBridge
 import dev.shellkit.app.engine.PnkBuildSpec
 import dev.shellkit.app.engine.PnkPacker
+import dev.shellkit.app.engine.PythonBridge
 import dev.shellkit.app.engine.ShaderExtractor
 import dev.shellkit.app.service.BuildForegroundService
 import dev.shellkit.app.service.NotificationHelper
@@ -140,6 +141,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        PythonBridge.ensureStarted(this)
 
         keyVault = KeyVault(File(filesDir, "vault"))
         cacheTracker = CacheTracker(
@@ -261,7 +264,8 @@ class MainActivity : ComponentActivity() {
         val dump = baseDump ?: return
         lifecycleScope.launch {
             buildLogger.startNewRun(if (verifyOnly) "verify-${dump.displayName}" else dump.displayName)
-            appendLog(LogLevel.INFO, "engine", "Backend: ${NativeBridge.backendLabel}")
+            appendLog(LogLevel.INFO, "engine", "Native backend: ${NativeBridge.backendLabel}")
+            appendLog(LogLevel.INFO, "python", "Embedded runtime: ${PythonBridge.runtimeLabel()}")
             val activePackNames = toolPackManager.activePacks().map { it.name }
             if (activePackNames.isNotEmpty()) {
                 appendLog(LogLevel.INFO, "tool-pack", "Active custom packs: ${activePackNames.joinToString(", ")}")
@@ -345,7 +349,7 @@ class MainActivity : ComponentActivity() {
             }
             steps[1] = steps[1].copy(status = StepStatus.RUNNING, detail = nupMsg)
             pipelineState = pipelineState.copy(steps = steps.toList())
-            delay(150)
+            delay(120)
             steps[1] = steps[1].copy(status = StepStatus.COMPLETED, durationMs = System.currentTimeMillis() - t1)
             appendLog(LogLevel.INFO, "nup", nupMsg)
             pipelineState = pipelineState.copy(steps = steps.toList())
@@ -403,14 +407,21 @@ class MainActivity : ComponentActivity() {
             pipelineState = pipelineState.copy(steps = steps.toList())
             soundEngine.play(SoundCue.STEP_DONE)
 
-            // Step 4: In-Place Low-Storage Shader Extraction
+            // Step 4: In-Place Low-Storage Shader Extraction (Chaquopy Python + Custom Tool Packs)
             val t3 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "4/6: Extract Shaders In Place", 3, steps.size)
-            steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Scanning shaders in place...", progress = 0f)
+            steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Running shader extraction...", progress = 0f)
             pipelineState = pipelineState.copy(steps = steps.toList())
 
+            val packsDir = File(filesDir, "shellkit_store/tool_packs").absolutePath
             val shaderRes = withContext(Dispatchers.IO) {
-                if (integrity.format == DumpFormat.NUP_ARCHIVE) {
+                val pyResult = if (activePackNames.isNotEmpty() || dump.uri.scheme == "file") {
+                    val path = dump.uri.path ?: ""
+                    PythonBridge.runShaderSplit(path, survey.engineFamily, packsDir, activePackNames)
+                } else {
+                    null
+                }
+                pyResult ?: if (integrity.format == DumpFormat.NUP_ARCHIVE) {
                     contentResolver.openInputStream(dump.uri)?.use { stream ->
                         ShaderExtractor.extractInPlaceFromNup(
                             inputStream = stream,
