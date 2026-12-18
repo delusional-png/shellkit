@@ -679,26 +679,43 @@ class MainActivity : ComponentActivity() {
 
                 val allRomfs = containerInfo?.romfsEntries.orEmpty()
                 matchedRecipe = recipeManager.findMatch(resolvedTid, allRomfs)
-                val computed = if (!computedRaw.supported && matchedRecipe != null) {
-                    appendLog(LogLevel.INFO, "recipe", "Matched game recipe: ${matchedRecipe.name} (${matchedRecipe.engineFamily})")
-                    computedRaw.copy(
-                        titleId = resolvedTid,
-                        gameName = resolvedName,
-                        gameVersion = resolvedVer,
-                        buildId = resolvedBuildId,
-                        engineFamily = matchedRecipe.engineFamily,
-                        supported = true,
-                        unsupportedReason = null,
-                        exefsModules = containerInfo?.exefsModules.orEmpty(),
-                    )
-                } else {
-                    computedRaw.copy(
-                        titleId = resolvedTid,
-                        gameName = resolvedName,
-                        gameVersion = resolvedVer,
-                        buildId = resolvedBuildId,
-                        exefsModules = containerInfo?.exefsModules.orEmpty(),
-                    )
+                val computed = when {
+                    !computedRaw.supported && matchedRecipe != null -> {
+                        appendLog(LogLevel.INFO, "recipe", "Matched game recipe: ${matchedRecipe.name} (${matchedRecipe.engineFamily})")
+                        computedRaw.copy(
+                            titleId = resolvedTid,
+                            gameName = resolvedName,
+                            gameVersion = resolvedVer,
+                            buildId = resolvedBuildId,
+                            engineFamily = matchedRecipe.engineFamily,
+                            supported = true,
+                            unsupportedReason = null,
+                            exefsModules = containerInfo?.exefsModules.orEmpty(),
+                        )
+                    }
+                    !computedRaw.supported && (dumpFormat == DumpFormat.XCI_HEAD || dumpFormat == DumpFormat.NSP_PFS0) && allRomfs.isNotEmpty() -> {
+                        appendLog(LogLevel.INFO, "survey", "Decrypted ${allRomfs.size} RomFS file(s); handing off to Peanuts Native shader_split (49 built-in archive readers).")
+                        computedRaw.copy(
+                            titleId = resolvedTid,
+                            gameName = resolvedName,
+                            gameVersion = resolvedVer,
+                            buildId = resolvedBuildId,
+                            engineFamily = "auto",
+                            romfsMarker = allRomfs.firstOrNull()?.substringAfterLast('/') ?: computedRaw.romfsMarker,
+                            supported = true,
+                            unsupportedReason = null,
+                            exefsModules = containerInfo?.exefsModules.orEmpty(),
+                        )
+                    }
+                    else -> {
+                        computedRaw.copy(
+                            titleId = resolvedTid,
+                            gameName = resolvedName,
+                            gameVersion = resolvedVer,
+                            buildId = resolvedBuildId,
+                            exefsModules = containerInfo?.exefsModules.orEmpty(),
+                        )
+                    }
                 }
 
                 val dur2 = System.currentTimeMillis() - t2

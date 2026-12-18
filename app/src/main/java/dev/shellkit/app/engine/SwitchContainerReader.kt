@@ -177,7 +177,7 @@ object SwitchContainerReader {
                 val secBase = entry.absoluteOffset + sec.mediaStartOffset
 
                 // ContentType 1 = Control NCA (contains control.nacp + icon_*.dat in RomFS)
-                if (contentType == 1 && sec.fsType == 0 && sec.romfsSize > 0L) {
+                if (contentType == 2 && sec.fsType == 0 && sec.romfsSize > 0L) {
                     val romfsBase = secBase + sec.romfsOffset
                     val files = readRomfsFileTree(channel, romfsBase, sec.romfsOffset, sec, bodyKey, maxFiles = 64)
                     for ((fname, fOff, fSize) in files) {
@@ -419,7 +419,7 @@ object SwitchContainerReader {
             val tik = readBytesAtInternal(channel, e.absoluteOffset, e.size.toInt()) ?: continue
             val encTitleKey = tik.copyOfRange(0x180, 0x190)
             val rightsIdHex = bytesToHex(tik.copyOfRange(0x2A0, 0x2B0)).lowercase(Locale.US)
-            val keyGenRaw = tik[0x286].toInt() and 0xFF
+            val keyGenRaw = tik[0x285].toInt() and 0xFF
             val keyGen = if (keyGenRaw > 0) keyGenRaw - 1 else 0
             val tkekName = "titlekek_%02x".format(keyGen)
             val tkek = keys[tkekName] ?: continue
@@ -468,12 +468,21 @@ object SwitchContainerReader {
             var romfsSize = 0L
 
             if (fsType == 1) {
-                pfs0Offset = bb.getLong(fsOff + 0x08 + 0x48)
-                pfs0Size = bb.getLong(fsOff + 0x08 + 0x50)
+                // PFS0 (Hierarchical SHA-256): master_hash(0x08..0x28), block_size(0x28), layer_count(0x2C),
+                // hash_table(0x30, 0x38), pfs0_offset(0x40), pfs0_size(0x48)
+                pfs0Offset = bb.getLong(fsOff + 0x40)
+                pfs0Size = bb.getLong(fsOff + 0x48)
             } else if (fsType == 0) {
-                val levelsBase = fsOff + 0x08 + 0x18
-                romfsOffset = bb.getLong(levelsBase + 5 * 0x18)
-                romfsSize = bb.getLong(levelsBase + 5 * 0x18 + 8)
+                // RomFS (IVFC): magic "IVFC"(0x08), magic_num(0x0C), master_hash_size(0x10),
+                // max_layers(0x14), level[i] at 0x18 + 24 * i (offset:u64, size:u64, block_size:u32, pad:u32)
+                val ivfcMagic = String(decHeader, fsOff + 0x08, 4, Charsets.US_ASCII)
+                val maxLayers = bb.getInt(fsOff + 0x14)
+                val levels = maxLayers - 1
+                if (ivfcMagic == "IVFC" && levels in 2..6) {
+                    val lastLevelOff = fsOff + 0x18 + (levels - 1) * 0x18
+                    romfsOffset = bb.getLong(lastLevelOff)
+                    romfsSize = bb.getLong(lastLevelOff + 8)
+                }
             }
 
             out.add(
@@ -651,40 +660,46 @@ object SwitchContainerReader {
         if (dirBytes != null && dirBytes.size >= 24) {
             val db = ByteBuffer.wrap(dirBytes).order(ByteOrder.LITTLE_ENDIAN)
             val fb = ByteBuffer.wrap(fileBytes).order(ByteOrder.LITTLE_ENDIAN)
-            val dirPathCache = HashMap<Int, String>()
-            dirPathCache[0] = ""
+            val seenDirs = HashSet<Int>()
+            val seenFiles = HashSet<Int>()
+            val none = -1
 
-            fun resolveDirPath(dirOff: Int): String {
-                dirPathCache[dirOff]?.let { return it }
-                if (dirOff < 0 || dirOff + 24 > dirBytes.size) return ""
-                val parentOff = db.getInt(dirOff)
-                val nameLen = db.getInt(dirOff + 20)
-                if (nameLen <= 0 || nameLen > 512 || dirOff + 24 + nameLen > dirBytes.size) {
-                    dirPathCache[dirOff] = ""
-                    return ""
+            fun visitDir(startDirOff: Int, prefix: String, depth: Int) {
+                if (depth > 256) return
+                var d = startDirOff
+                while (d != none && d >= 0 && d + 24 <= dirBytes.size && out.size < maxFiles) {
+                    if (!seenDirs.add(d)) break
+                    val sib = db.getInt(d + 4)
+                    val child = db.getInt(d + 8)
+                    val firstFile = db.getInt(d + 12)
+                    val nameLen = db.getInt(d + 20)
+                    if (nameLen < 0 || nameLen > 512 || d + 24 + nameLen > dirBytes.size) break
+                    val label = if (nameLen > 0) String(dirBytes, d + 24, nameLen, Charsets.UTF_8) else ""
+                    val here = when {
+                        prefix.isNotEmpty() && label.isNotEmpty() -> "$prefix/$label"
+                        prefix.isNotEmpty() -> prefix
+                        else -> label
+                    }
+                    var f = firstFile
+                    while (f != none && f >= 0 && f + 32 <= fileBytes.size && out.size < maxFiles) {
+                        if (!seenFiles.add(f)) break
+                        val nxt = fb.getInt(f + 4)
+                        val fOff = fb.getLong(f + 8)
+                        val fSize = fb.getLong(f + 16)
+                        val fnLen = fb.getInt(f + 28)
+                        if (fnLen <= 0 || fnLen > 512 || f + 32 + fnLen > fileBytes.size) break
+                        val fName = String(fileBytes, f + 32, fnLen, Charsets.UTF_8)
+                        val fullPath = if (here.isNotEmpty()) "$here/$fName" else fName
+                        out.add(Triple(fullPath, dataOff + fOff, fSize))
+                        f = nxt
+                    }
+                    if (child != none) visitDir(child, here, depth + 1)
+                    d = sib
                 }
-                val name = String(dirBytes, dirOff + 24, nameLen, Charsets.UTF_8)
-                val parentPath = if (parentOff == dirOff || parentOff < 0) "" else resolveDirPath(parentOff)
-                val full = if (parentPath.isEmpty()) name else "$parentPath/$name"
-                dirPathCache[dirOff] = full
-                return full
             }
 
-            var cursor = 0
-            while (cursor + 32 <= fileBytes.size && out.size < maxFiles) {
-                val parentDirOff = fb.getInt(cursor)
-                val fOff = fb.getLong(cursor + 8)
-                val fSize = fb.getLong(cursor + 16)
-                val nameLen = fb.getInt(cursor + 28)
-                if (nameLen <= 0 || nameLen > 512 || cursor + 32 + nameLen > fileBytes.size) break
-                val name = String(fileBytes, cursor + 32, nameLen, Charsets.UTF_8)
-                val parentPath = resolveDirPath(parentDirOff)
-                val fullPath = if (parentPath.isEmpty()) name else "$parentPath/$name"
-                out.add(Triple(fullPath, dataOff + fOff, fSize))
-                val padded = (nameLen + 3) and 3.inv()
-                cursor += 32 + padded
-            }
-            return out
+            visitDir(0, "", 0)
+            if (out.isNotEmpty()) return out
         }
 
         // Fallback flat scan if dir table was unavailable

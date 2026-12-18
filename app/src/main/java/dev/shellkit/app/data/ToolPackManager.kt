@@ -32,7 +32,7 @@ class ToolPackManager(
     companion object {
         const val UPSTREAM_EXTRACTOR_PACK_ID = "upstream_peanuts_packer"
         const val DEFAULT_UPSTREAM_REPO = "davdxpx/peanuts-native"
-        const val DEFAULT_UPSTREAM_BRANCH = "main"
+        const val DEFAULT_UPSTREAM_BRANCH = "core-v2"
 
         private val CORE_PACKER_FILES = listOf(
             "shader_split.py",
