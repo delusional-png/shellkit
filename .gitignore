@@ -1,0 +1,17 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+*.keystore
+*.jks
+prod.keys
+title.keys
+dev.keys
+*.nsp
+*.nsz
+*.xci
+*.xcz
+*.nup
+*.pnk
