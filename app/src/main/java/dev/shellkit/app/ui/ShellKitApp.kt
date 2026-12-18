@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Key
@@ -75,13 +76,18 @@ import androidx.compose.ui.unit.dp
 import dev.shellkit.app.data.CacheCategory
 import dev.shellkit.app.data.CategoryUsage
 import dev.shellkit.app.data.KeyVaultStatus
+import dev.shellkit.app.data.LogEntry
+import dev.shellkit.app.data.PipelineRunState
 import dev.shellkit.app.data.StorageSnapshot
+import dev.shellkit.app.data.ToolPackInfo
+import dev.shellkit.app.data.UnsupportedReportInput
 import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.ui.theme.ShellKitColors
 
 enum class AppTab(val label: String, val icon: ImageVector) {
     BUILD("Build", Icons.Rounded.Build),
     STORAGE("Storage", Icons.Rounded.Storage),
+    TOOLS("Tools", Icons.Rounded.Extension),
     LOGS("Logs", Icons.Rounded.Terminal),
 }
 
@@ -96,11 +102,17 @@ data class SelectedDump(
 fun ShellKitApp(
     keyStatus: KeyVaultStatus,
     storage: StorageSnapshot,
+    pipeline: PipelineRunState,
+    logEntries: List<LogEntry>,
+    toolPacks: List<ToolPackInfo>,
     baseDump: SelectedDump?,
     updateDump: SelectedDump?,
     soundMuted: Boolean,
     autoCleanCache: Boolean,
+    showTour: Boolean,
     statusBanner: String?,
+    onFinishTour: () -> Unit,
+    onReplayTour: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleAutoClean: (Boolean) -> Unit,
     onPickKeys: () -> Unit,
@@ -110,7 +122,16 @@ fun ShellKitApp(
     onRefreshStorage: () -> Unit,
     onClearCategory: (CacheCategory) -> Unit,
     onClearAllCache: () -> Unit,
-    onActionPlaceholder: (String) -> Unit,
+    onStartPipeline: (simulateUnsupported: Boolean) -> Unit,
+    onVerifyDumpOnly: () -> Unit,
+    onImportToolPack: () -> Unit,
+    onToggleToolPack: (String, Boolean) -> Unit,
+    onDeleteToolPack: (String) -> Unit,
+    onResetToolPacks: () -> Unit,
+    onCopyLogs: (String) -> Unit,
+    onShareLogs: (String) -> Unit,
+    onRequestSupport: (UnsupportedReportInput) -> Unit,
+    onCopyReport: (UnsupportedReportInput) -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
 
@@ -194,6 +215,7 @@ fun ShellKitApp(
                             isWide = isWide,
                             keyStatus = keyStatus,
                             storage = storage,
+                            pipeline = pipeline,
                             baseDump = baseDump,
                             updateDump = updateDump,
                             statusBanner = statusBanner,
@@ -202,8 +224,11 @@ fun ShellKitApp(
                             onPickUpdateDump = onPickUpdateDump,
                             onClearUpdateDump = onClearUpdateDump,
                             onOpenStorage = { selectedTab = AppTab.STORAGE },
-                            onVerifyDump = { onActionPlaceholder("Integrity verifier connects in Slice 3.") },
-                            onStartBuild = { onActionPlaceholder("Animated pipeline runner connects in Slice 2.") },
+                            onOpenLogs = { selectedTab = AppTab.LOGS },
+                            onVerifyDump = onVerifyDumpOnly,
+                            onStartBuild = { onStartPipeline(false) },
+                            onRequestSupport = onRequestSupport,
+                            onCopyReport = onCopyReport,
                         )
                         AppTab.STORAGE -> StorageScreen(
                             storage = storage,
@@ -213,10 +238,26 @@ fun ShellKitApp(
                             onClearCategory = onClearCategory,
                             onClearAllCache = onClearAllCache,
                         )
-                        AppTab.LOGS -> LogsPlaceholderScreen()
+                        AppTab.TOOLS -> ToolsScreen(
+                            packs = toolPacks,
+                            onImportToolPack = onImportToolPack,
+                            onTogglePack = onToggleToolPack,
+                            onDeletePack = onDeleteToolPack,
+                            onResetToBuiltIn = onResetToolPacks,
+                            onReplayTour = onReplayTour,
+                        )
+                        AppTab.LOGS -> LogsScreen(
+                            entries = logEntries,
+                            onCopyLogs = onCopyLogs,
+                            onShareLogs = onShareLogs,
+                        )
                     }
                 }
             }
+        }
+
+        if (showTour) {
+            GuidedTourOverlay(onFinish = onFinishTour)
         }
     }
 }
@@ -258,6 +299,7 @@ private fun BuildScreen(
     isWide: Boolean,
     keyStatus: KeyVaultStatus,
     storage: StorageSnapshot,
+    pipeline: PipelineRunState,
     baseDump: SelectedDump?,
     updateDump: SelectedDump?,
     statusBanner: String?,
@@ -266,8 +308,11 @@ private fun BuildScreen(
     onPickUpdateDump: () -> Unit,
     onClearUpdateDump: () -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenLogs: () -> Unit,
     onVerifyDump: () -> Unit,
     onStartBuild: () -> Unit,
+    onRequestSupport: (UnsupportedReportInput) -> Unit,
+    onCopyReport: (UnsupportedReportInput) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -380,7 +425,7 @@ private fun BuildScreen(
             ) {
                 OutlinedButton(
                     onClick = onVerifyDump,
-                    enabled = baseDump != null && keyStatus.isReady,
+                    enabled = baseDump != null && keyStatus.isReady && !pipeline.isRunning,
                     modifier = Modifier.weight(1f).height(50.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
@@ -390,7 +435,7 @@ private fun BuildScreen(
                 }
                 Button(
                     onClick = onStartBuild,
-                    enabled = baseDump != null && keyStatus.isReady,
+                    enabled = baseDump != null && keyStatus.isReady && !pipeline.isRunning,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ShellKitColors.Accent,
                         contentColor = Color(0xFF061319),
@@ -400,9 +445,27 @@ private fun BuildScreen(
                 ) {
                     Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Build .pnk Kit", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (pipeline.isRunning) "Building..." else "Build .pnk Kit",
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
+        }
+
+        item {
+            Text(
+                text = "Build Pipeline",
+                style = MaterialTheme.typography.titleSmall,
+                color = ShellKitColors.TextSecondary,
+            )
+            Spacer(Modifier.height(6.dp))
+            AnimatedPipelineDeck(
+                state = pipeline,
+                onOpenLogs = onOpenLogs,
+                onRequestSupport = onRequestSupport,
+                onCopyReport = onCopyReport,
+            )
         }
 
         item {
@@ -658,35 +721,6 @@ private fun CategoryRow(usage: CategoryUsage, onClear: () -> Unit) {
                     tint = if (usage.bytes > 0L) ShellKitColors.Error else ShellKitColors.TextSecondary.copy(alpha = 0.4f),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun LogsPlaceholderScreen() {
-    Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = Icons.Rounded.Terminal,
-                contentDescription = null,
-                tint = ShellKitColors.Accent,
-                modifier = Modifier.size(40.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Live & Saved Build Logs",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Real-time step logs, severity filters, and sanitized export land in Slice 2.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ShellKitColors.TextSecondary,
-            )
         }
     }
 }
