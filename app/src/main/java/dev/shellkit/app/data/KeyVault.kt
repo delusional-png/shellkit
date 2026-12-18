@@ -41,7 +41,7 @@ class KeyVault(private val vaultDir: File) {
     }
 
     companion object {
-        private val KEY_LINE = Regex("^\s*([a-z0-9_]+)\s*=\s*([0-9a-fA-F]{16,64})\s*$")
+        private val KEY_LINE = Regex("""^\s*([a-z0-9_]+)\s*=\s*([0-9a-fA-F]{16,64})\s*$""")
 
         fun parseAndValidate(rawText: String): KeyVaultStatus {
             var count = 0
