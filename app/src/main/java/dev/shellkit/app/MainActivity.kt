@@ -31,6 +31,7 @@ import dev.shellkit.app.data.GameProfileRecipe
 import dev.shellkit.app.data.KeyVault
 import dev.shellkit.app.data.LogLevel
 import dev.shellkit.app.data.PipelineCheckpoint
+import dev.shellkit.app.data.PipelineCheckpointStore
 import dev.shellkit.app.data.PlaytestLogAnalyzer
 import dev.shellkit.app.data.PlaytestLogSummary
 import dev.shellkit.app.data.PrewarmKeysInfo
@@ -40,16 +41,6 @@ import dev.shellkit.app.data.ProfileInspector
 import dev.shellkit.app.data.TermuxHandoff
 import dev.shellkit.app.data.UpstreamProfileClient
 import dev.shellkit.app.data.UpstreamSearchResult
-import dev.shellkit.app.data.PipelineCheckpoint
-import dev.shellkit.app.data.PlaytestLogAnalyzer
-import dev.shellkit.app.data.PlaytestLogSummary
-import dev.shellkit.app.data.PrewarmKeysInfo
-import dev.shellkit.app.data.PrewarmKeysTool
-import dev.shellkit.app.data.ProfileInspectReport
-import dev.shellkit.app.data.ProfileInspector
-import dev.shellkit.app.data.TermuxHandoff
-import dev.shellkit.app.data.UpstreamProfileClient
-import dev.shellkit.app.data.UpstreamSearchResultStore
 import dev.shellkit.app.data.PipelineRunState
 import dev.shellkit.app.data.PipelineStepState
 import dev.shellkit.app.data.ProfileRecipeManager
@@ -287,7 +278,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (summary != null) {
                     playtestLogSummary = summary
-                    statusBanner = "Analyzed $name (${summary.shaderCount} shaders)."
+                    statusBanner = "Analyzed $name (${summary.frames} frames, median ${"%.1f".format(summary.medianFps)} fps)."
                 } else {
                     statusBanner = "Could not read playtest log: $name"
                 }
@@ -312,7 +303,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (info != null) {
                     prewarmKeysInfo = info
-                    statusBanner = info.summary
+                    statusBanner = if (info.valid) "Valid ${info.magic}: ${info.keyCount} pipeline keys zipped." else "Invalid prewarm .keys file (${info.magic})."
                 } else {
                     statusBanner = "Could not read .keys file: $name"
                 }
@@ -596,13 +587,14 @@ class MainActivity : ComponentActivity() {
                     prewarmKeysInfo = prewarmKeysInfo,
                     onPickPrewarmKeys = { pickPrewarmKeysLauncher.launch(arrayOf("*/*")) },
                     onShareZippedKeys = {
-                        val zipPath = prewarmKeysInfo?.zippedPath
-                        if (!zipPath.isNullOrBlank()) {
-                            shareExportedFile(File(zipPath), "Share Prewarm Keys (.zip)")
+                        val zipFile = prewarmKeysInfo?.zippedFile
+                        if (zipFile != null) {
+                            shareExportedFile(zipFile, "Share Prewarm Keys (.zip)")
                         }
                     },
                     profileInspectReport = profileInspectReport,
                     onPickProfileZip = { pickProfileZipLauncher.launch(arrayOf("*/*")) },
+                    onCopyAiFixPrompt = { copyAiFixPrompt() },
                 )
             }
         }
@@ -1546,5 +1538,26 @@ class MainActivity : ComponentActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(intent, chooserTitle))
+    }
+
+    private fun copyAiFixPrompt() {
+        val gameHint = baseDump?.displayName?.substringBeforeLast('.')
+            ?: pipelineState.completedTitleId
+            ?: ""
+        val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
+        val activePacks = toolPacks.filter { it.enabled }.map { it.name }
+        val prompt = SupportReporter.buildAiFixPrompt(
+            gameHint = gameHint,
+            errorSummary = pipelineState.errorSummary.orEmpty(),
+            logText = logText,
+            activeToolPacks = activePacks,
+            workerCount = workerCount,
+            report = pipelineState.unsupportedReport,
+        )
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("ShellKit AI Fix Prompt", prompt))
+        val msg = "AI Fix Prompt copied! Paste into any AI to generate a Fix .zip, then import in Shaders tab."
+        statusBanner = msg
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 }

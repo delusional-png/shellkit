@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -76,6 +77,7 @@ fun AnimatedPipelineDeck(
     onPickNextGame: () -> Unit,
     onReportGameIssue: () -> Unit = {},
     onPushInTermux: (String, String?) -> Unit = { _, _ -> },
+    onCopyAiFixPrompt: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.steps.forEachIndexed { index, step ->
@@ -100,6 +102,7 @@ fun AnimatedPipelineDeck(
                     onOpenHistory = onOpenHistory,
                     onPickNextGame = onPickNextGame,
                     onReportGameIssue = onReportGameIssue,
+                    onCopyAiFixPrompt = onCopyAiFixPrompt,
                 )
             }
         }
@@ -130,6 +133,7 @@ fun AnimatedPipelineDeck(
                     onRequestSupport = { onRequestSupport(report) },
                     onCopyReport = { onCopyReport(report) },
                     onShareLogs = onShareLogs,
+                    onCopyAiFixPrompt = onCopyAiFixPrompt,
                 )
             }
         }
@@ -231,6 +235,20 @@ private fun CompletedKitCard(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onCopyAiFixPrompt,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy AI Fix Prompt (Make Fix .zip)", fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onReportGameIssue,
                 modifier = Modifier.fillMaxWidth(),
@@ -250,6 +268,7 @@ private fun FailureLogPromptCard(
     onShareLogs: () -> Unit,
     onCopyLogs: () -> Unit,
     onReportGameIssue: () -> Unit = {},
+    onCopyAiFixPrompt: () -> Unit = {},
 ) {
     val errAccent = shellKitErrorAccent()
     val errSurface = shellKitErrorSurface()
@@ -476,6 +495,7 @@ private fun UnsupportedTitleCard(
     onRequestSupport: () -> Unit,
     onCopyReport: () -> Unit,
     onShareLogs: () -> Unit,
+    onCopyAiFixPrompt: () -> Unit = {},
 ) {
     val errAccent = shellKitErrorAccent()
     val errSurface = shellKitErrorSurface()
@@ -552,6 +572,20 @@ private fun UnsupportedTitleCard(
                     Spacer(Modifier.width(4.dp))
                     Text("Copy")
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onCopyAiFixPrompt,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy AI Fix Prompt (Make Fix .zip)", fontWeight = FontWeight.SemiBold)
             }
         }
     }

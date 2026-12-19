@@ -208,6 +208,7 @@ fun ShellKitApp(
     onShareZippedKeys: () -> Unit = {},
     profileInspectReport: ProfileInspectReport? = null,
     onPickProfileZip: () -> Unit = {},
+    onCopyAiFixPrompt: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
@@ -325,6 +326,7 @@ fun ShellKitApp(
                             upstreamProfileStatus = upstreamProfileStatus,
                             onClearUpstreamProfile = onClearUpstreamProfile,
                             onPushInTermux = onPushInTermux,
+                            onCopyAiFixPrompt = onCopyAiFixPrompt,
                         )
                         AppTab.HISTORY -> HistoryScreen(
                             entries = historyEntries,
@@ -357,6 +359,7 @@ fun ShellKitApp(
                             onPickProfileZip = onPickProfileZip,
                             onOpenGameIssueReport = onReportGameIssue,
                             onShareDebugLogs = onShareLogs,
+                            onCopyAiFixPrompt = onCopyAiFixPrompt,
                         )
                         AppTab.STORAGE -> StorageScreen(
                             storage = storage,
@@ -417,6 +420,7 @@ private fun BuildScreen(
     upstreamProfileStatus: String? = null,
     onClearUpstreamProfile: () -> Unit = {},
     onPushInTermux: (String, String?) -> Unit = { _, _ -> },
+    onCopyAiFixPrompt: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -738,6 +742,7 @@ private fun BuildScreen(
                 onPickNextGame = onPickBaseDump,
                 onReportGameIssue = onReportGameIssue,
                 onPushInTermux = onPushInTermux,
+                onCopyAiFixPrompt = onCopyAiFixPrompt,
             )
         }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
@@ -76,6 +77,7 @@ fun ToolsScreen(
     onPickProfileZip: () -> Unit,
     onOpenGameIssueReport: () -> Unit,
     onShareDebugLogs: () -> Unit,
+    onCopyAiFixPrompt: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val okColor = shellKitSuccessColor()
@@ -485,6 +487,15 @@ fun ToolsScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Share Logs")
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onCopyAiFixPrompt,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy AI Fix Prompt (Make Fix .zip)")
                 }
             }
         }

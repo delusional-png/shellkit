@@ -16,6 +16,9 @@ data class UnsupportedReportInput(
 )
 
 object SupportReporter {
+
+    fun gameIssueGuideText(): String =
+        "If shader extraction fails or a game uses an unsupported container format, copy the AI Fix Prompt to generate a drop-in Fix .zip, or open a GitHub issue with your sanitized log."
     const val DEFAULT_REPO_ISSUES_URL = "https://github.com/delusional-png/shellkit/issues/new"
 
     fun canRequestSupport(input: UnsupportedReportInput): Boolean {
@@ -116,5 +119,57 @@ object SupportReporter {
         val encTitle = URLEncoder.encode(title, "UTF-8")
         val encBody = URLEncoder.encode(body, "UTF-8")
         return "$baseIssuesUrl?title=$encTitle&body=$encBody"
+    }
+
+    fun buildAiFixPrompt(
+        gameHint: String,
+        errorSummary: String,
+        logText: String,
+        activeToolPacks: List<String> = emptyList(),
+        workerCount: Int = 2,
+        report: UnsupportedReportInput? = null,
+    ): String {
+        val cleanErr = BuildLogger.redactSensitive(errorSummary.ifBlank { report?.reason.orEmpty() })
+        val cleanLog = BuildLogger.redactSensitive(logText.ifBlank { report?.logExcerpt.orEmpty() })
+            .lines()
+            .filter { !it.trim().startsWith("progress:") }
+            .takeLast(60)
+            .joinToString("\n")
+        val packs = if (activeToolPacks.isEmpty()) "Built-in only" else activeToolPacks.joinToString(", ")
+
+        return buildString {
+            appendLine("Help me create a ShellKit Shader Fix (.zip or .py) to fix this Switch shader extraction failure so I can import it in ShellKit -> Shaders -> Add Shader Fix and build the Peanuts Native profile.")
+            appendLine()
+            appendLine("### Failure Context")
+            if (report != null) {
+                appendLine("- **Game:** ${report.gameName.ifBlank { gameHint.ifBlank { "Unknown" } }}")
+                appendLine("- **Title ID:** `${report.titleId.ifBlank { "Unknown" }}`")
+                appendLine("- **Version:** `${report.gameVersion.ifBlank { "Unknown" }}`")
+                appendLine("- **Build ID:** `${report.buildId.ifBlank { "Unknown" }}`")
+                appendLine("- **Detected Engine / Archive:** ${report.detectedEngine.ifBlank { "Unknown" }}")
+            } else {
+                appendLine("- **Game / Dump:** ${gameHint.ifBlank { "Unknown" }}")
+            }
+            appendLine("- **Workers:** J=$workerCount")
+            appendLine("- **Active Custom Fixes:** $packs")
+            appendLine()
+            appendLine("### Error Summary")
+            appendLine(cleanErr.ifBlank { "Extraction failed (see log excerpt below)." })
+            appendLine()
+            appendLine("### Sanitized Extraction Log (last 60 lines)")
+            appendLine("```text")
+            appendLine(cleanLog.ifBlank { "(No log lines captured)" })
+            appendLine("```")
+            appendLine()
+            appendLine("### Required Fix-Zip Format (ShellKit Override Loader)")
+            appendLine("ShellKit loads custom fixes via `_ToolPackOverrideFinder` at `sys.meta_path[0]` before built-in `peanuts_packer` modules.")
+            appendLine("1. Package the fix as a `.zip` containing only the new/patched Python modules at:")
+            appendLine("   - `peanuts_packer/formats/ssr_<format>.py` (for a new/updated container reader), and/or")
+            appendLine("   - `peanuts_packer/<module>.py` (e.g., `uepak.py`, `shader_split.py`, `nso_syms.py`).")
+            appendLine("   (Or output a single `.py` file if only one module is needed.)")
+            appendLine("2. Use Python 3.12 standard library + bundled `unoodle` (`libunoodle.so`) only — no external pip packages.")
+            appendLine("3. Stream from RomFS file objects in place (never unpack the whole ROM to disk) and keep full compatibility with upstream `igawa6/peanuts-native` (`dm/games/<TID>/` TSV format) so the fix can also be PR'd upstream.")
+            appendLine("4. After generating the fix `.zip` (or `.py`), tell me what caused the bug in 2 plain sentences so I can import the file in ShellKit -> Shaders -> Add Shader Fix and re-run extraction.")
+        }
     }
 }
