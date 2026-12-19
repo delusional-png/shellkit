@@ -467,7 +467,7 @@ object PnkPacker {
                 append("build\t$vTag\t$ver\tmain=$mainId\n")
                 val updTag = spec.updateVersionTag?.trim()?.ifEmpty { null }
                 val updVer = spec.updateDisplayVersion?.trim()?.ifEmpty { null }
-                val updMain = spec.updateBuildId?.trim()?.ifEmpty { null }?.let { normalizeBuildId(it) }
+                val updMain = spec.updateBuildId?.trim()?.ifEmpty { null }?.let { normalizeBuildId(it).lowercase(Locale.US) }
                 if (updTag != null && updVer != null && updMain != null && updTag != vTag) {
                     append("build\t$updTag\t$updVer\tmain=$updMain\n")
                     append("package\t$updTag\n")
