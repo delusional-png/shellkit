@@ -1,0 +1,33 @@
+ShellKit — Third-Party Notices & License Attribution
+
+ShellKit bundles and integrates components from the following open-source projects:
+
+1. Peanuts Native (https://github.com/igawa6/peanuts-native)
+   License: GNU General Public License v3.0 (GPL-3.0), preserving original MIT notices.
+   Used for: Bundled `peanuts_packer/` Python shader extraction toolchain (`shader_split.py`,
+   `formats/ssr_*.py`, `uepak.py`, `nso_syms.py`, and supporting modules) and the
+   `dm/games/<TID>/` game profile TSV format.
+   Credits: igawa6, davdxpx, and all Peanuts Native contributors.
+
+2. Banana Native / nx2android
+   License: MIT License (as preserved in Peanuts Native's upstream NOTICE).
+   Used for: Foundational Switch native shader extraction and translation tooling inherited
+   through Peanuts Native.
+
+3. Chaquopy (https://github.com/chaquo/chaquopy)
+   License: MIT License.
+   Used for: Embedded Python 3.12 runtime on Android (`arm64-v8a`).
+
+4. AndroidX / Jetpack Compose / Material 3
+   License: Apache License 2.0.
+   Used for: Android application UI and system integration.
+
+5. Termux (https://github.com/termux/termux-app)
+   License: GNU General Public License v3.0 (GPL-3.0).
+   Note: Termux is NOT bundled inside ShellKit. ShellKit optionally invokes the user's
+   installed Termux app via Android's `com.termux.RUN_COMMAND` intent API.
+
+Note on Distribution:
+Because ShellKit includes GPL-3.0 Python modules derived from Peanuts Native, any public
+redistribution of ShellKit binaries or source must comply with GPL-3.0 and retain this
+NOTICE file.
