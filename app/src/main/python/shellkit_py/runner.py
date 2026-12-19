@@ -327,7 +327,9 @@ def run_real_shader_split(
         import ooz_split
         import uepak
         import ue_ondevice
+        import game as _sk_game
         import shader_split
+        shader_split.GAME = _sk_game.load()
         from shellkit_py.direct_romfs import DirectRomfsImage
     except Exception as exc:
         return json.dumps({

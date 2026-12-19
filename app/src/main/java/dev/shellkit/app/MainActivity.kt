@@ -43,6 +43,7 @@ import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.engine.ContainerSurveyData
 import dev.shellkit.app.engine.DumpFormat
 import dev.shellkit.app.engine.DumpInspector
+import dev.shellkit.app.engine.IntegrityReport
 import dev.shellkit.app.engine.NativeBridge
 import dev.shellkit.app.engine.PnkBuildSpec
 import dev.shellkit.app.engine.PnkInspectionReport
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
     private var pnkInspection by mutableStateOf<PnkInspectionReport?>(null)
 
     private var verifiedDumpKey by mutableStateOf<String?>(null)
+    private var cachedVerifiedReport: IntegrityReport? = null
     private var lastBuiltDumpKey by mutableStateOf<String?>(null)
 
     private val prefs by lazy { getSharedPreferences("shellkit_prefs", Context.MODE_PRIVATE) }
@@ -132,6 +134,7 @@ class MainActivity : ComponentActivity() {
             persistReadGrant(uri)
             baseDump = resolveDump(uri)
             verifiedDumpKey = null
+            cachedVerifiedReport = null
             lastBuiltDumpKey = null
             pipelineState = PipelineRunState(isPreviewMode = false)
             statusBanner = null
@@ -536,7 +539,16 @@ class MainActivity : ComponentActivity() {
             var detectedTitleId: String? = resumeFrom?.titleId?.ifBlank { null }
             var ncaNames: List<String> = emptyList()
 
-            if (startAfter < 0) {
+            val priorIntegrity = if (!verifyOnly && verifiedDumpKey == fp) cachedVerifiedReport else null
+            if (startAfter < 0 && priorIntegrity != null) {
+                dumpFormat = priorIntegrity.format
+                detectedTitleId = priorIntegrity.detectedTitleId
+                ncaNames = priorIntegrity.ncaResults.map { it.name }
+                val reuseMsg = "Already verified (${priorIntegrity.summary})"
+                steps[0] = steps[0].copy(status = StepStatus.COMPLETED, detail = reuseMsg, progress = null, durationMs = 0L)
+                appendLog(LogLevel.INFO, "integrity", "Reused verified dump result (skipped duplicate SHA-256 scan).")
+                pipelineState = pipelineState.copy(steps = steps.toList())
+            } else if (startAfter < 0) {
                 val t0 = System.currentTimeMillis()
                 if (!verifyOnly) {
                     BuildForegroundService.updateProgress(
@@ -591,6 +603,7 @@ class MainActivity : ComponentActivity() {
                 detectedTitleId = integrity.detectedTitleId
                 ncaNames = integrity.ncaResults.map { it.name }
                 verifiedDumpKey = fp
+                cachedVerifiedReport = integrity
 
                 steps[0] = steps[0].copy(status = StepStatus.COMPLETED, detail = integrity.summary, progress = null, durationMs = dur0)
                 appendLog(LogLevel.INFO, "integrity", "${integrity.format.label}: ${integrity.summary}")
@@ -1064,6 +1077,7 @@ class MainActivity : ComponentActivity() {
             baseDump = null
             updateDump = null
             verifiedDumpKey = null
+            cachedVerifiedReport = null
             lastBuiltDumpKey = null
 
             BuildForegroundService.stop(this@MainActivity)
