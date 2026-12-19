@@ -102,7 +102,6 @@ fun AnimatedPipelineDeck(
                     onOpenHistory = onOpenHistory,
                     onPickNextGame = onPickNextGame,
                     onReportGameIssue = onReportGameIssue,
-                    onCopyAiFixPrompt = onCopyAiFixPrompt,
                 )
             }
         }
@@ -118,6 +117,7 @@ fun AnimatedPipelineDeck(
                     onShareLogs = onShareLogs,
                     onCopyLogs = onCopyLogs,
                     onReportGameIssue = onReportGameIssue,
+                    onCopyAiFixPrompt = onCopyAiFixPrompt,
                 )
             }
         }
@@ -150,13 +150,12 @@ private fun CompletedKitCard(
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
     onReportGameIssue: () -> Unit = {},
-    onCopyAiFixPrompt: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
 
     Surface(
-        color = cs.surfaceVariant,
+        color = cs.surface,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.5.dp, successColor.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -179,10 +178,44 @@ private fun CompletedKitCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (!exportDir.isNullOrBlank()) "$fileName saved. Flat TSVs exported to $exportDir" else "$fileName saved to History. Push via Termux or share the PR-ready .zip below.",
+                text = if (!exportDir.isNullOrBlank()) "$fileName saved. Flat TSVs exported to $exportDir" else "$fileName saved to History.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                color = cs.background,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "What to do next:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                    )
+                    Text(
+                        text = "1. Push in Termux: copies dm/games/${titleId ?: "<TID>"}/ to your Peanuts Native fork and pushes a branch to GitHub (triggers CI APK build or PR).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "2. Or Share .zip: send the profile to a PC or attach it to a GitHub PR.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "3. Install the updated Peanuts Native APK and build the game normally.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -235,20 +268,7 @@ private fun CompletedKitCard(
                     Text("Next Game")
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = onCopyAiFixPrompt,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Copy AI Fix Prompt (Make Fix .zip)", fontWeight = FontWeight.SemiBold)
-            }
+
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onReportGameIssue,

@@ -53,27 +53,27 @@ private val TOUR_SLIDES = listOf(
     TourSlide(
         icon = Icons.Rounded.Key,
         title = "1. Private Key Vault",
-        body = "Import your Switch prod.keys once. It stays locked inside private app storage and is never copied into .pnk kits, logs, or reports.",
-    ),
-    TourSlide(
-        icon = Icons.Rounded.VerifiedUser,
-        title = "2. Dump Integrity Check",
-        body = "Pick a Base .nsp, .xci, or .nup (plus an optional Update). ShellKit verifies dump integrity in place before building so corrupt files are caught immediately.",
+        body = "Import your Switch prod.keys once. It stays locked inside private app storage and is never copied into exported profiles, logs, or reports.",
     ),
     TourSlide(
         icon = Icons.Rounded.Memory,
-        title = "3. Automatic & Resumable Build",
-        body = "Survey, shader extraction, and .pnk v1 packing run automatically in the background with a single completion notification. If a build stops mid-way, resume right where it left off.",
+        title = "2. Fast Zero-Copy Profile Extraction",
+        body = "Pick a Base .nsp or .xci (plus an optional Update) and choose Safe (J=1), Balanced (J=2), or Fast (J=4). ShellKit verifies integrity and extracts dm/games/<TID>/ shaders directly without unpacking the ROM.",
+    ),
+    TourSlide(
+        icon = Icons.Rounded.VerifiedUser,
+        title = "3. Push in Termux or Share .zip",
+        body = "When extraction finishes, tap Push in Termux to push dm/games/<TID>/ straight to your Peanuts Native fork (no Ubuntu needed) for CI APK builds or PRs, or share the .zip to a PC.",
     ),
     TourSlide(
         icon = Icons.Rounded.History,
-        title = "4. Build History & Auto-Clean",
-        body = "Every finished .pnk kit is saved in the History tab for quick sharing, while temporary cache is tracked and cleaned automatically.",
+        title = "4. Upstream Search & Playtest Tools",
+        body = "Use the Tools tab to search igawa6/peanuts-native profiles and PRs, load an existing game.tsv to update a game, analyze playtest .log files, zip .keys, or inspect profile zips.",
     ),
     TourSlide(
         icon = Icons.Rounded.Extension,
-        title = "5. Shaders & Custom Tool Packs",
-        body = "Check supported shader formats anytime in the Shaders tab, or drop in custom .py readers to support new games without rebuilding the APK.",
+        title = "5. Shaders & AI Fix Prompt",
+        body = "If a game fails or uses an unsupported format, tap Copy AI Fix Prompt to generate a drop-in Fix .zip with any AI, then import it in Shaders -> Add Shader Fix without rebuilding ShellKit.",
     ),
 )
 
@@ -92,7 +92,7 @@ fun GuidedTourOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = cs.surfaceVariant),
+            colors = CardDefaults.cardColors(containerColor = cs.surface),
             border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.55f)),
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),

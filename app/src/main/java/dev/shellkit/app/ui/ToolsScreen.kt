@@ -18,8 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderZip
@@ -30,7 +28,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,18 +36,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.shellkit.app.data.PeanutsPrChecklist
 import dev.shellkit.app.data.PlaytestLogSummary
 import dev.shellkit.app.data.PrewarmKeysInfo
 import dev.shellkit.app.data.ProfileInspectReport
@@ -81,8 +72,6 @@ fun ToolsScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val okColor = shellKitSuccessColor()
-    val checklistState = remember { mutableStateMapOf<Int, Boolean>() }
-    var showChecklist by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -416,44 +405,6 @@ fun ToolsScreen(
             }
         }
 
-        // 5. PR Submission Checklist
-        item {
-            ToolCard(
-                icon = Icons.Rounded.Checklist,
-                title = "Peanuts Native PR Checklist",
-                subtitle = "Quick pre-submission checks for igawa6/peanuts-native dev-branch PRs.",
-            ) {
-                OutlinedButton(
-                    onClick = { showChecklist = !showChecklist },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (showChecklist) "Hide Checklist" else "Show PR Checklist (${PeanutsPrChecklist.items.size} items)")
-                }
-                if (showChecklist) {
-                    Spacer(Modifier.height(8.dp))
-                    PeanutsPrChecklist.items.forEachIndexed { idx, label ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        ) {
-                            Checkbox(
-                                checked = checklistState[idx] == true,
-                                onCheckedChange = { checklistState[idx] = it },
-                            )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurface,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         // 6. Report Unsupported Game / Request Fix
         item {
             ToolCard(
@@ -511,9 +462,9 @@ private fun ToolCard(
 ) {
     val cs = MaterialTheme.colorScheme
     Surface(
-        color = cs.surfaceVariant,
+        color = cs.surface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, cs.outlineVariant),
+        border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
