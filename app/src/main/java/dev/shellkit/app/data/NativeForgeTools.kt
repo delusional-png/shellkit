@@ -46,85 +46,127 @@ object UpstreamProfileClient {
     const val UPSTREAM_BRANCH = "dev"
     private val TID_RE = Regex("\\b(0100[0-9A-Fa-f]{12})\\b")
 
-    @Volatile private var cachedReadme: String? = null
+    @Volatile private var cachedCatalog: String? = null
     @Volatile private var cachedRelUpper: String? = null
     @Volatile private var cacheTimestampMs: Long = 0L
 
-    private fun httpGetText(urlStr: String, timeoutMs: Int = 12_000): String? {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
-            setRequestProperty("User-Agent", "ShellKit-Android/2.0")
-            setRequestProperty("Accept", "application/vnd.github+json, text/plain, */*")
-        }
+    private fun httpGetText(
+        urlStr: String,
+        accept: String = "*/*",
+        timeoutMs: Int = 12_000,
+    ): Pair<String?, String?> {
         return try {
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } else {
-                null
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                setRequestProperty("User-Agent", "ShellKit-Android/2.0")
+                setRequestProperty("Accept", accept)
             }
-        } finally {
-            conn.disconnect()
+            try {
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    body to null
+                } else {
+                    null to "HTTP $code"
+                }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            null to (e.javaClass.simpleName + ": " + (e.message ?: "network error"))
         }
     }
 
-    private fun fetchReadmeAndReleaseList(force: Boolean = false): Pair<String, String> {
-        val now = System.currentTimeMillis()
-        val cReadme = cachedReadme
-        val cRel = cachedRelUpper
-        if (!force && cReadme != null && cRel != null && (now - cacheTimestampMs) < 5 * 60_000L) {
-            return cReadme to cRel
+    /**
+     * Fetches a repo file using raw.githubusercontent.com first, then falls back to
+     * api.github.com (raw media type) so ISP blocks on raw.githubusercontent.com still work.
+     */
+    private fun fetchRepoFile(path: String, branches: List<String> = listOf(UPSTREAM_BRANCH, "main")): Pair<String?, String?> {
+        var lastErr: String? = null
+        for (branch in branches) {
+            val (rawText, rawErr) = httpGetText(
+                "https://raw.githubusercontent.com/$UPSTREAM_REPO/$branch/$path",
+                accept = "text/plain, */*",
+            )
+            if (!rawText.isNullOrBlank()) return rawText to null
+            lastErr = rawErr
         }
-        val readme = httpGetText(
-            "https://raw.githubusercontent.com/$UPSTREAM_REPO/$UPSTREAM_BRANCH/dm/games/README.md"
-        ).orEmpty()
-        val rel = httpGetText(
-            "https://raw.githubusercontent.com/$UPSTREAM_REPO/$UPSTREAM_BRANCH/peanuts/release-titles.txt"
-        ).orEmpty().uppercase(Locale.US)
-        if (readme.isNotBlank()) {
-            cachedReadme = readme
+        for (branch in branches) {
+            val (apiText, apiErr) = httpGetText(
+                "https://api.github.com/repos/$UPSTREAM_REPO/contents/$path?ref=$branch",
+                accept = "application/vnd.github.raw+json",
+            )
+            if (!apiText.isNullOrBlank()) return apiText to null
+            lastErr = apiErr
+        }
+        return null to lastErr
+    }
+
+    private fun fetchCatalogAndReleaseList(force: Boolean = false): Triple<String, String, String?> {
+        val now = System.currentTimeMillis()
+        val cCat = cachedCatalog
+        val cRel = cachedRelUpper
+        if (!force && !cCat.isNullOrBlank() && cRel != null && (now - cacheTimestampMs) < 5 * 60_000L) {
+            return Triple(cCat, cRel, null)
+        }
+        val (rootReadme, err1) = fetchRepoFile("README.md")
+        val (gamesReadme, err2) = fetchRepoFile("dm/games/README.md")
+        val combined = buildString {
+            if (!rootReadme.isNullOrBlank()) appendLine(rootReadme)
+            if (!gamesReadme.isNullOrBlank()) appendLine(gamesReadme)
+        }
+        val (relRaw, _) = fetchRepoFile("peanuts/release-titles.txt")
+        val rel = relRaw.orEmpty().uppercase(Locale.US)
+        if (combined.isNotBlank()) {
+            cachedCatalog = combined
             cachedRelUpper = rel
             cacheTimestampMs = now
+            return Triple(combined, rel, null)
         }
-        return readme to rel
+        return Triple("", rel, err1 ?: err2 ?: "network unavailable")
     }
 
     fun fetchExistingGameTsv(titleId: String): String? {
         val tid = titleId.trim().uppercase(Locale.US)
         if (!Regex("^[0-9A-F]{16}$").matches(tid)) return null
         return runCatching {
-            httpGetText(
-                "https://raw.githubusercontent.com/$UPSTREAM_REPO/$UPSTREAM_BRANCH/dm/games/$tid/game.tsv"
-            )?.takeIf { it.contains("title_id\t") || it.contains("build\t") }
+            val (text, _) = fetchRepoFile("dm/games/$tid/game.tsv")
+            text?.takeIf { it.contains("title_id\t") || it.contains("build\t") }
         }.getOrNull()
     }
 
     fun searchGamesAndPrs(query: String, onlyUnreleased: Boolean = false): UpstreamSearchResult {
         return runCatching {
-            val (readme, relUpper) = fetchReadmeAndReleaseList()
-            if (readme.isBlank()) {
-                return UpstreamSearchResult(emptyList(), emptyList(), "Could not reach GitHub ($UPSTREAM_REPO).")
-            }
+            val (catalog, relUpper, catErr) = fetchCatalogAndReleaseList()
             val ql = query.trim().lowercase(Locale.US)
             val seen = HashSet<String>()
             val matches = mutableListOf<UpstreamGameMatch>()
-            for (line in readme.lineSequence()) {
-                if (ql.isNotEmpty() && !line.lowercase(Locale.US).contains(ql)) continue
-                val m = TID_RE.find(line) ?: continue
-                val tid = m.groupValues[1].uppercase(Locale.US)
-                if (!seen.add(tid)) continue
-                val isRel = relUpper.contains(tid)
-                if (onlyUnreleased && isRel) continue
-                val clean = line.replace(Regex("[|`*]"), " ").replace(Regex("\\s+"), " ").trim().take(85)
-                matches.add(UpstreamGameMatch(tid, clean, isRel))
-                if (matches.size >= 30) break
+            if (catalog.isNotBlank()) {
+                for (line in catalog.lineSequence()) {
+                    if (ql.isNotEmpty() && !line.lowercase(Locale.US).contains(ql)) continue
+                    val m = TID_RE.find(line) ?: continue
+                    val tid = m.groupValues[1].uppercase(Locale.US)
+                    if (!seen.add(tid)) continue
+                    val isRel = relUpper.contains(tid)
+                    if (onlyUnreleased && isRel) continue
+                    val clean = line.replace(Regex("[|`*]"), " ").replace(Regex("\\s+"), " ").trim().take(85)
+                    matches.add(UpstreamGameMatch(tid, clean, isRel))
+                    if (matches.size >= 30) break
+                }
             }
 
             val prs = mutableListOf<UpstreamPrMatch>()
+            var prErr: String? = null
             if (ql.isNotEmpty() && !onlyUnreleased) {
                 val enc = URLEncoder.encode("repo:$UPSTREAM_REPO is:pr is:open $query", "UTF-8")
-                val prJson = httpGetText("https://api.github.com/search/issues?q=$enc&per_page=8")
+                val (prJson, err) = httpGetText(
+                    "https://api.github.com/search/issues?q=$enc&per_page=8",
+                    accept = "application/vnd.github+json",
+                )
+                prErr = err
                 if (!prJson.isNullOrBlank()) {
                     val items = JSONObject(prJson).optJSONArray("items")
                     if (items != null) {
@@ -140,6 +182,15 @@ object UpstreamProfileClient {
                         }
                     }
                 }
+            }
+
+            if (catalog.isBlank() && prs.isEmpty()) {
+                val detail = listOfNotNull(catErr, prErr).distinct().joinToString(" / ")
+                return UpstreamSearchResult(
+                    emptyList(),
+                    emptyList(),
+                    "Could not reach GitHub ($UPSTREAM_REPO): ${detail.ifBlank { "check internet connection" }}",
+                )
             }
             UpstreamSearchResult(matches, prs, null)
         }.getOrElse { err ->
@@ -496,22 +547,23 @@ object TermuxHandoff {
         val tid = titleId.trim().uppercase(Locale.US)
         val tidLow = tid.lowercase(Locale.US)
         val branch = "new-game-$tidLow"
-        return """set -e
-gh auth setup-git
-gh repo sync "$forkRepo" -b "$upstreamBranch" || true
-rm -rf ~/shellkit-push
-git clone --depth 1 -b "$upstreamBranch" "https://github.com/$forkRepo.git" ~/shellkit-push
-cd ~/shellkit-push
-git checkout -B "$branch"
-mkdir -p "dm/games/$tid"
-cp "$exportFolderOnSdcard"/*.tsv "dm/games/$tid/"
-rm -f "dm/games/$tid/vk_prewarm.bin"
-git add "dm/games/$tid/"
-git commit -m "Add profile for $tid" || true
-git push -u origin "$branch" --force
-cd ~ && rm -rf ~/shellkit-push
-echo "PUSHED $branch TO $forkRepo!"
-"""
+        return listOf(
+            "gh auth setup-git",
+            "(gh repo sync \"$forkRepo\" -b \"$upstreamBranch\" || true)",
+            "rm -rf ~/shellkit-push",
+            "git clone --depth 1 -b \"$upstreamBranch\" \"https://github.com/$forkRepo.git\" ~/shellkit-push",
+            "cd ~/shellkit-push",
+            "git checkout -B \"$branch\"",
+            "mkdir -p \"dm/games/$tid\"",
+            "cp \"$exportFolderOnSdcard\"/*.tsv \"dm/games/$tid/\"",
+            "rm -f \"dm/games/$tid/vk_prewarm.bin\"",
+            "git add \"dm/games/$tid/\"",
+            "(git commit -m \"Add profile for $tid\" || true)",
+            "git push -u origin \"$branch\" --force",
+            "cd ~",
+            "rm -rf ~/shellkit-push",
+            "echo \"PUSHED $branch TO $forkRepo!\"",
+        ).joinToString(" && ")
     }
 
     fun launchOrCopy(
