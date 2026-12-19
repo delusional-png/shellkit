@@ -3238,7 +3238,7 @@ def ue3_shaders(d, label):
 
 UE_LEGACY, UE_IO = 'UE legacy pak', 'UE IoStore'
 # PEANUTS(upstream-candidate): pure asset/audio/video/locale extensions inside legacy UE paks that never hold inline shaders.
-UE_LEGACY_SKIP_COMMON = frozenset({'.uasset', '.uexp', '.ubulk', '.uptnl', '.ufont', '.wem', '.bnk', '.mp4', '.bk2', '.usm', '.ogg', '.wav', '.png', '.jpg', '.locres', '.bin', '.txt', '.ini', '.json', '.xml'})
+UE_LEGACY_SKIP_COMMON = frozenset({'.ubulk', '.uptnl', '.ufont', '.wem', '.bnk', '.mp4', '.bk2', '.usm', '.ogg', '.wav', '.png', '.jpg', '.locres', '.txt', '.ini', '.json', '.xml'})
 UE_LEGACY_SKIP_EXTS = {'.wem', '.bnk', '.ubulk', '.bk2', '.png', '.ttf', '.otf', '.ufont', '.res', '.locres', '.locmeta', '.ini', '.txt', '.json', '.csv', '.xml', '.pem', '.dict', '.brk', '.icu', '.nrm', '.cfu', '.cnv', '.ace', '.tps', '.uplugin', '.uproject', '.upluginmanifest', '.dat'}
 def ue_map_entries(files):
     """PEANUTS(upstream-candidate): the targeted scan's UE legacy pak members (ue_legacy_jobs' names=): {rel of a .pak of files: {member labels}} from shader_map.tsv ('/<pak>#<member>#UE…')."""
