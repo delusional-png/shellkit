@@ -43,6 +43,14 @@
 #        uepak.py finish <work dir> <out dir>                           after the host has run the job: the archives with every shader decoded
 import ctypes, json, os, posixpath, re, struct, sys   # PEANUTS(upstream-candidate): posixpath for container paths on Windows
 sys.path.insert(0, os.path.dirname(__file__))
+# ShellKit compat: ensure lz4.block.LZ4BlockError exists on built-in lz4.block shim
+try:
+    import lz4.block as _sk_lz4_block
+    if not hasattr(_sk_lz4_block, 'LZ4BlockError'):
+        _sk_lz4_block.LZ4BlockError = ValueError
+except Exception:
+    pass
+
 from romfs import os, open
 
 PAK_MAGIC, ARCHIVE_VERSION = 0x5A6F12E1, 2
@@ -403,7 +411,7 @@ class Pak:
         import zlib
         bad = (zlib.error,)   # a block its decoder refuses
         if e['method'] == 'Zlib': decode = zlib_block
-        elif e['method'] == 'LZ4': import lz4.block; decode = lambda b, k: lz4.block.decompress(b, uncompressed_size=lz4_raw(b, k, path)); bad = (lz4.block.LZ4BlockError,)
+        elif e['method'] == 'LZ4': import lz4.block; decode = lambda b, k: lz4.block.decompress(b, uncompressed_size=lz4_raw(b, k, path)); bad = (getattr(lz4.block, 'LZ4BlockError', ValueError), ValueError)
         elif e['method'].lower() == 'zstd': decode = zstd_block; bad = (zstd_mod().ZstdError,)
         elif not decode: raise ValueError(f'{path} is {e["method"]}-compressed in the pak')
         out, left = [], e['raw']
@@ -542,7 +550,7 @@ def lz4_records(b, a):
             continue
         if raw > LZ4_RATIO * len(c): raise NotLz4()
         try: d = lz4.block.decompress(c, uncompressed_size=raw)
-        except lz4.block.LZ4BlockError as e: raise NotLz4() from e
+        except (getattr(lz4.block, 'LZ4BlockError', ValueError), ValueError) as e: raise NotLz4() from e
         if len(d) != raw or d[:4] != b'LSLG': raise NotLz4()
         yield d
 

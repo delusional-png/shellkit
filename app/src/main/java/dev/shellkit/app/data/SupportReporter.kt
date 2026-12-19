@@ -12,11 +12,11 @@ data class UnsupportedReportInput(
     val integrityPassed: Boolean,
     val activeToolPacks: List<String>,
     val logExcerpt: String,
-    val appVersion: String = "0.2.0-slice2",
+    val appVersion: String = "0.9.17",
 )
 
 object SupportReporter {
-    const val DEFAULT_REPO_ISSUES_URL = "https://github.com/davdxpx/peanuts-kits/issues/new"
+    const val DEFAULT_REPO_ISSUES_URL = "https://github.com/delusional-png/shellkit/issues/new"
 
     fun canRequestSupport(input: UnsupportedReportInput): Boolean {
         return input.integrityPassed
@@ -59,6 +59,60 @@ object SupportReporter {
     ): String {
         val title = "[Support Request] ${input.gameName} (${input.titleId})"
         val body = buildSanitizedBody(input)
+        val encTitle = URLEncoder.encode(title, "UTF-8")
+        val encBody = URLEncoder.encode(body, "UTF-8")
+        return "$baseIssuesUrl?title=$encTitle&body=$encBody"
+    }
+
+    fun buildGameBugTemplate(
+        gameHint: String = "",
+        deviceModel: String = "",
+        androidVersion: String = "",
+        logExcerpt: String = "",
+    ): String {
+        val cleanLogs = BuildLogger.redactSensitive(logExcerpt)
+            .lines()
+            .filter { it.isNotBlank() && !it.trim().startsWith("progress:") }
+            .takeLast(20)
+            .joinToString("\n")
+        return buildString {
+            appendLine("## Game Issue / Fix Request")
+            appendLine("- **Issue Type:** [ ] ShellKit .pnk build failed  [ ] Game crashes/black screen in Peanuts Native  [ ] Visual glitches  [ ] Performance / low FPS")
+            appendLine("- **Game Name:** ${gameHint.ifBlank { "<Enter game name>" }}")
+            appendLine("- **Title ID & Version:** `<e.g. 0100XXXXXXXXXXXX, v1.0.0>`")
+            if (deviceModel.isNotBlank() || androidVersion.isNotBlank()) {
+                appendLine("- **Device / Android:** ${deviceModel.ifBlank { "Unknown" }} (Android ${androidVersion.ifBlank { "?" }})")
+            } else {
+                appendLine("- **Device / Android:** <e.g. OnePlus Pad 2, Android 16>")
+            }
+            appendLine()
+            appendLine("### What Happened")
+            appendLine("<Describe the error, glitch, crash point, or FPS issue. Attach a screenshot if helpful.>")
+            if (cleanLogs.isNotBlank()) {
+                appendLine()
+                appendLine("### Sanitized ShellKit Log")
+                appendLine("```text")
+                appendLine(cleanLogs)
+                appendLine("```")
+            }
+            appendLine()
+            appendLine("_Reminder: Never upload ROM dumps (.nsp/.xci) or prod.keys._")
+        }
+    }
+
+    fun buildGameBugIssueUrl(
+        gameHint: String = "",
+        deviceModel: String = "",
+        androidVersion: String = "",
+        logExcerpt: String = "",
+        baseIssuesUrl: String = DEFAULT_REPO_ISSUES_URL,
+    ): String {
+        val title = if (gameHint.isNotBlank()) {
+            "[Game Report] $gameHint"
+        } else {
+            "[Game Report] <Game Name>"
+        }
+        val body = buildGameBugTemplate(gameHint, deviceModel, androidVersion, logExcerpt)
         val encTitle = URLEncoder.encode(title, "UTF-8")
         val encBody = URLEncoder.encode(body, "UTF-8")
         return "$baseIssuesUrl?title=$encTitle&body=$encBody"

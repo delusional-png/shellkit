@@ -170,7 +170,9 @@ fun ShellKitApp(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
-    onOpenInPeanutsNative: (String) -> Unit,
+    onOpenInPeanutsNative: (String) -> Unit = {},
+    onReportGameIssue: () -> Unit = {},
+    onCopyIssueTemplate: () -> Unit = {},
     pnkInspection: PnkInspectionReport?,
     onInspectPnk: () -> Unit,
     onDismissPnkInspection: () -> Unit,
@@ -286,6 +288,7 @@ fun ShellKitApp(
                             onCopyReport = onCopyReport,
                             onShareCompletedPnk = onShareCompletedPnk,
                             onOpenInPeanutsNative = onOpenInPeanutsNative,
+                            onReportGameIssue = onReportGameIssue,
                         )
                         AppTab.HISTORY -> HistoryScreen(
                             entries = historyEntries,
@@ -317,6 +320,8 @@ fun ShellKitApp(
                             pnkInspection = pnkInspection,
                             onInspectPnk = onInspectPnk,
                             onDismissPnkInspection = onDismissPnkInspection,
+                            onReportGameIssue = onReportGameIssue,
+                            onCopyIssueTemplate = onCopyIssueTemplate,
                             onReplayTour = onReplayTour,
                         )
                         AppTab.STORAGE -> StorageScreen(
@@ -369,7 +374,8 @@ private fun BuildScreen(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
-    onOpenInPeanutsNative: (String) -> Unit,
+    onOpenInPeanutsNative: (String) -> Unit = {},
+    onReportGameIssue: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -568,7 +574,7 @@ private fun BuildScreen(
                     ) {
                         Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Build .pnk Kit", fontWeight = FontWeight.SemiBold)
+                        Text("Build .pnk File", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -591,6 +597,7 @@ private fun BuildScreen(
                 onOpenInPeanutsNative = onOpenInPeanutsNative,
                 onOpenHistory = onOpenHistory,
                 onPickNextGame = onPickBaseDump,
+                onReportGameIssue = onReportGameIssue,
             )
         }
 

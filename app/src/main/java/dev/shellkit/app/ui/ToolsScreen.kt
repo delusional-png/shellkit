@@ -19,7 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
@@ -82,6 +84,8 @@ fun ToolsScreen(
     pnkInspection: PnkInspectionReport?,
     onInspectPnk: () -> Unit,
     onDismissPnkInspection: () -> Unit,
+    onReportGameIssue: () -> Unit = {},
+    onCopyIssueTemplate: () -> Unit = {},
     onReplayTour: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -361,7 +365,7 @@ fun ToolsScreen(
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = ".pnk Kit Inspector",
+                            text = ".pnk File Inspector",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = cs.onSurface,
@@ -382,6 +386,74 @@ fun ToolsScreen(
                         shape = RoundedCornerShape(10.dp),
                     ) {
                         Text("Inspect", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.BugReport,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Report Game Bugs & Request Fixes",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "How to report a failed .pnk build or a game that crashes, glitches, or runs slowly in Peanuts Native:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "1. If .pnk build failed: tap Copy Log on the Build screen first.\n" +
+                            "2. If the game crashes, glitches, or has low FPS in Peanuts Native: note the Game Name, Title ID, and your device.\n" +
+                            "3. Open a GitHub issue below and paste your details (never upload ROM files or prod.keys).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurface,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onReportGameIssue,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Report on GitHub", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = onCopyIssueTemplate,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy Template")
+                        }
                     }
                 }
             }

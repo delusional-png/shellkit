@@ -4,6 +4,10 @@ import ctypes
 import os
 import struct
 
+class LZ4BlockError(ValueError):
+    pass
+
+
 _LIB = None
 _LIB_TRIED = False
 
@@ -46,30 +50,30 @@ def _py_decompress(src: bytes, cap: int) -> bytes:
         if lit_len == 15:
             while True:
                 if ip >= n:
-                    raise ValueError("Truncated LZ4 literal length")
+                    raise LZ4BlockError("Truncated LZ4 literal length")
                 s = src[ip]
                 ip += 1
                 lit_len += s
                 if s != 255:
                     break
         if ip + lit_len > n:
-            raise ValueError("Truncated LZ4 literals")
+            raise LZ4BlockError("Truncated LZ4 literals")
         if lit_len:
             out.extend(src[ip : ip + lit_len])
             ip += lit_len
         if ip >= n:
             break
         if ip + 2 > n:
-            raise ValueError("Truncated LZ4 offset")
+            raise LZ4BlockError("Truncated LZ4 offset")
         offset = src[ip] | (src[ip + 1] << 8)
         ip += 2
         if offset == 0 or offset > len(out):
-            raise ValueError(f"Invalid LZ4 match offset {offset}")
+            raise LZ4BlockError(f"Invalid LZ4 match offset {offset}")
         match_len = (token & 0x0F) + 4
         if (token & 0x0F) == 15:
             while True:
                 if ip >= n:
-                    raise ValueError("Truncated LZ4 match length")
+                    raise LZ4BlockError("Truncated LZ4 match length")
                 s = src[ip]
                 ip += 1
                 match_len += s
@@ -79,7 +83,7 @@ def _py_decompress(src: bytes, cap: int) -> bytes:
         for i in range(match_len):
             out.append(out[start + i])
         if cap > 0 and len(out) > cap:
-            raise ValueError("LZ4 output exceeded uncompressed_size")
+            raise LZ4BlockError("LZ4 output exceeded uncompressed_size")
     return bytes(out)
 
 
@@ -87,7 +91,7 @@ def decompress(source, uncompressed_size: int = -1, return_bytearray: bool = Fal
     data = bytes(source)
     if uncompressed_size < 0:
         if len(data) < 4:
-            raise ValueError("LZ4 block missing prepended size")
+            raise LZ4BlockError("LZ4 block missing prepended size")
         uncompressed_size = struct.unpack_from("<I", data, 0)[0]
         data = data[4:]
     if uncompressed_size == 0:
@@ -98,7 +102,7 @@ def decompress(source, uncompressed_size: int = -1, return_bytearray: bool = Fal
         buf = ctypes.create_string_buffer(uncompressed_size)
         got = lib.lz4_decompress_block(data, len(data), buf, uncompressed_size)
         if got < 0:
-            raise ValueError(f"LZ4 native decompression failed (src={len(data)}, cap={uncompressed_size})")
+            raise LZ4BlockError(f"LZ4 native decompression failed (src={len(data)}, cap={uncompressed_size})")
         res = buf.raw[:got]
         return bytearray(res) if return_bytearray else res
 

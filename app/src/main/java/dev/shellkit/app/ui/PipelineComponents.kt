@@ -70,9 +70,10 @@ fun AnimatedPipelineDeck(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
-    onOpenInPeanutsNative: (String) -> Unit,
+    onOpenInPeanutsNative: (String) -> Unit = {},
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
+    onReportGameIssue: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.steps.forEachIndexed { index, step ->
@@ -87,10 +88,10 @@ fun AnimatedPipelineDeck(
             state.completedPnkName?.let { pnkName ->
                 CompletedKitCard(
                     fileName = pnkName,
-                    onOpenInPeanutsNative = { onOpenInPeanutsNative(pnkName) },
                     onShare = { onShareCompletedPnk(pnkName) },
                     onOpenHistory = onOpenHistory,
                     onPickNextGame = onPickNextGame,
+                    onReportGameIssue = onReportGameIssue,
                 )
             }
         }
@@ -105,6 +106,7 @@ fun AnimatedPipelineDeck(
                     errorMessage = err,
                     onShareLogs = onShareLogs,
                     onCopyLogs = onCopyLogs,
+                    onReportGameIssue = onReportGameIssue,
                 )
             }
         }
@@ -129,10 +131,10 @@ fun AnimatedPipelineDeck(
 @Composable
 private fun CompletedKitCard(
     fileName: String,
-    onOpenInPeanutsNative: () -> Unit,
     onShare: () -> Unit,
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
+    onReportGameIssue: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
@@ -153,7 +155,7 @@ private fun CompletedKitCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Verified .pnk Kit Ready",
+                    text = "Verified .pnk File Ready",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = cs.onSurface,
@@ -161,37 +163,23 @@ private fun CompletedKitCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "$fileName saved to History. Workspace cleared and ready for another game.",
+                text = "$fileName saved to History. Import it in Peanuts Native, or share it below.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Button(
+                onClick = onShare,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = cs.primary,
+                    contentColor = cs.onPrimary,
+                ),
+                shape = RoundedCornerShape(10.dp),
             ) {
-                Button(
-                    onClick = onOpenInPeanutsNative,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = cs.primary,
-                        contentColor = cs.onPrimary,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Open in Peanuts Native", fontWeight = FontWeight.SemiBold)
-                }
-                OutlinedButton(
-                    onClick = onShare,
-                    modifier = Modifier.height(44.dp),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share")
-                }
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share .pnk File", fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(8.dp))
             Row(
@@ -217,6 +205,16 @@ private fun CompletedKitCard(
                     Text("Next Game")
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onReportGameIssue,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Game glitches or won't boot? Report Issue on GitHub")
+            }
         }
     }
 }
@@ -226,6 +224,7 @@ private fun FailureLogPromptCard(
     errorMessage: String,
     onShareLogs: () -> Unit,
     onCopyLogs: () -> Unit,
+    onReportGameIssue: () -> Unit = {},
 ) {
     val errAccent = shellKitErrorAccent()
     val errSurface = shellKitErrorSurface()
@@ -294,6 +293,18 @@ private fun FailureLogPromptCard(
                     Spacer(Modifier.width(6.dp))
                     Text("Copy Log", fontWeight = FontWeight.SemiBold)
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onReportGameIssue,
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+                border = BorderStroke(1.dp, errAccent.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Report Failure & Request Fix on GitHub", fontWeight = FontWeight.Medium)
             }
         }
     }

@@ -174,7 +174,21 @@ class MainActivity : ComponentActivity() {
             val result = contentResolver.openInputStream(uri)?.use { stream ->
                 toolPackManager.importPack(name, stream)
             } ?: Result.failure(IllegalStateException("Could not open selected file."))
-            toolPacks = toolPackManager.listPacks()
+            // Auto-disable older imported shader fixes when upgrading to a newer ShellKit built-in packer
+        val currentPackerRevision = 17
+        val prevPackerRevision = prefs.getInt("last_packer_revision", 0)
+        if (prevPackerRevision in 1 until currentPackerRevision) {
+            val activeOld = toolPackManager.activePacks()
+            if (activeOld.isNotEmpty()) {
+                activeOld.forEach { toolPackManager.setEnabled(it.id, false) }
+                val note = "ShellKit updated — disabled ${activeOld.size} older shader fix(es) now built-in. Re-enable anytime on Shaders."
+                statusBanner = note
+                Toast.makeText(this, note, Toast.LENGTH_LONG).show()
+            }
+        }
+        prefs.edit().putInt("last_packer_revision", currentPackerRevision).apply()
+
+        toolPacks = toolPackManager.listPacks()
         extractorStatus = toolPackManager.upstreamExtractorStatus()
             lastBuiltDumpKey = null
             val msg = result.fold(
@@ -401,6 +415,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onShareCompletedPnk = { fileName -> shareExportedPnk(fileName) },
                     onOpenInPeanutsNative = { fileName -> openInPeanutsNative(fileName) },
+                    onReportGameIssue = { openGameIssueReport() },
+                    onCopyIssueTemplate = { copyGameIssueTemplate() },
                     pnkInspection = pnkInspection,
                     onInspectPnk = { pickPnkInspectLauncher.launch(arrayOf("*/*")) },
                     onDismissPnkInspection = { pnkInspection = null },
@@ -1258,5 +1274,37 @@ class MainActivity : ComponentActivity() {
             displayName = doc?.name ?: (uri.lastPathSegment ?: "Selected dump"),
             sizeBytes = doc?.length() ?: 0L,
         )
+    }
+
+    private fun openGameIssueReport() {
+        val gameHint = selectedDump?.displayName?.substringBeforeLast('.') ?: ""
+        val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
+        val url = SupportReporter.buildGameBugIssueUrl(
+            gameHint = gameHint,
+            deviceModel = android.os.Build.MODEL ?: "",
+            androidVersion = android.os.Build.VERSION.RELEASE ?: "",
+            logExcerpt = logText,
+        )
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            copyGameIssueTemplate()
+        }
+    }
+
+    private fun copyGameIssueTemplate() {
+        val gameHint = selectedDump?.displayName?.substringBeforeLast('.') ?: ""
+        val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
+        val body = SupportReporter.buildGameBugTemplate(
+            gameHint = gameHint,
+            deviceModel = android.os.Build.MODEL ?: "",
+            androidVersion = android.os.Build.VERSION.RELEASE ?: "",
+            logExcerpt = logText,
+        )
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("ShellKit Game Report", body))
+        val msg = "Issue template copied. Paste it at github.com/delusional-png/shellkit/issues/new"
+        statusBanner = msg
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 }
