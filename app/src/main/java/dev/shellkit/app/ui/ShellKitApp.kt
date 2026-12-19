@@ -866,10 +866,9 @@ private fun StorageScreen(
     onClearAllCache: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val usedRatio = if (storage.totalDeviceBytes > 0L) {
-        ((storage.totalDeviceBytes - storage.freeDeviceBytes).toFloat() / storage.totalDeviceBytes.toFloat())
-            .coerceIn(0f, 1f)
-    } else 0f
+    val shellkitUsedBytes = storage.totalCacheBytes + storage.totalExportedBytes
+    val availablePoolBytes = (storage.freeDeviceBytes + shellkitUsedBytes).coerceAtLeast(1L)
+    val usedRatio = (shellkitUsedBytes.toFloat() / availablePoolBytes.toFloat()).coerceIn(0f, 1f)
     val animatedRatio by animateFloatAsState(
         targetValue = usedRatio,
         animationSpec = tween(durationMillis = 450),
@@ -938,7 +937,7 @@ private fun StorageScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Device free: ${formatBytes(storage.freeDeviceBytes)}  |  Exported .pnk kits: ${formatBytes(storage.totalExportedBytes)}",
+                        text = "ShellKit used: ${formatBytes(shellkitUsedBytes)} of ${formatBytes(storage.freeDeviceBytes)} available  |  Exported .pnk kits: ${formatBytes(storage.totalExportedBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )

@@ -569,7 +569,8 @@ class MainActivity : ComponentActivity() {
                 val dur0 = System.currentTimeMillis() - t0
                 if (integrity == null || !integrity.passed) {
                     val err = integrity?.summary ?: "Could not open selected file."
-                    steps[0] = steps[0].copy(status = StepStatus.FAILED, detail = err, progress = null, durationMs = dur0)
+                    val shortErr = err.lineSequence().firstOrNull()?.trim().orEmpty().ifEmpty { err }
+                    steps[0] = steps[0].copy(status = StepStatus.FAILED, detail = shortErr, progress = null, durationMs = dur0)
                     appendLog(LogLevel.ERROR, "integrity", err)
                     integrity?.ncaResults?.filter { !it.passed }?.forEach { bad ->
                         appendLog(LogLevel.ERROR, "nca", "${bad.name}: ${bad.note}")
@@ -578,11 +579,11 @@ class MainActivity : ComponentActivity() {
                     if (!verifyOnly) {
                         BuildForegroundService.stop(this@MainActivity)
                         if (!suppressNotification) {
-                            NotificationHelper.showResultNotification(this@MainActivity, "Build Failed", err)
+                            NotificationHelper.showResultNotification(this@MainActivity, "Build Failed", shortErr)
                         }
                     }
                     storageSnapshot = cacheTracker.scan()
-                    statusBanner = err
+                    statusBanner = null
                     return QueueItemStatus.FAILED
                 }
 
@@ -863,7 +864,7 @@ class MainActivity : ComponentActivity() {
                                         progressListener = object : ShaderSplitProgressListener {
                                             override fun onProgress(pct: Float, message: String) {
                                                 val clean = message.trim()
-                                                if (clean.isNotEmpty()) {
+                                                if (clean.isNotEmpty() && !clean.startsWith("progress:")) {
                                                     appendLog(LogLevel.INFO, "shader_split", clean)
                                                 }
                                                 runOnUiThread {
@@ -919,9 +920,10 @@ class MainActivity : ComponentActivity() {
                 } else {
                     "0 shaders were extracted from this dump (${survey.engineFamily}). Refusing to build an incomplete .pnk."
                 }
+                val shortErr = err.lineSequence().firstOrNull()?.trim().orEmpty().ifEmpty { "Shader extraction failed." }
                 steps[3] = steps[3].copy(
                     status = StepStatus.FAILED,
-                    detail = err,
+                    detail = shortErr,
                     progress = null,
                     durationMs = System.currentTimeMillis() - t3,
                 )
@@ -934,7 +936,7 @@ class MainActivity : ComponentActivity() {
                 BuildForegroundService.stop(this@MainActivity)
                 clearCheckpoint()
                 storageSnapshot = cacheTracker.scan()
-                statusBanner = err
+                statusBanner = null
                 return QueueItemStatus.FAILED
             }
 
@@ -1005,15 +1007,16 @@ class MainActivity : ComponentActivity() {
             val verifyResult = verify.first
             if (verifyResult == null || !verifyResult.passed) {
                 val err = verify.second ?: verifyResult?.summary ?: ".pnk verification failed."
-                steps[4] = steps[4].copy(status = StepStatus.FAILED, detail = err, durationMs = System.currentTimeMillis() - t4)
+                val shortErr = err.lineSequence().firstOrNull()?.trim().orEmpty().ifEmpty { err }
+                steps[4] = steps[4].copy(status = StepStatus.FAILED, detail = shortErr, durationMs = System.currentTimeMillis() - t4)
                 appendLog(LogLevel.ERROR, "pnk", err)
                 pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), errorSummary = err)
                 BuildForegroundService.stop(this@MainActivity)
                 if (!suppressNotification) {
-                    NotificationHelper.showResultNotification(this@MainActivity, ".pnk Build Failed", err)
+                    NotificationHelper.showResultNotification(this@MainActivity, ".pnk Build Failed", shortErr)
                 }
                 storageSnapshot = cacheTracker.scan()
-                statusBanner = err
+                statusBanner = null
                 return QueueItemStatus.FAILED
             }
 

@@ -250,7 +250,7 @@ class _LiveLogStream(io.TextIOBase):
     def _handle_line(self, line: str):
         if not line:
             return
-        if len(self._sink) < 120:
+        if not line.startswith("progress:") and len(self._sink) < 160:
             self._sink.append(line)
         if self._cb is None:
             return
@@ -268,8 +268,8 @@ class _LiveLogStream(io.TextIOBase):
                     pct = min(0.90, 0.20 + 0.65 * (cur / tot))
                 elif line.startswith("stage: "):
                     pct = -1.0
-            if line.startswith(("stage:", "progress:", "ue:", "split:", "shaders:", "[RED]")):
-                self._cb.onProgress(float(pct), line[:160])
+            if line.startswith(("[diag]", "stage:", "progress:", "ue:", "split:", "shaders:", "[RED]")):
+                self._cb.onProgress(float(pct), line[:220])
         except Exception:
             pass
 
@@ -417,6 +417,44 @@ def run_real_shader_split(
             str(pairs_path),
             str(pso_path),
         ]
+        # Pinpoint diagnostics: log main NSO, RomFS file magics/footers, and uepak probe results
+        try:
+            nso_sz = os.path.getsize(main_nso_path) if os.path.isfile(main_nso_path) else -1
+            nso_head = b""
+            if nso_sz > 0:
+                with open(main_nso_path, "rb") as nf:
+                    nso_head = nf.read(16)
+            print(f"[diag] unoodle={unoodle_info(native_lib_dir)} main_nso={nso_sz}B magic={nso_head[:4]!r}", flush=True)
+            all_files = sorted(romfs_session.listFiles())
+            print(f"[diag] romfs_files={len(all_files)}", flush=True)
+            for rel in all_files[:25]:
+                sz = int(romfs_session.fileSize(rel))
+                h8 = bytes(romfs_session.readRange(rel, 0, min(8, sz)) or b"").hex()
+                t16_off = max(0, sz - 16)
+                t16 = bytes(romfs_session.readRange(rel, t16_off, min(16, sz)) or b"").hex()
+                print(f"[diag] file: {rel} ({sz} B) head={h8} tail16={t16}", flush=True)
+            paks_found = uepak.paks(session_token)
+            print(f"[diag] uepak.paks={len(paks_found)} {paks_found[:5]}", flush=True)
+            for pk in paks_found[:5]:
+                mne = uepak.magic_near_end(pk)
+                try:
+                    kobj = uepak.Keys([main_nso_path])
+                    k = kobj(pk)
+                    k_status = "found" if k else "none"
+                except Exception as ke:
+                    k = None
+                    k_status = f"err:{type(ke).__name__}:{ke}"
+                try:
+                    inl = uepak.inline_shaders(pk, k)
+                    inl_status = repr(inl)
+                except Exception as ie:
+                    inl_status = f"err:{type(ie).__name__}:{ie}"
+                print(f"[diag] pak={pk.split(session_token,1)[-1]} magic_near_end={mne} aes_key={k_status} inline={inl_status}", flush=True)
+            tocs = uepak.io_shader_tocs(session_token)
+            print(f"[diag] uepak.io_shader_tocs={len(tocs)}", flush=True)
+        except Exception as de:
+            print(f"[diag] probe_error={type(de).__name__}: {de}", flush=True)
+
         shader_split.main()
     except SystemExit as se:
         live_stream.flush()

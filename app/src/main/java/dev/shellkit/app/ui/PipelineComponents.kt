@@ -254,8 +254,14 @@ private fun FailureLogPromptCard(
                 )
             }
             Spacer(Modifier.height(6.dp))
+            val filteredLines = errorMessage.lines().filter { !it.trim().startsWith("progress:") }
+            val compactMsg = if (filteredLines.size > 12) {
+                filteredLines.take(12).joinToString("\n") + "\n... (tap Share Error Log or Copy Log for full details)"
+            } else {
+                filteredLines.joinToString("\n")
+            }
             Text(
-                text = errorMessage,
+                text = compactMsg,
                 style = MaterialTheme.typography.bodySmall,
                 color = onErrSurface.copy(alpha = 0.9f),
             )
