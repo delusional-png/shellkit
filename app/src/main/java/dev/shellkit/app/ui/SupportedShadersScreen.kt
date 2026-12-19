@@ -16,10 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -85,6 +88,7 @@ private val BUILTIN_SHADER_FAMILIES = listOf(
 fun SupportedShadersScreen(
     activeToolPacks: List<ToolPackInfo>,
     recipes: List<GameProfileRecipe>,
+    onAddShaderSupport: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
@@ -100,30 +104,42 @@ fun SupportedShadersScreen(
                 border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Supported Shaders & Engines",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSurface,
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(24.dp),
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Target ABI: Peanuts Native 0.3.0-core.1.5+ (shader_chain = 2, .pnk/1). Works directly on .nsp, .xci (with prod.keys), and .nup dumps.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Supported Shaders & Engines",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Target ABI: Peanuts Native 0.3.0-core.1.5+ (shader_chain = 2, .pnk/1). Works directly on .nsp, .xci (with prod.keys), and .nup dumps.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onAddShaderSupport,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add Support for New Shaders", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

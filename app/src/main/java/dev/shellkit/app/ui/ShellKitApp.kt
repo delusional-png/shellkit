@@ -295,6 +295,7 @@ fun ShellKitApp(
                         AppTab.SHADERS -> SupportedShadersScreen(
                             activeToolPacks = toolPacks.filter { it.enabled },
                             recipes = recipes,
+                            onAddShaderSupport = onImportToolPack,
                         )
                         AppTab.TOOLS -> ToolsScreen(
                             keyStatus = keyStatus,

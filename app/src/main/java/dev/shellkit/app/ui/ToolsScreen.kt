@@ -1,6 +1,8 @@
 package dev.shellkit.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -227,8 +229,15 @@ fun ToolsScreen(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    FilledTonalButton(onClick = onPickKeys, shape = RoundedCornerShape(10.dp)) {
-                        Text(if (keyStatus.isReady) "Replace" else "Import")
+                    Button(
+                        onClick = onPickKeys,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(if (keyStatus.isReady) "Replace" else "Import", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -265,7 +274,13 @@ fun ToolsScreen(
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Button(
                             onClick = { showUpdateDialog = true },
                             enabled = !isUpdatingExtractor,
@@ -289,6 +304,30 @@ fun ToolsScreen(
                                 Text("Update from GitHub", fontWeight = FontWeight.SemiBold)
                             }
                         }
+                        Button(
+                            onClick = onImportToolPack,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Shader Support", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = onImportRecipe,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Game Profile", fontWeight = FontWeight.SemiBold)
+                        }
                         OutlinedButton(
                             onClick = onResetToBuiltIn,
                             enabled = packs.isNotEmpty() && !isUpdatingExtractor,
@@ -297,26 +336,6 @@ fun ToolsScreen(
                             Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Reset")
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = onImportToolPack,
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import Reader")
-                        }
-                        FilledTonalButton(
-                            onClick = onImportRecipe,
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import Recipe")
                         }
                     }
                 }

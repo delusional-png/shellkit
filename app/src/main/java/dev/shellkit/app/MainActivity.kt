@@ -227,7 +227,7 @@ class MainActivity : ComponentActivity() {
 
         keyVault = KeyVault(File(filesDir, "vault"))
         cacheTracker = CacheTracker(
-            cacheRoot = File(cacheDir, "shellkit_work"),
+            cacheRoot = File(filesDir, "shellkit_work"),
             filesRoot = File(filesDir, "shellkit_store"),
             freeSpaceProvider = {
                 val stat = StatFs(filesDir.absolutePath)
