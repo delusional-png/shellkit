@@ -531,7 +531,7 @@ object PnkPacker {
         )
     }
 
-    private fun countShaderDataRows(tsv: String): Int {
+    internal fun countShaderDataRows(tsv: String): Int {
         return normalizeLf(tsv).lines().count { line ->
             val s = line.trim()
             s.isNotEmpty() &&

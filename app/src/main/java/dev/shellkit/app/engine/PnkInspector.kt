@@ -68,7 +68,7 @@ object PnkInspector {
             }
         }
 
-        val kitValid = kitToml.contains("format = 1") || kitToml.contains("format=1")
+        val kitValid = kitToml.contains("format = \"pnk/1\"") || kitToml.contains("format=\"pnk/1\"")
         val titleId = kv["title_id"] ?: "Unknown"
         val gameName = kv["name"] ?: fileName.substringBeforeLast('.')
         val gameVersion = kv["version"] ?: kv["version_tag"] ?: "Unknown"

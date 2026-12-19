@@ -366,6 +366,7 @@ private fun BuildScreen(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
+    onOpenInPeanutsNative: (String) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
 
