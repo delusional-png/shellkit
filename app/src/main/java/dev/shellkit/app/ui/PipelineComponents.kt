@@ -150,6 +150,7 @@ private fun CompletedKitCard(
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
     onReportGameIssue: () -> Unit = {},
+    onCopyAiFixPrompt: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
