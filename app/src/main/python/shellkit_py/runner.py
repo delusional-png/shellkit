@@ -1,5 +1,6 @@
 import ctypes
 import importlib
+import importlib.abc
 import importlib.util
 import json
 import os
@@ -12,6 +13,87 @@ SHADER_EXTS = (".shbin", ".bnsh", ".ushaderbytecode", ".shader", ".glsl", ".hlsl
 
 _UNOODLE_LIB = None
 _UNOODLE_TRIED = False
+_META_FINDER_INSTALLED = False
+
+
+class _PeanutsPackerFinder(importlib.abc.MetaPathFinder):
+    """Maps top-level Peanuts Native module names (romfs, shader_split, ssr_*, ...)
+    into `peanuts_packer.*` and `peanuts_packer.formats.*` so they work seamlessly
+    inside Chaquopy's AssetFinder (zip-like importer) without requiring a real directory
+    on sys.path. Registered at the end of sys.meta_path so hot-loaded Tool Packs on
+    sys.path always take precedence.
+    """
+
+    def __init__(self):
+        self._in_lookup = set()
+
+    def find_spec(self, fullname, path, target=None):
+        if "." in fullname or fullname in self._in_lookup:
+            return None
+        if fullname.startswith(("peanuts_packer", "shellkit_py", "java", "javax", "android")):
+            return None
+        self._in_lookup.add(fullname)
+        try:
+            for prefix in ("peanuts_packer.", "peanuts_packer.formats."):
+                aliased = prefix + fullname
+                try:
+                    spec = importlib.util.find_spec(aliased)
+                except Exception:
+                    spec = None
+                if spec is not None and spec.loader is not None:
+                    # Wrap loader so module executes under the requested top-level `fullname`
+                    orig_loader = spec.loader
+                    new_spec = importlib.util.spec_from_loader(
+                        fullname,
+                        _AliasLoader(orig_loader, aliased, spec.origin),
+                        origin=spec.origin,
+                        is_package=(spec.submodule_search_locations is not None),
+                    )
+                    if new_spec is not None and spec.origin:
+                        new_spec.has_location = True
+                    if spec.submodule_search_locations is not None and new_spec is not None:
+                        new_spec.submodule_search_locations = list(spec.submodule_search_locations)
+                    return new_spec
+            return None
+        finally:
+            self._in_lookup.discard(fullname)
+
+
+class _AliasLoader(importlib.abc.Loader):
+    def __init__(self, orig_loader, aliased_name, origin=None):
+        self._orig = orig_loader
+        self._aliased = aliased_name
+        self._origin = origin
+
+    def create_module(self, spec):
+        if hasattr(self._orig, "create_module"):
+            return self._orig.create_module(spec)
+        return None
+
+    def exec_module(self, module):
+        if self._origin and not getattr(module, "__file__", None):
+            module.__file__ = self._origin
+        # Load source/code from the underlying Chaquopy/zip/file loader and exec into `module`
+        if hasattr(self._orig, "get_code"):
+            code = self._orig.get_code(self._aliased)
+            if code is not None:
+                exec(code, module.__dict__)
+                return
+        if hasattr(self._orig, "get_source"):
+            src = self._orig.get_source(self._aliased)
+            if src is not None:
+                exec(compile(src, getattr(module, "__file__", self._aliased), "exec"), module.__dict__)
+                return
+        self._orig.exec_module(module)
+
+
+def _install_packer_meta_finder():
+    global _META_FINDER_INSTALLED
+    if _META_FINDER_INSTALLED:
+        return
+    # Append at the end of sys.meta_path so real filesystem Tool Packs on sys.path win first
+    sys.meta_path.append(_PeanutsPackerFinder())
+    _META_FINDER_INSTALLED = True
 
 
 def runtime_info() -> str:
@@ -73,13 +155,16 @@ def _inprocess_oodle_decode(comp: bytes, raw_len: int, native_lib_dir: str = "")
 
 
 def _configure_packer_sys_path(tool_packs_dir: str, active_ids: list[str]) -> list[str]:
-    """Prepend enabled tool packs (including GitHub extractor updates) ahead of built-in peanuts_packer."""
+    """Install Chaquopy-safe meta_path finder for built-in peanuts_packer, and prepend
+    any enabled real-filesystem Tool Packs (including GitHub extractor updates) on sys.path.
+    """
+    _install_packer_meta_finder()
     added = []
     here = pathlib.Path(__file__).resolve().parent.parent
     builtin_packer = here / "peanuts_packer"
     builtin_formats = builtin_packer / "formats"
 
-    # Put built-in packer + formats on sys.path first, then prepend active tool packs so overrides win.
+    # Also add filesystem paths if running outside Chaquopy (e.g. desktop tests)
     for base_dir in (builtin_formats, builtin_packer):
         s = str(base_dir)
         if base_dir.is_dir() and s not in sys.path:
@@ -113,7 +198,6 @@ def _load_custom_modules(tool_packs_dir: str, active_ids: list[str]):
         elif target.is_dir():
             py_files.extend(sorted(target.rglob("*.py")))
         for py_file in py_files:
-            # Skip full peanuts_packer overrides (loaded via sys.path instead of custom extract_shaders hook)
             if py_file.name in ("shader_split.py", "uepak.py", "unityfs.py", "romfs.py", "nso.py", "game.py"):
                 continue
             try:
@@ -133,8 +217,7 @@ def _count_shader_rows(tsv_text: str) -> int:
         s = line.strip()
         if not s or s.startswith("#"):
             continue
-        # Skip header row if present
-        if s.startswith("key\t") or s.startswith("hash\t") or s.startswith("path\t"):
+        if s.startswith(("package\t", "key\t", "hash\t", "path\t")):
             continue
         count += 1
     return count
@@ -167,7 +250,7 @@ def run_real_shader_split(
 
     (tid_dir / "game.tsv").write_text(game_tsv_content, encoding="utf-8")
 
-    # Configure sys.path so updated Tool Packs override built-in peanuts_packer modules.
+    # Configure Chaquopy-safe meta_path finder + any hot-loaded Tool Pack overrides.
     overridden_packs = _configure_packer_sys_path(tool_packs_dir, active_ids)
 
     # Ensure libunoodle.so is loaded before importing lz4/shader_split.
@@ -180,19 +263,27 @@ def run_real_shader_split(
     os.environ["J"] = "1"
     os.environ["DM_UE_DECODE"] = str(work / "ue_decode")
 
-    # Reload romfs, uepak, ooz_split, shader_split cleanly so overrides take effect.
-    for mod_name in ("romfs", "ooz_split", "uepak", "shader_split"):
-        if mod_name in sys.modules:
-            try:
-                importlib.reload(sys.modules[mod_name])
-            except Exception:
-                pass
+    # Always refresh `game` so DM_GAME / DM_GAMES_DIR reflect the current title,
+    # and clear cached packer modules if a GitHub override pack is active.
+    sys.modules.pop("game", None)
+    if overridden_packs:
+        for mod_name in ("romfs", "ooz_split", "uepak", "ue_ondevice", "shader_readers", "shader_split"):
+            sys.modules.pop(mod_name, None)
 
-    import romfs
-    import ooz_split
-    import uepak
-    import shader_split
-    from shellkit_py.direct_romfs import DirectRomfsImage
+    try:
+        import romfs
+        import ooz_split
+        import uepak
+        import ue_ondevice
+        import shader_split
+        from shellkit_py.direct_romfs import DirectRomfsImage
+    except Exception as exc:
+        return json.dumps({
+            "ok": False,
+            "error": f"Import error ({type(exc).__name__}): {exc}",
+            "traceback": traceback.format_exc()[-1500:],
+            "unoodle": unoodle_info(native_lib_dir),
+        })
 
     # 1. Hook romfs._resolve for our zero-copy Kotlin RomfsSession.
     session_token = f"shellkit-romfs:{title_id.upper()}"
@@ -208,14 +299,19 @@ def run_real_shader_split(
 
     romfs._resolve = _shellkit_resolve
 
-    # 2. Hook in-process libunoodle.so for BOTH shader_split.oodle_ask AND uepak.OodleHost.
+    # 2. Hook in-process libunoodle.so across shader_split, uepak, ue_ondevice, and ooz_split.
     orig_oodle_ask = shader_split.oodle_ask
     orig_oodle_host = uepak.OodleHost
+    orig_dev_oodle = ue_ondevice.DeviceOodle
+    orig_ooz_worker = ue_ondevice.OozWorker
     orig_ooz_begin = ooz_split.begin
     orig_ooz_argv = ooz_split.argv
+    orig_ooz_fallback = ooz_split.fallback
+    orig_ooz_name = ooz_split.name
+    orig_ooz_mark = ooz_split.mark
 
     class _InProcessOodleHost:
-        def __init__(self, host=None, modules=None, env=None):
+        def __init__(self, *args, **kwargs):
             self.n = 0
 
         def __call__(self, comp, n):
@@ -237,8 +333,13 @@ def run_real_shader_split(
     if unoodle_lib is not None:
         shader_split.oodle_ask = _shellkit_oodle_ask
         uepak.OodleHost = _InProcessOodleHost
+        ue_ondevice.DeviceOodle = _InProcessOodleHost
+        ue_ondevice.OozWorker = _InProcessOodleHost
         ooz_split.begin = lambda *a, **kw: True
         ooz_split.argv = lambda: ["inprocess-unoodle"]
+        ooz_split.fallback = lambda: False
+        ooz_split.name = lambda: "shellkit-unoodle"
+        ooz_split.mark = lambda: None
 
     map_path = out_dir / "shader_map.tsv"
     facts_path = out_dir / "shader_facts.tsv"
@@ -278,8 +379,13 @@ def run_real_shader_split(
         romfs._resolve = orig_resolve
         shader_split.oodle_ask = orig_oodle_ask
         uepak.OodleHost = orig_oodle_host
+        ue_ondevice.DeviceOodle = orig_dev_oodle
+        ue_ondevice.OozWorker = orig_ooz_worker
         ooz_split.begin = orig_ooz_begin
         ooz_split.argv = orig_ooz_argv
+        ooz_split.fallback = orig_ooz_fallback
+        ooz_split.name = orig_ooz_name
+        ooz_split.mark = orig_ooz_mark
 
     shader_map = map_path.read_text(encoding="utf-8", errors="replace") if map_path.is_file() else ""
     shader_facts = facts_path.read_text(encoding="utf-8", errors="replace") if facts_path.is_file() else ""

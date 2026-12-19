@@ -537,6 +537,7 @@ object PnkPacker {
             s.isNotEmpty() &&
                 !s.startsWith("#") &&
                 !s.startsWith("hash\t") &&
+                !s.startsWith("package\t") &&
                 !s.startsWith("key\t") &&
                 !s.startsWith("path\t")
         }
