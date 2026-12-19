@@ -931,11 +931,11 @@ class MainActivity : ComponentActivity() {
                         } else null
                     }
                     if (updInfo != null) {
-                        val fnVer = Regex("\\[v(\\d+)\\]", RegexOption.IGNORE_CASE).find(selectedUpdate.displayName)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        val fnVer = Regex("(?:\\[|\\b)v(\\d+)(?:\\]|\\b)", RegexOption.IGNORE_CASE).find(selectedUpdate.displayName)?.groupValues?.getOrNull(1)?.toIntOrNull()
                         updateVersionTag = when {
-                            fnVer != null && fnVer >= 65536 -> "v${fnVer / 65536}"
-                            fnVer != null && fnVer > 0 -> "v$fnVer"
-                            else -> "v1"
+                            fnVer != null && fnVer >= 65536 -> "v$fnVer"
+                            fnVer != null && fnVer in 1..65535 -> "v${fnVer * 65536}"
+                            else -> "v65536"
                         }
                         updateDisplayVersion = updInfo.displayVersion?.ifBlank { null } ?: "1.0.1"
                         updateBuildId = updInfo.mainBuildId?.ifBlank { null }
