@@ -11,7 +11,7 @@ enum class CacheCategory(
     HEADS_SURVEY("heads_survey", "Survey & ExeFS Heads", true),
     SHADER_WORK("shader_work", "Shader Split Scratch", true),
     BUILD_LOGS("build_logs", "Build Logs", true),
-    EXPORTED_PNK("exported_pnk", "Exported .pnk Kits", false),
+    EXPORTED_PNK("exported_pnk", "Exported Profiles", false),
 }
 
 data class CategoryUsage(

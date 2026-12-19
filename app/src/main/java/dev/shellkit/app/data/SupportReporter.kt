@@ -80,7 +80,7 @@ object SupportReporter {
             .joinToString("\n")
         return buildString {
             appendLine("## Game Issue / Fix Request")
-            appendLine("- **Issue Type:** [ ] ShellKit .pnk build failed  [ ] Game crashes/black screen in Peanuts Native  [ ] Visual glitches  [ ] Performance / low FPS")
+            appendLine("- **Issue Type:** [ ] ShellKit profile extraction failed  [ ] Game crashes/black screen in Peanuts Native  [ ] Visual glitches  [ ] Performance / low FPS")
             appendLine("- **Game Name:** ${gameHint.ifBlank { "<Enter game name>" }}")
             appendLine("- **Title ID & Version:** `<e.g. 0100XXXXXXXXXXXX, v1.0.0>`")
             if (deviceModel.isNotBlank() || androidVersion.isNotBlank()) {

@@ -113,7 +113,7 @@ fun HistoryScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Every verified .pnk kit you build will appear here with its Switch cover icon, Share, and Delete controls.",
+                                text = "Every verified game profile you extract will appear here with its Switch cover icon, Termux push, Share, and Delete controls.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )

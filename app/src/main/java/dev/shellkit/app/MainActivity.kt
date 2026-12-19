@@ -1167,9 +1167,9 @@ class MainActivity : ComponentActivity() {
             }
             if (shaderExtractError != null || shaderRes.shaderEntryCount <= 0 || survey.romfsMarker.isNullOrBlank()) {
                 val err = shaderExtractError ?: if (survey.romfsMarker.isNullOrBlank()) {
-                    "No verified RomFS marker found for this dump. Refusing to build an incomplete .pnk."
+                    "No verified RomFS marker found for this dump. Refusing to export an incomplete profile."
                 } else {
-                    "0 shaders were extracted from this dump (${survey.engineFamily}). Refusing to build an incomplete .pnk."
+                    "0 shaders were extracted from this dump (${survey.engineFamily}). Refusing to export an incomplete profile."
                 }
                 val shortErr = err.lineSequence().firstOrNull()?.trim().orEmpty().ifEmpty { "Shader extraction failed." }
                 steps[3] = steps[3].copy(
@@ -1216,8 +1216,8 @@ class MainActivity : ComponentActivity() {
 
             // Step 5: Pack & Validate strict .pnk v1 (matching davdxpx/peanuts-kits validate_kits.py)
             val t4 = System.currentTimeMillis()
-            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "5/6: Pack & Validate .pnk v1", 4, steps.size)
-            steps[4] = steps[4].copy(status = StepStatus.RUNNING, detail = "Writing kit.toml (STORED) & SHA-256 digests...")
+            BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "5/6: Validate & Export Profile", 4, steps.size)
+            steps[4] = steps[4].copy(status = StepStatus.RUNNING, detail = "Validating TSV tables & exporting profile .zip...")
             pipelineState = pipelineState.copy(steps = steps.toList())
 
             val outDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
@@ -1269,14 +1269,14 @@ class MainActivity : ComponentActivity() {
 
             val verifyResult = verify.first
             if (verifyResult == null || !verifyResult.passed) {
-                val err = verify.second ?: verifyResult?.summary ?: ".pnk verification failed."
+                val err = verify.second ?: verifyResult?.summary ?: "Profile verification failed."
                 val shortErr = err.lineSequence().firstOrNull()?.trim().orEmpty().ifEmpty { err }
                 steps[4] = steps[4].copy(status = StepStatus.FAILED, detail = shortErr, durationMs = System.currentTimeMillis() - t4)
                 appendLog(LogLevel.ERROR, "pnk", err)
                 pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), errorSummary = err)
                 BuildForegroundService.stop(this@MainActivity)
                 if (!suppressNotification) {
-                    NotificationHelper.showResultNotification(this@MainActivity, ".pnk Build Failed", shortErr)
+                    NotificationHelper.showResultNotification(this@MainActivity, "Profile Extraction Failed", shortErr)
                 }
                 storageSnapshot = cacheTracker.scan()
                 statusBanner = null
@@ -1342,7 +1342,7 @@ class MainActivity : ComponentActivity() {
             if (!suppressNotification) {
                 NotificationHelper.showResultNotification(
                     this@MainActivity,
-                    "ShellKit .pnk Ready",
+                    "ShellKit Profile Ready",
                     "$pnkFileName (${formatBytes(verifyResult.archiveSizeBytes)}) built and ready for another game.",
                 )
             }

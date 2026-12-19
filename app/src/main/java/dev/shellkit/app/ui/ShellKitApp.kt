@@ -483,7 +483,7 @@ private fun BuildScreen(
                                 color = cs.onSurface,
                             )
                             Text(
-                                text = "Stored privately on device. Never packed into .pnk kits or logs.",
+                                text = "Stored privately on device. Never exported into profiles or logs.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )
@@ -1128,7 +1128,7 @@ private fun StorageScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "ShellKit used: ${formatBytes(shellkitUsedBytes)} of ${formatBytes(storage.freeDeviceBytes)} available  |  Exported .pnk kits: ${formatBytes(storage.totalExportedBytes)}",
+                        text = "ShellKit used: ${formatBytes(shellkitUsedBytes)} of ${formatBytes(storage.freeDeviceBytes)} available  |  Exported profiles: ${formatBytes(storage.totalExportedBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -1141,7 +1141,7 @@ private fun StorageScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Auto-clean cache after .pnk export",
+                                text = "Auto-clean cache after profile export",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = cs.onSurface,

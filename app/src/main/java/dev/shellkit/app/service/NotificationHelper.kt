@@ -24,7 +24,7 @@ object NotificationHelper {
             "Build Progress",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Ongoing .pnk kit build progress"
+            description = "Ongoing game profile extraction progress"
             setSound(null, null)
         }
         val alerts = NotificationChannel(
@@ -32,7 +32,7 @@ object NotificationHelper {
             "Build Completion & Alerts",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Notifications when a .pnk build finishes or needs attention"
+            description = "Notifications when a profile extraction finishes or needs attention"
         }
         manager.createNotificationChannel(progress)
         manager.createNotificationChannel(alerts)

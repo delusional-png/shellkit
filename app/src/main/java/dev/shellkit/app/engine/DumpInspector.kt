@@ -31,7 +31,7 @@ object DumpInspector {
                 fileName = fileName,
                 fileSizeBytes = fileSizeBytes,
                 passed = false,
-                summary = "Compressed .nsz detected. Decompress to .nsp before building a .pnk kit.",
+                summary = "Compressed .nsz detected. Decompress to .nsp before extracting a game profile.",
                 detectedTitleId = extractTitleIdFromText(fileName),
             )
         }
@@ -41,7 +41,7 @@ object DumpInspector {
                 fileName = fileName,
                 fileSizeBytes = fileSizeBytes,
                 passed = false,
-                summary = "Compressed .xcz detected. Decompress to .xci before building a .pnk kit.",
+                summary = "Compressed .xcz detected. Decompress to .xci before extracting a game profile.",
                 detectedTitleId = extractTitleIdFromText(fileName),
             )
         }
