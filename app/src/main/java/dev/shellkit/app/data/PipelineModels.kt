@@ -1,12 +1,12 @@
 package dev.shellkit.app.data
 
 enum class StepId(val title: String, val subtitle: String) {
-    VERIFY_INTEGRITY("Verify Dump Integrity", "Streaming container & NCA SHA-256 check"),
-    PREPARE_NUP("Prepare .nup Source", "Reuse existing .nup or stream without unpacking RomFS"),
-    SURVEY_HEADS("Survey ExeFS & --heads", "Read NACP, build IDs, main.npdm, and engine support"),
-    SHADER_SPLIT("Extract Shaders In Place", "Low-storage streaming shader split"),
-    PACK_PNK("Pack & Validate .pnk v1", "Zero-game-data guard & SHA-256 module digests"),
-    FINALIZE("Export & Cache Cleanup", "Save verified .pnk and optionally clear temp files"),
+    VERIFY_INTEGRITY("Verify Dump Integrity", "Zero-write container & NCA header verification"),
+    PREPARE_NUP("Prepare Zero-Copy RomFS", "Stream .nsp/.xci directly without unpacking RomFS"),
+    SURVEY_HEADS("Survey ExeFS & Build IDs", "Read NACP, build IDs, modules, and upstream profile"),
+    SHADER_SPLIT("Extract Shaders In Place", "Native arm64 shader_split + Oodle/LZ4 extraction"),
+    PACK_PNK("Validate Game Profile", "Verify dm/games/<TID> TSVs & zero-game-data guard"),
+    FINALIZE("Export Profile & .zip", "Save dm/games/<TID> folder + PR-ready .zip archive"),
 }
 
 enum class StepStatus {
@@ -32,5 +32,7 @@ data class PipelineRunState(
     val steps: List<PipelineStepState> = StepId.entries.map { PipelineStepState(it) },
     val unsupportedReport: UnsupportedReportInput? = null,
     val completedPnkName: String? = null,
+    val completedTitleId: String? = null,
+    val completedExportDir: String? = null,
     val errorSummary: String? = null,
 )

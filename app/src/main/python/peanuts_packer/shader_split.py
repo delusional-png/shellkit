@@ -3238,6 +3238,7 @@ def ue3_shaders(d, label):
 
 UE_LEGACY, UE_IO = 'UE legacy pak', 'UE IoStore'
 # PEANUTS(upstream-candidate): pure asset/audio/video/locale extensions inside legacy UE paks that never hold inline shaders.
+UE_LEGACY_SKIP_COMMON = frozenset({'.uasset', '.uexp', '.ubulk', '.uptnl', '.ufont', '.wem', '.bnk', '.mp4', '.bk2', '.usm', '.ogg', '.wav', '.png', '.jpg', '.locres', '.bin', '.txt', '.ini', '.json', '.xml'})
 UE_LEGACY_SKIP_EXTS = {'.wem', '.bnk', '.ubulk', '.bk2', '.png', '.ttf', '.otf', '.ufont', '.res', '.locres', '.locmeta', '.ini', '.txt', '.json', '.csv', '.xml', '.pem', '.dict', '.brk', '.icu', '.nrm', '.cfu', '.cnv', '.ace', '.tps', '.uplugin', '.uproject', '.upluginmanifest', '.dat'}
 def ue_map_entries(files):
     """PEANUTS(upstream-candidate): the targeted scan's UE legacy pak members (ue_legacy_jobs' names=): {rel of a .pak of files: {member labels}} from shader_map.tsv ('/<pak>#<member>#UE…')."""
@@ -3275,7 +3276,7 @@ def ue_legacy_jobs(files, parts=64, mains=(), names=None):   # PEANUTS(upstream-
     for p, r in sorted(paks, key=lambda x: (x[1].endswith('_P.pak'), x[1])):   # patch paks last, so they replace; one view per pak folder (one per version given)
         try:   # all of a pak's names or none: a patch pak read halfway would still replace the base pak's files
             keys[p] = key_of(p); pk = uepak.Pak(p, keys[p]); mounts[p] = pk.mount
-            view.update({(os.path.dirname(p), posixpath.normpath(pk.mount + name)): (p, r, name, pk.entry(name)['raw']) for name in pk.files if pk.version != 6 or os.path.splitext(name)[1].lower() not in UE_LEGACY_SKIP_EXTS})   # PEANUTS(upstream-candidate): posixpath, pak paths use '/' on every host; skip pure non-shader asset extensions
+            view.update({(os.path.dirname(p), posixpath.normpath(pk.mount + name)): (p, r, name, pk.entry(name)['raw']) for name in pk.files if os.path.splitext(name)[1].lower() not in (UE_LEGACY_SKIP_EXTS if pk.version == 6 else UE_LEGACY_SKIP_COMMON)})   # PEANUTS(upstream-candidate): posixpath, pak paths use '/' on every host; skip pure non-shader asset extensions
             for name in pk.deleted: view.pop((os.path.dirname(p), posixpath.normpath(pk.mount + name)), None)   # PEANUTS(upstream-candidate): a patch pak's deletion records hide the older copy, as in the engine (uepak.DELETED)
         except (OSError, ValueError) as e: print(f'[RED] /{r}: the pak cannot be read ({e}); its shaders are left out', flush=True)
     if names:   # PEANUTS(upstream-candidate): targeted UE legacy pak scan: read only the members named by shader_map.tsv (profile_differs falls back to full scan if anything differs)
@@ -4583,6 +4584,7 @@ def scan_file_in(args):
         ttarch2_shaders(path, rel, args[2][1], args[2][2], args[2][3], found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if (res := shader_readers.scan(_SS, path, rel, head, args, found, trees)) is not None: return res
+    if head[:4] in (b'BIKi', b'KB2i', b'CRID', bytes([26, 69, 223, 163]), b'OggS', b'BKHD', b'AFS2', b'FSB5') or head[4:8] == b'ftyp': return rel, {}, set(), {}
     # a file read whole: one of LARGE_FILE bytes or more is read by one worker at a time (LARGE_LOCK). Orbitals Deluxe Edition has a 6.4 GB IoStore container and
     # 0.1 to 0.9 GB videos; with every worker holding one, its full scan ran a 32 GB PC out of memory. Their shader markers occur in them by chance, so they are read
     large = head[:4] != ZSTD_MAGIC and LARGE_LOCK is not None and os.path.getsize(path) >= LARGE_FILE
@@ -4837,6 +4839,10 @@ def pool(J, common, trees, zdicts, direct=None):
             print(f'split: the pool workers did not start ({cmd}: {e}); the scan runs in this process (DM_SPLIT_WORKER)', flush=True)
             J = 1
     if J <= 1: return InProcess(_pool_init, (common, trees, zdicts, direct))
+    if os.environ.get('DM_SPLIT_THREADS') == '1':
+        import threading
+        _pool_init(common, trees, zdicts, direct, threading.Lock())
+        return cf.ThreadPoolExecutor(max_workers=J)
     import multiprocessing
     return cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=(common, trees, zdicts, direct, multiprocessing.Lock()))
 

@@ -323,6 +323,7 @@ def run_real_shader_split(
     tool_packs_dir: str,
     active_ids_json: str,
     progress_cb=None,
+    worker_count: int = 1,
 ) -> str:
     """Runs Peanuts Native's real shader_split.py in-process with arm64-v8a libunoodle.so."""
     try:
@@ -350,9 +351,13 @@ def run_real_shader_split(
     # Environment for single-process Android-safe shader_split execution.
     os.environ["DM_GAMES_DIR"] = str(games_dir)
     os.environ["DM_GAMES_FIRST"] = "1"
+    workers = max(1, min(8, int(worker_count or 1)))
     os.environ["DM_GAME"] = title_id.upper()
-    os.environ["J"] = "1"
+    os.environ["J"] = str(workers)
+    os.environ["DM_SPLIT_THREADS"] = "1" if workers > 1 else "0"
     os.environ["DM_UE_DECODE"] = str(work / "ue_decode")
+    files_tsv_path = out_dir / "shader_files.tsv"
+    os.environ["DM_SPLIT_FILES"] = str(files_tsv_path)
 
     # Always refresh `game` so DM_GAME / DM_GAMES_DIR reflect the current title,
     # and clear cached packer modules if a GitHub override pack is active.
@@ -579,13 +584,14 @@ def run_real_shader_split(
     shader_facts = facts_path.read_text(encoding="utf-8", errors="replace") if facts_path.is_file() else ""
     shader_pairs = pairs_path.read_text(encoding="utf-8", errors="replace") if pairs_path.is_file() else ""
     pso_pairs = pso_path.read_text(encoding="utf-8", errors="replace") if pso_path.is_file() else ""
+    shader_files = files_tsv_path.read_text(encoding="utf-8", errors="replace") if files_tsv_path.is_file() else ""
 
     shader_count = _count_shader_rows(shader_map)
     if shader_count <= 0:
         return json.dumps({
             "ok": False,
             "shader_count": 0,
-            "error": "0 shaders were extracted from this game's RomFS/ExeFS. ShellKit refuses to build an empty .pnk.",
+            "error": "0 shaders were extracted from this game's RomFS/ExeFS. ShellKit refuses to export an empty profile.",
             "split_log": "\n".join(captured_lines[-30:]),
             "unoodle": unoodle_info(native_lib_dir),
         })
@@ -599,9 +605,11 @@ def run_real_shader_split(
         "shader_facts_tsv": shader_facts,
         "shader_pairs_tsv": shader_pairs,
         "pso_pairs_tsv": pso_pairs,
+        "shader_files_tsv": shader_files,
+        "workers_used": workers,
         "unoodle": unoodle_info(native_lib_dir),
         "split_log": "\n".join(captured_lines[-30:]),
-        "notes": f"Extracted {shader_count} shaders via shader_split + {unoodle_info(native_lib_dir)}{override_note}.",
+        "notes": f"Extracted {shader_count} shaders (J={workers}) via shader_split + {unoodle_info(native_lib_dir)}{override_note}.",
     })
 
 

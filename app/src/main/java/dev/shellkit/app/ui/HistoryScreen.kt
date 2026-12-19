@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -51,6 +52,7 @@ fun HistoryScreen(
     entries: List<BuildHistoryEntry>,
     onSharePnk: (String) -> Unit,
     onDeleteEntry: (BuildHistoryEntry) -> Unit,
+    onPushInTermux: (BuildHistoryEntry) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
@@ -75,7 +77,7 @@ fun HistoryScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Built .pnk Kits (${entries.size})",
+                        text = "Extracted Profiles (${entries.size})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onBackground,
@@ -104,7 +106,7 @@ fun HistoryScreen(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "No .pnk kits built yet",
+                                text = "No game profiles extracted yet",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.onSurface,
@@ -217,7 +219,7 @@ fun HistoryScreen(
                             ) {
                                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Open / Share .pnk")
+                                Text("Share .zip")
                             }
                             IconButton(onClick = { onDeleteEntry(entry) }) {
                                 Icon(

@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Queue
@@ -56,10 +58,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -80,6 +84,10 @@ import dev.shellkit.app.data.CategoryUsage
 import dev.shellkit.app.data.GameProfileRecipe
 import dev.shellkit.app.data.KeyVaultStatus
 import dev.shellkit.app.data.PipelineCheckpoint
+import dev.shellkit.app.data.PlaytestLogSummary
+import dev.shellkit.app.data.PrewarmKeysInfo
+import dev.shellkit.app.data.ProfileInspectReport
+import dev.shellkit.app.data.UpstreamSearchResult
 import dev.shellkit.app.data.PipelineRunState
 import dev.shellkit.app.data.StorageSnapshot
 import dev.shellkit.app.data.ToolPackInfo
@@ -92,7 +100,7 @@ import dev.shellkit.app.ui.theme.ShellKitColors
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
 enum class AppTab(val label: String, val icon: ImageVector) {
-    BUILD("Build", Icons.Rounded.Build),
+    BUILD("Extract", Icons.Rounded.Build),
     HISTORY("History", Icons.Rounded.History),
     SHADERS("Shaders", Icons.Rounded.AutoAwesome),
     TOOLS("Tools", Icons.Rounded.Extension),
@@ -177,6 +185,29 @@ fun ShellKitApp(
     onInspectPnk: () -> Unit,
     onDismissPnkInspection: () -> Unit,
     onDeleteHistoryEntry: (BuildHistoryEntry) -> Unit,
+    workerCount: Int = 2,
+    onSelectWorkerCount: (Int) -> Unit = {},
+    upstreamProfileStatus: String? = null,
+    onClearUpstreamProfile: () -> Unit = {},
+    forkRepo: String = "delusional-png/peanuts-native-stray",
+    onForkRepoChange: (String) -> Unit = {},
+    onPushInTermux: (String, String?) -> Unit = { _, _ -> },
+    onPushHistoryInTermux: (BuildHistoryEntry) -> Unit = {},
+    upstreamQuery: String = "",
+    upstreamSearching: Boolean = false,
+    upstreamResult: UpstreamSearchResult? = null,
+    onUpstreamQueryChange: (String) -> Unit = {},
+    onSearchUpstream: (Boolean) -> Unit = {},
+    onLoadUpstreamProfile: (String) -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
+    playtestLogSummary: PlaytestLogSummary? = null,
+    onPickPlaytestLog: () -> Unit = {},
+    onCopyPrSummary: (String) -> Unit = {},
+    prewarmKeysInfo: PrewarmKeysInfo? = null,
+    onPickPrewarmKeys: () -> Unit = {},
+    onShareZippedKeys: () -> Unit = {},
+    profileInspectReport: ProfileInspectReport? = null,
+    onPickProfileZip: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
@@ -289,11 +320,17 @@ fun ShellKitApp(
                             onShareCompletedPnk = onShareCompletedPnk,
                             onOpenInPeanutsNative = onOpenInPeanutsNative,
                             onReportGameIssue = onReportGameIssue,
+                            workerCount = workerCount,
+                            onSelectWorkerCount = onSelectWorkerCount,
+                            upstreamProfileStatus = upstreamProfileStatus,
+                            onClearUpstreamProfile = onClearUpstreamProfile,
+                            onPushInTermux = onPushInTermux,
                         )
                         AppTab.HISTORY -> HistoryScreen(
                             entries = historyEntries,
                             onSharePnk = onShareCompletedPnk,
                             onDeleteEntry = onDeleteHistoryEntry,
+                            onPushInTermux = onPushHistoryInTermux,
                         )
                         AppTab.SHADERS -> SupportedShadersScreen(
                             activeToolPacks = toolPacks,
@@ -303,26 +340,23 @@ fun ShellKitApp(
                             onDeleteToolPack = onDeleteToolPack,
                         )
                         AppTab.TOOLS -> ToolsScreen(
-                            keyStatus = keyStatus,
-                            packs = toolPacks,
-                            recipes = recipes,
-                            extractorStatus = extractorStatus,
-                            unoodleStatus = unoodleStatus,
-                            isUpdatingExtractor = isUpdatingExtractor,
-                            onPickKeys = onPickKeys,
-                            onImportToolPack = onImportToolPack,
-                            onImportRecipe = onImportRecipe,
-                            onUpdateExtractorFromGithub = onUpdateExtractorFromGithub,
-                            onTogglePack = onToggleToolPack,
-                            onDeletePack = onDeleteToolPack,
-                            onDeleteRecipe = onDeleteRecipe,
-                            onResetToBuiltIn = onResetToolPacks,
-                            pnkInspection = pnkInspection,
-                            onInspectPnk = onInspectPnk,
-                            onDismissPnkInspection = onDismissPnkInspection,
-                            onReportGameIssue = onReportGameIssue,
-                            onCopyIssueTemplate = onCopyIssueTemplate,
-                            onReplayTour = onReplayTour,
+                            upstreamQuery = upstreamQuery,
+                            upstreamSearching = upstreamSearching,
+                            upstreamResult = upstreamResult,
+                            onUpstreamQueryChange = onUpstreamQueryChange,
+                            onSearchUpstream = onSearchUpstream,
+                            onLoadUpstreamProfile = onLoadUpstreamProfile,
+                            onOpenUrl = onOpenUrl,
+                            playtestLogSummary = playtestLogSummary,
+                            onPickPlaytestLog = onPickPlaytestLog,
+                            onCopyPrSummary = onCopyPrSummary,
+                            prewarmKeysInfo = prewarmKeysInfo,
+                            onPickPrewarmKeys = onPickPrewarmKeys,
+                            onShareZippedKeys = onShareZippedKeys,
+                            profileInspectReport = profileInspectReport,
+                            onPickProfileZip = onPickProfileZip,
+                            onOpenGameIssueReport = onReportGameIssue,
+                            onShareDebugLogs = onShareLogs,
                         )
                         AppTab.STORAGE -> StorageScreen(
                             storage = storage,
@@ -331,6 +365,8 @@ fun ShellKitApp(
                             onRefresh = onRefreshStorage,
                             onClearCategory = onClearCategory,
                             onClearAllCache = onClearAllCache,
+                            forkRepo = forkRepo,
+                            onForkRepoChange = onForkRepoChange,
                         )
                     }
                 }
@@ -376,6 +412,11 @@ private fun BuildScreen(
     onShareCompletedPnk: (String) -> Unit,
     onOpenInPeanutsNative: (String) -> Unit = {},
     onReportGameIssue: () -> Unit = {},
+    workerCount: Int = 2,
+    onSelectWorkerCount: (Int) -> Unit = {},
+    upstreamProfileStatus: String? = null,
+    onClearUpstreamProfile: () -> Unit = {},
+    onPushInTermux: (String, String?) -> Unit = { _, _ -> },
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -548,6 +589,103 @@ private fun BuildScreen(
                     Text("Pause / Stop Build (Can Resume Later)", fontWeight = FontWeight.SemiBold)
                 }
             } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+            if (upstreamProfileStatus != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.primaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Update Existing Profile Mode",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary,
+                            )
+                            Text(
+                                upstreamProfileStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = onClearUpstreamProfile) {
+                            Text("Clear")
+                        }
+                    }
+                }
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Speed, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Extraction Speed (Workers)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val modes = listOf(
+                            Triple(1, "Safe (J=1)", "Low RAM"),
+                            Triple(2, "Balanced (J=2)", "Recommended"),
+                            Triple(4, "Fast (J=4)", "High speed"),
+                        )
+                        modes.forEach { (jVal, label, sub) ->
+                            val selected = workerCount == jVal
+                            if (selected) {
+                                Button(
+                                    onClick = { onSelectWorkerCount(jVal) },
+                                    enabled = !pipeline.isRunning,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.primary,
+                                        contentColor = cs.onPrimary,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(sub, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onSelectWorkerCount(jVal) },
+                                    enabled = !pipeline.isRunning,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(label, style = MaterialTheme.typography.labelMedium)
+                                        Text(sub, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -574,15 +712,16 @@ private fun BuildScreen(
                     ) {
                         Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Build .pnk File", fontWeight = FontWeight.SemiBold)
+                        Text("Extract Profile", fontWeight = FontWeight.SemiBold)
                     }
+                }
                 }
             }
         }
 
         item {
             Text(
-                text = "Build Pipeline",
+                text = "Profile Extraction Pipeline",
                 style = MaterialTheme.typography.titleSmall,
                 color = cs.onSurfaceVariant,
             )
@@ -598,6 +737,7 @@ private fun BuildScreen(
                 onOpenHistory = onOpenHistory,
                 onPickNextGame = onPickBaseDump,
                 onReportGameIssue = onReportGameIssue,
+                onPushInTermux = onPushInTermux,
             )
         }
 
@@ -874,6 +1014,8 @@ private fun StorageScreen(
     onRefresh: () -> Unit,
     onClearCategory: (CacheCategory) -> Unit,
     onClearAllCache: () -> Unit,
+    forkRepo: String = "delusional-png/peanuts-native-stray",
+    onForkRepoChange: (String) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val shellkitUsedBytes = storage.totalCacheBytes + storage.totalExportedBytes
@@ -890,6 +1032,40 @@ private fun StorageScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Terminal, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Termux Git Fork Repo",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Used by one-click Push in Termux to push dm/games/<TID>/ to your fork without Ubuntu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = forkRepo,
+                        onValueChange = onForkRepoChange,
+                        singleLine = true,
+                        label = { Text("owner/repo") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = cs.surface),

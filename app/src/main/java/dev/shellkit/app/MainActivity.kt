@@ -10,6 +10,7 @@ import android.net.Uri
 import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.StatFs
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,7 +31,25 @@ import dev.shellkit.app.data.GameProfileRecipe
 import dev.shellkit.app.data.KeyVault
 import dev.shellkit.app.data.LogLevel
 import dev.shellkit.app.data.PipelineCheckpoint
-import dev.shellkit.app.data.PipelineCheckpointStore
+import dev.shellkit.app.data.PlaytestLogAnalyzer
+import dev.shellkit.app.data.PlaytestLogSummary
+import dev.shellkit.app.data.PrewarmKeysInfo
+import dev.shellkit.app.data.PrewarmKeysTool
+import dev.shellkit.app.data.ProfileInspectReport
+import dev.shellkit.app.data.ProfileInspector
+import dev.shellkit.app.data.TermuxHandoff
+import dev.shellkit.app.data.UpstreamProfileClient
+import dev.shellkit.app.data.UpstreamSearchResult
+import dev.shellkit.app.data.PipelineCheckpoint
+import dev.shellkit.app.data.PlaytestLogAnalyzer
+import dev.shellkit.app.data.PlaytestLogSummary
+import dev.shellkit.app.data.PrewarmKeysInfo
+import dev.shellkit.app.data.PrewarmKeysTool
+import dev.shellkit.app.data.ProfileInspectReport
+import dev.shellkit.app.data.ProfileInspector
+import dev.shellkit.app.data.TermuxHandoff
+import dev.shellkit.app.data.UpstreamProfileClient
+import dev.shellkit.app.data.UpstreamSearchResultStore
 import dev.shellkit.app.data.PipelineRunState
 import dev.shellkit.app.data.PipelineStepState
 import dev.shellkit.app.data.ProfileRecipeManager
@@ -106,6 +125,17 @@ class MainActivity : ComponentActivity() {
     private var verifiedDumpKey by mutableStateOf<String?>(null)
     private var cachedVerifiedReport: IntegrityReport? = null
     private var lastBuiltDumpKey by mutableStateOf<String?>(null)
+    private var workerCount by mutableStateOf(2)
+    private var upstreamGameTsv by mutableStateOf<String?>(null)
+    private var upstreamGameTid by mutableStateOf<String?>(null)
+    private var upstreamProfileStatus by mutableStateOf<String?>(null)
+    private var forkRepo by mutableStateOf(TermuxHandoff.DEFAULT_FORK_REPO)
+    private var upstreamQuery by mutableStateOf("")
+    private var upstreamSearching by mutableStateOf(false)
+    private var upstreamResult by mutableStateOf<UpstreamSearchResult?>(null)
+    private var playtestLogSummary by mutableStateOf<PlaytestLogSummary?>(null)
+    private var prewarmKeysInfo by mutableStateOf<PrewarmKeysInfo?>(null)
+    private var profileInspectReport by mutableStateOf<ProfileInspectReport?>(null)
 
     private val prefs by lazy { getSharedPreferences("shellkit_prefs", Context.MODE_PRIVATE) }
 
@@ -241,6 +271,79 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickPlaytestLogLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val doc = DocumentFile.fromSingleUri(this@MainActivity, uri)
+                val name = doc?.name ?: "playtest.log"
+                val summary = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            PlaytestLogAnalyzer.analyze(name, input)
+                        }
+                    }.getOrNull()
+                }
+                if (summary != null) {
+                    playtestLogSummary = summary
+                    statusBanner = "Analyzed $name (${summary.shaderCount} shaders)."
+                } else {
+                    statusBanner = "Could not read playtest log: $name"
+                }
+            }
+        }
+    }
+
+    private val pickPrewarmKeysLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val doc = DocumentFile.fromSingleUri(this@MainActivity, uri)
+                val name = doc?.name ?: "run.keys"
+                val outDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
+                val info = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            PrewarmKeysTool.inspectAndZip(name, input, outDir)
+                        }
+                    }.getOrNull()
+                }
+                if (info != null) {
+                    prewarmKeysInfo = info
+                    statusBanner = info.summary
+                } else {
+                    statusBanner = "Could not read .keys file: $name"
+                }
+            }
+        }
+    }
+
+    private val pickProfileZipLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val doc = DocumentFile.fromSingleUri(this@MainActivity, uri)
+                val name = doc?.name ?: "profile.zip"
+                val report = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            ProfileInspector.inspect(name, input)
+                        }
+                    }.getOrNull()
+                }
+                if (report != null) {
+                    profileInspectReport = report
+                    statusBanner = report.summary
+                } else {
+                    statusBanner = "Could not inspect profile zip: $name"
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -267,6 +370,8 @@ class MainActivity : ComponentActivity() {
         checkpointStore = PipelineCheckpointStore(File(filesDir, "shellkit_store/pipeline_checkpoint.properties"))
 
         autoCleanCache = prefs.getBoolean("auto_clean_cache", true)
+        workerCount = prefs.getInt("worker_count", 2).coerceIn(1, 4)
+        forkRepo = prefs.getString("fork_repo", TermuxHandoff.DEFAULT_FORK_REPO)?.trim().orEmpty().ifEmpty { TermuxHandoff.DEFAULT_FORK_REPO }
         showTour = !prefs.getBoolean("tour_completed", false)
         keyStatus = keyVault.status()
         storageSnapshot = cacheTracker.scan()
@@ -421,6 +526,83 @@ class MainActivity : ComponentActivity() {
                     onInspectPnk = { pickPnkInspectLauncher.launch(arrayOf("*/*")) },
                     onDismissPnkInspection = { pnkInspection = null },
                     onDeleteHistoryEntry = { entry -> deleteHistoryEntry(entry) },
+                    workerCount = workerCount,
+                    onSelectWorkerCount = { j ->
+                        workerCount = j.coerceIn(1, 4)
+                        prefs.edit().putInt("worker_count", workerCount).apply()
+                        statusBanner = "Extraction speed set to J=$workerCount workers."
+                    },
+                    upstreamProfileStatus = upstreamProfileStatus,
+                    onClearUpstreamProfile = {
+                        upstreamGameTsv = null
+                        upstreamGameTid = null
+                        upstreamProfileStatus = null
+                    },
+                    forkRepo = forkRepo,
+                    onForkRepoChange = { repo ->
+                        forkRepo = repo
+                        prefs.edit().putString("fork_repo", repo.trim()).apply()
+                    },
+                    onPushInTermux = { tid, exportDir -> pushProfileInTermux(tid, exportDir) },
+                    onPushHistoryInTermux = { entry ->
+                        val flatDir = resolvePublicProfileDir(entry.titleId)
+                        pushProfileInTermux(entry.titleId, flatDir.absolutePath)
+                    },
+                    upstreamQuery = upstreamQuery,
+                    upstreamSearching = upstreamSearching,
+                    upstreamResult = upstreamResult,
+                    onUpstreamQueryChange = { upstreamQuery = it },
+                    onSearchUpstream = { onlyUnreleased ->
+                        if (!upstreamSearching) {
+                            upstreamSearching = true
+                            val q = upstreamQuery
+                            lifecycleScope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    UpstreamProfileClient.searchGamesAndPrs(q, onlyUnreleased)
+                                }
+                                upstreamResult = res
+                                upstreamSearching = false
+                                if (res.error != null) {
+                                    statusBanner = "Upstream search failed: ${res.error}"
+                                }
+                            }
+                        }
+                    },
+                    onLoadUpstreamProfile = { tid ->
+                        lifecycleScope.launch {
+                            statusBanner = "Fetching upstream game.tsv for $tid..."
+                            val tsv = withContext(Dispatchers.IO) {
+                                UpstreamProfileClient.fetchExistingGameTsv(tid)
+                            }
+                            if (tsv != null) {
+                                upstreamGameTsv = tsv
+                                upstreamGameTid = tid.uppercase()
+                                upstreamProfileStatus = "Loaded upstream game.tsv for ${tid.uppercase()} — will preserve upstream flags on next extraction."
+                                statusBanner = "Loaded upstream profile for ${tid.uppercase()}."
+                            } else {
+                                statusBanner = "No upstream game.tsv found for ${tid.uppercase()} on dev branch."
+                            }
+                        }
+                    },
+                    onOpenUrl = { url ->
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    },
+                    playtestLogSummary = playtestLogSummary,
+                    onPickPlaytestLog = { pickPlaytestLogLauncher.launch(arrayOf("*/*")) },
+                    onCopyPrSummary = { md ->
+                        copyToClipboard("Peanuts Native PR Summary", md)
+                        statusBanner = "Copied ## Checked PR summary to clipboard."
+                    },
+                    prewarmKeysInfo = prewarmKeysInfo,
+                    onPickPrewarmKeys = { pickPrewarmKeysLauncher.launch(arrayOf("*/*")) },
+                    onShareZippedKeys = {
+                        val zipPath = prewarmKeysInfo?.zippedPath
+                        if (!zipPath.isNullOrBlank()) {
+                            shareExportedFile(File(zipPath), "Share Prewarm Keys (.zip)")
+                        }
+                    },
+                    profileInspectReport = profileInspectReport,
+                    onPickProfileZip = { pickProfileZipLauncher.launch(arrayOf("*/*")) },
                 )
             }
         }
@@ -937,6 +1119,7 @@ class MainActivity : ComponentActivity() {
                                         gameTsvContent = provisionalGameTsv,
                                         toolPacksDir = packsDir,
                                         activeToolPacks = activePackNames,
+                                        workerCount = workerCount,
                                         progressListener = object : ShaderSplitProgressListener {
                                             override fun onProgress(pct: Float, message: String) {
                                                 val clean = message.trim()
@@ -1048,8 +1231,9 @@ class MainActivity : ComponentActivity() {
             val outDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
             val effectiveVer = updateDisplayVersion ?: survey.gameVersion
             val safeVer = effectiveVer.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            val pnkFileName = "${resolvedTitleId}-${safeVer}.pnk"
+            val pnkFileName = "${resolvedTitleId}-${safeVer}-profile.zip"
             val pnkFile = File(outDir, pnkFileName)
+            val flatProfileDir = resolvePublicProfileDir(resolvedTitleId)
 
             val extraFiles = linkedMapOf<String, ByteArray>()
             matchedRecipe?.let { recipe ->
@@ -1059,6 +1243,11 @@ class MainActivity : ComponentActivity() {
             }
 
             val verify = withContext(Dispatchers.IO) {
+                val effectiveUpstreamTsv = if (upstreamGameTsv != null && upstreamGameTid.equals(resolvedTitleId, ignoreCase = true)) {
+                    upstreamGameTsv
+                } else {
+                    runCatching { UpstreamProfileClient.fetchExistingGameTsv(resolvedTitleId) }.getOrNull()
+                }
                 val spec = PnkBuildSpec(
                     titleId = resolvedTitleId,
                     gameName = survey.gameName,
@@ -1072,15 +1261,17 @@ class MainActivity : ComponentActivity() {
                     shaderFactsTsv = shaderRes.shaderFactsTsv,
                     shaderPairsTsv = shaderRes.shaderPairsTsv,
                     psoPairsTsv = shaderRes.psoPairsTsv,
+                    shaderFilesTsv = shaderRes.shaderFilesTsv,
+                    upstreamGameTsv = effectiveUpstreamTsv,
                     updateVersionTag = updateVersionTag,
                     updateDisplayVersion = updateDisplayVersion,
                     updateBuildId = updateBuildId,
                 )
-                val packed = PnkPacker.pack(spec, pnkFile)
+                val packed = PnkPacker.packProfileZip(spec, pnkFile, flatProfileDir)
                 if (packed.isFailure) {
-                    null to (packed.exceptionOrNull()?.message ?: "Packing failed.")
+                    null to (packed.exceptionOrNull()?.message ?: "Profile export failed.")
                 } else {
-                    PnkPacker.verifyPnk(pnkFile) to null
+                    PnkPacker.verifyProfileZip(pnkFile) to null
                 }
             }
 
@@ -1148,7 +1339,13 @@ class MainActivity : ComponentActivity() {
             lastBuiltDumpKey = null
 
             BuildForegroundService.stop(this@MainActivity)
-            pipelineState = pipelineState.copy(isRunning = false, steps = steps.toList(), completedPnkName = pnkFileName)
+            pipelineState = pipelineState.copy(
+                isRunning = false,
+                steps = steps.toList(),
+                completedPnkName = pnkFileName,
+                completedTitleId = resolvedTitleId,
+                completedExportDir = flatProfileDir.absolutePath,
+            )
             storageSnapshot = cacheTracker.scan()
             if (!suppressNotification) {
                 NotificationHelper.showResultNotification(
@@ -1277,7 +1474,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openGameIssueReport() {
-        val gameHint = selectedDump?.displayName?.substringBeforeLast('.') ?: ""
+        val gameHint = baseDump?.displayName?.substringBeforeLast('.') ?: ""
         val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
         val url = SupportReporter.buildGameBugIssueUrl(
             gameHint = gameHint,
@@ -1293,7 +1490,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyGameIssueTemplate() {
-        val gameHint = selectedDump?.displayName?.substringBeforeLast('.') ?: ""
+        val gameHint = baseDump?.displayName?.substringBeforeLast('.') ?: ""
         val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
         val body = SupportReporter.buildGameBugTemplate(
             gameHint = gameHint,
@@ -1306,5 +1503,48 @@ class MainActivity : ComponentActivity() {
         val msg = "Issue template copied. Paste it at github.com/delusional-png/shellkit/issues/new"
         statusBanner = msg
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    private fun resolvePublicProfileDir(titleId: String): File {
+        val tid = titleId.trim().uppercase().ifEmpty { "UNKNOWN" }
+        val publicDownloads = runCatching {
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        }.getOrNull()
+        val candidate = if (publicDownloads != null) {
+            File(publicDownloads, "ShellKit_Profiles/$tid")
+        } else {
+            File(filesDir, "profiles/$tid")
+        }
+        return if (runCatching { candidate.mkdirs(); candidate.canWrite() }.getOrDefault(false)) {
+            candidate
+        } else {
+            File(filesDir, "profiles/$tid").apply { mkdirs() }
+        }
+    }
+
+    private fun pushProfileInTermux(titleId: String, exportDir: String?) {
+        val folder = exportDir?.takeIf { it.isNotBlank() } ?: resolvePublicProfileDir(titleId).absolutePath
+        val (_, msg) = TermuxHandoff.launchOrCopy(
+            context = this,
+            titleId = titleId,
+            exportFolderOnSdcard = folder,
+            forkRepo = forkRepo.trim().ifEmpty { TermuxHandoff.DEFAULT_FORK_REPO },
+        )
+        statusBanner = msg
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    private fun shareExportedFile(file: File, chooserTitle: String) {
+        if (!file.exists()) {
+            statusBanner = "File not found: ${file.name}"
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, chooserTitle))
     }
 }

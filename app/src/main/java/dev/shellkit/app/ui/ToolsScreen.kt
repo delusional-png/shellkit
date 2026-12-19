@@ -1,8 +1,6 @@
 package dev.shellkit.app.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,618 +13,517 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.shellkit.app.data.GameProfileRecipe
-import dev.shellkit.app.data.KeyVaultStatus
-import dev.shellkit.app.data.ToolPackInfo
-import dev.shellkit.app.data.ToolPackManager
-import dev.shellkit.app.data.formatBytes
-import dev.shellkit.app.engine.PnkInspectionReport
-import dev.shellkit.app.ui.theme.shellKitErrorAccent
+import dev.shellkit.app.data.PeanutsPrChecklist
+import dev.shellkit.app.data.PlaytestLogSummary
+import dev.shellkit.app.data.PrewarmKeysInfo
+import dev.shellkit.app.data.ProfileInspectReport
+import dev.shellkit.app.data.SupportReporter
+import dev.shellkit.app.data.UpstreamSearchResult
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
 @Composable
 fun ToolsScreen(
-    keyStatus: KeyVaultStatus,
-    packs: List<ToolPackInfo>,
-    recipes: List<GameProfileRecipe>,
-    extractorStatus: String,
-    unoodleStatus: String,
-    isUpdatingExtractor: Boolean,
-    onPickKeys: () -> Unit,
-    onImportToolPack: () -> Unit,
-    onImportRecipe: () -> Unit,
-    onUpdateExtractorFromGithub: (String, String) -> Unit,
-    onTogglePack: (String, Boolean) -> Unit,
-    onDeletePack: (String) -> Unit,
-    onDeleteRecipe: (String) -> Unit,
-    onResetToBuiltIn: () -> Unit,
-    pnkInspection: PnkInspectionReport?,
-    onInspectPnk: () -> Unit,
-    onDismissPnkInspection: () -> Unit,
-    onReportGameIssue: () -> Unit = {},
-    onCopyIssueTemplate: () -> Unit = {},
-    onReplayTour: () -> Unit,
+    upstreamQuery: String,
+    upstreamSearching: Boolean,
+    upstreamResult: UpstreamSearchResult?,
+    onUpstreamQueryChange: (String) -> Unit,
+    onSearchUpstream: (Boolean) -> Unit,
+    onLoadUpstreamProfile: (String) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    playtestLogSummary: PlaytestLogSummary?,
+    onPickPlaytestLog: () -> Unit,
+    onCopyPrSummary: (String) -> Unit,
+    prewarmKeysInfo: PrewarmKeysInfo?,
+    onPickPrewarmKeys: () -> Unit,
+    onShareZippedKeys: () -> Unit,
+    profileInspectReport: ProfileInspectReport?,
+    onPickProfileZip: () -> Unit,
+    onOpenGameIssueReport: () -> Unit,
+    onShareDebugLogs: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val successColor = shellKitSuccessColor()
-    var showUpdateDialog by remember { mutableStateOf(false) }
-    var repoInput by remember { mutableStateOf(ToolPackManager.DEFAULT_UPSTREAM_REPO) }
-    var branchInput by remember { mutableStateOf(ToolPackManager.DEFAULT_UPSTREAM_BRANCH) }
-
-    if (showUpdateDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!isUpdatingExtractor) showUpdateDialog = false },
-            title = { Text("Update Shader Extractor", fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Downloads the latest Peanuts Native shader_split and archive readers directly from GitHub so future games work without rebuilding ShellKit.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = {
-                                repoInput = "davdxpx/peanuts-native"
-                                branchInput = "core-v2"
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text("davdxpx core-v2")
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                repoInput = "igawa6/peanuts-native"
-                                branchInput = "dev"
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text("igawa6 dev")
-                        }
-                    }
-                    OutlinedTextField(
-                        value = repoInput,
-                        onValueChange = { repoInput = it },
-                        label = { Text("GitHub Repository (owner/repo)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = branchInput,
-                        onValueChange = { branchInput = it },
-                        label = { Text("Branch") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showUpdateDialog = false
-                        onUpdateExtractorFromGithub(repoInput, branchInput)
-                    },
-                    enabled = repoInput.isNotBlank() && !isUpdatingExtractor,
-                ) {
-                    Text("Download & Enable")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUpdateDialog = false }) {
-                    Text("Cancel")
-                }
-            },
-        )
-    }
-
-    pnkInspection?.let { rep ->
-        val errAccent = shellKitErrorAccent()
-        AlertDialog(
-            onDismissRequest = onDismissPnkInspection,
-            title = { Text("Kit Inspector: ${rep.fileName}", fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = rep.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = if (rep.fastOozSplitReady) successColor else errAccent,
-                    )
-                    Text("Game: ${rep.gameName}", style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
-                    Text("Title ID: ${rep.titleId}  |  Version: ${rep.gameVersion}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    Text("Engine: ${rep.engineFamily}  |  Files: ${rep.entryCount}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    Text("Shaders indexed: ${rep.shaderRowCount}", style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
-                    Text(
-                        text = "Modules: ${if (rep.exefsModules.isEmpty()) "None" else rep.exefsModules.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "Tables: shader_map=${if (rep.hasProfileShaderMap) "Yes" else "No"}, facts=${if (rep.hasShaderFacts) "Yes" else "No"}, pairs=${if (rep.hasShaderPairs) "Yes" else "No"}, pso=${if (rep.hasPsoPairs) "Yes" else "No"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = onDismissPnkInspection) {
-                    Text("Close")
-                }
-            },
-        )
-    }
+    val okColor = shellKitSuccessColor()
+    val checklistState = remember { mutableStateMapOf<Int, Boolean>() }
+    var showChecklist by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // 1. Upstream Game & PR Search
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(16.dp),
+            ToolCard(
+                icon = Icons.Rounded.Search,
+                title = "Upstream Profile & PR Search",
+                subtitle = "Search igawa6/peanuts-native (dev) to check if a game already has a profile or open PR, or load its existing game.tsv to update it.",
             ) {
+                OutlinedTextField(
+                    value = upstreamQuery,
+                    onValueChange = onUpstreamQueryChange,
+                    label = { Text("Game name or Title ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = if (keyStatus.isReady) Icons.Rounded.Key else Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = if (keyStatus.isReady) successColor else cs.error,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (keyStatus.isReady) "Switch Keys Installed (${keyStatus.validKeyCount})" else "Switch Keys Missing",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSurface,
-                        )
-                        Text(
-                            text = "Stored privately on device for reading .nsp and .xci dumps. Never included in .pnk kits.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
                     Button(
-                        onClick = onPickKeys,
+                        onClick = { onSearchUpstream(false) },
+                        enabled = !upstreamSearching,
+                        modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = cs.primary,
                             contentColor = cs.onPrimary,
                         ),
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text(if (keyStatus.isReady) "Replace" else "Import", fontWeight = FontWeight.SemiBold)
+                        if (upstreamSearching) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = cs.onPrimary,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Search", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onSearchUpstream(true) },
+                        enabled = !upstreamSearching,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Unreleased List")
                     }
                 }
-            }
-        }
 
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = successColor,
-                            modifier = Modifier.size(22.dp),
+                upstreamResult?.let { res ->
+                    Spacer(Modifier.height(10.dp))
+                    if (!res.error.isNullOrBlank()) {
+                        Text(
+                            text = res.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.error,
                         )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                    } else {
+                        if (res.games.isEmpty() && res.prs.isEmpty()) {
                             Text(
-                                text = "Shader Extractor & Oodle Engine",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = cs.onSurface,
-                            )
-                            Text(
-                                text = "$extractorStatus  |  Oodle: $unoodleStatus",
+                                text = "No matching profiles or open PRs found on igawa6/peanuts-native.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )
                         }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = { showUpdateDialog = true },
-                            enabled = !isUpdatingExtractor,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = cs.primary,
-                                contentColor = cs.onPrimary,
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            if (isUpdatingExtractor) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = cs.onPrimary,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Updating...", fontWeight = FontWeight.SemiBold)
-                            } else {
-                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Update from GitHub", fontWeight = FontWeight.SemiBold)
+                        res.games.take(8).forEach { match ->
+                            Surface(
+                                color = cs.surface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, cs.outlineVariant),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = match.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${match.titleId} | ${if (match.released) "Released" else "Unreleased (dev)"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = if (match.released) cs.onSurfaceVariant else okColor,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    OutlinedButton(
+                                        onClick = { onLoadUpstreamProfile(match.titleId) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Update", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
                             }
                         }
-                        Button(
-                            onClick = onImportToolPack,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = cs.primary,
-                                contentColor = cs.onPrimary,
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Add Shader Support", fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(
-                            onClick = onImportRecipe,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = cs.primary,
-                                contentColor = cs.onPrimary,
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Add Game Profile", fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = onResetToBuiltIn,
-                            enabled = packs.isNotEmpty() && !isUpdatingExtractor,
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Reset")
+                        if (res.prs.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Open Upstream PRs",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary,
+                            )
+                            res.prs.take(5).forEach { pr ->
+                                OutlinedButton(
+                                    onClick = { onOpenUrl(pr.url) },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "#${pr.number} ${pr.title}",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
+        // 2. Playtest Log Analyzer & PR Summary
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(16.dp),
+            ToolCard(
+                icon = Icons.Rounded.Analytics,
+                title = "Playtest Log Analyzer & PR Summary",
+                subtitle = "Analyze a Peanuts Native .log file for FPS, peak RAM, audio underruns, memory leaks, or crashes, and generate PR Markdown.",
+            ) {
+                Button(
+                    onClick = onPickPlaytestLog,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Pick Playtest .log File", fontWeight = FontWeight.SemiBold)
+                }
+
+                playtestLogSummary?.let { log ->
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        color = cs.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (log.isHealthy) okColor.copy(alpha = 0.65f) else cs.error.copy(alpha = 0.65f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "${log.fileName} (${log.verdict})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (log.isHealthy) okColor else cs.error,
+                            )
+                            Text(
+                                text = "Driver: ${log.driver} | ~${log.minutes} min (${log.frames} frames)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = "FPS: ${log.medianFps} median (${log.minFps}-${log.maxFps}) | Slowest: ${log.slowestMs} ms",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = "Peak RAM: ${log.peakMib} MiB (${log.peakGib} GiB) | Dropped: ${log.droppedText} | Saves: ${log.saveCommits}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (log.leakDetected) {
+                                Text(
+                                    text = "CPU Map Leak detected: ${log.leakRange}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.error,
+                                )
+                            }
+                            if (log.crashInfo.isNotEmpty()) {
+                                Text(
+                                    text = "Crash: ${log.crashInfo}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.error,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Button(
+                                onClick = { onCopyPrSummary(log.prMarkdown) },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = cs.primary,
+                                    contentColor = cs.onPrimary,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Copy PR Summary Markdown", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Prewarm .keys Inspector & Zipper
+        item {
+            ToolCard(
+                icon = Icons.Rounded.Key,
+                title = "Prewarm .keys Inspector & Zipper",
+                subtitle = "Validate vk_pipelines.keys (NXVKPW2 header + key count) and zip it for GitHub PR attachment.",
+            ) {
+                Button(
+                    onClick = onPickPrewarmKeys,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Inspect & Zip .keys File", fontWeight = FontWeight.SemiBold)
+                }
+
+                prewarmKeysInfo?.let { k ->
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        color = cs.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (k.valid) okColor.copy(alpha = 0.6f) else cs.error.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = if (k.valid) "${k.fileName}: Valid NXVKPW2 (${k.keyCount} keys)" else "${k.fileName}: Invalid .keys header (${k.magic})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (k.valid) okColor else cs.error,
+                            )
+                            if (k.valid && k.zippedFile != null) {
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = onShareZippedKeys,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Share ${k.zippedFile.name}")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Profile Inspector
+        item {
+            ToolCard(
+                icon = Icons.Rounded.VerifiedUser,
+                title = "Profile Inspector (.zip)",
+                subtitle = "Verify any extracted dm/games/<TID> profile zip: shader count, pairs, compute facts, shader_files.tsv, and game.tsv.",
+            ) {
+                Button(
+                    onClick = onPickProfileZip,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Inspect Profile .zip", fontWeight = FontWeight.SemiBold)
+                }
+
+                profileInspectReport?.let { rep ->
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        color = cs.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (rep.valid) okColor.copy(alpha = 0.6f) else cs.error.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "${rep.gameName} (${rep.titleId})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (rep.valid) okColor else cs.error,
+                            )
+                            Text(text = rep.summary, style = MaterialTheme.typography.bodySmall)
+                            if (rep.gameTsvPreview.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = rep.gameTsvPreview,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. PR Submission Checklist
+        item {
+            ToolCard(
+                icon = Icons.Rounded.Checklist,
+                title = "Peanuts Native PR Checklist",
+                subtitle = "Quick pre-submission checks for igawa6/peanuts-native dev-branch PRs.",
+            ) {
+                OutlinedButton(
+                    onClick = { showChecklist = !showChecklist },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (showChecklist) "Hide Checklist" else "Show PR Checklist (${PeanutsPrChecklist.items.size} items)")
+                }
+                if (showChecklist) {
+                    Spacer(Modifier.height(8.dp))
+                    PeanutsPrChecklist.items.forEachIndexed { idx, label ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        ) {
+                            Checkbox(
+                                checked = checklistState[idx] == true,
+                                onCheckedChange = { checklistState[idx] = it },
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Report Unsupported Game / Request Fix
+        item {
+            ToolCard(
+                icon = Icons.Rounded.BugReport,
+                title = "Report Unsupported Format or Bug",
+                subtitle = SupportReporter.gameIssueGuideText(),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = ".pnk File Inspector",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSurface,
-                        )
-                        Text(
-                            text = "Open any .pnk file to verify shader count, modules, and Peanuts Native fast-split readiness.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
                     Button(
-                        onClick = onInspectPnk,
+                        onClick = onOpenGameIssueReport,
+                        modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = cs.primary,
                             contentColor = cs.onPrimary,
                         ),
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text("Inspect", fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Report Issue", fontWeight = FontWeight.SemiBold)
                     }
-                }
-            }
-        }
-
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.BugReport,
-                            contentDescription = null,
-                            tint = cs.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "Report Game Bugs & Request Fixes",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSurface,
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "How to report a failed .pnk build or a game that crashes, glitches, or runs slowly in Peanuts Native:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "1. If .pnk build failed: tap Copy Log on the Build screen first.\n" +
-                            "2. If the game crashes, glitches, or has low FPS in Peanuts Native: note the Game Name, Title ID, and your device.\n" +
-                            "3. Open a GitHub issue below and paste your details (never upload ROM files or prod.keys).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurface,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    OutlinedButton(
+                        onClick = onShareDebugLogs,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
                     ) {
-                        Button(
-                            onClick = onReportGameIssue,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = cs.primary,
-                                contentColor = cs.onPrimary,
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Report on GitHub", fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = onCopyIssueTemplate,
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy Template")
-                        }
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Share Logs")
                     }
                 }
             }
         }
+    }
+}
 
-        item {
-            Text(
-                text = "Game Profile Recipes (${recipes.size})",
-                style = MaterialTheme.typography.titleSmall,
-                color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-
-        items(recipes, key = { it.id }) { recipe ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(
-                    1.dp,
-                    if (!recipe.isBuiltIn) cs.primary.copy(alpha = 0.55f) else cs.outline.copy(alpha = 0.45f)
-                ),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = if (!recipe.isBuiltIn) cs.primary else cs.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = recipe.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSurface,
-                        )
-                        val desc = buildString {
-                            append("Engine: ${recipe.engineFamily}")
-                            if (recipe.titleId.isNotBlank()) append("  |  ${recipe.titleId}")
-                            if (recipe.matchMarkers.isNotEmpty()) append("  |  ${recipe.matchMarkers.joinToString(", ")}")
-                        }
-                        Text(
-                            text = desc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                    if (recipe.isBuiltIn) {
-                        Surface(
-                            color = cs.secondaryContainer,
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(
-                                text = "Built-in",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    } else {
-                        IconButton(onClick = { onDeleteRecipe(recipe.id) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Remove ${recipe.name}",
-                                tint = cs.error,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "Custom Tool Packs & Readers (${packs.size})",
-                style = MaterialTheme.typography.titleSmall,
-                color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-
-        if (packs.isEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
-                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Extension,
-                            contentDescription = null,
-                            tint = cs.primary,
-                            modifier = Modifier.size(24.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = "Update directly from GitHub or drop in a .py archive reader or .sktool.zip bundle anytime to add support for new games without rebuilding the APK. Active packs load ahead of built-in scripts.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        } else {
-            items(packs, key = { it.id }) { pack ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
-                    border = BorderStroke(
-                        1.dp,
-                        if (pack.enabled) cs.primary.copy(alpha = 0.6f) else cs.outline.copy(alpha = 0.5f)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Extension,
-                            contentDescription = null,
-                            tint = if (pack.enabled) cs.primary else cs.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = pack.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = cs.onSurface,
-                            )
-                            Text(
-                                text = "${pack.kind.label}  |  ${formatBytes(pack.sizeBytes)}  |  ${pack.entryCount} file(s)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = pack.enabled,
-                            onCheckedChange = { onTogglePack(pack.id, it) },
-                        )
-                        IconButton(onClick = { onDeletePack(pack.id) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Remove ${pack.name}",
-                                tint = cs.error,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(6.dp))
-            OutlinedButton(
-                onClick = onReplayTour,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Rounded.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+@Composable
+private fun ToolCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    content: @Composable () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        color = cs.surfaceVariant,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Replay First-Time Feature Tour")
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurface,
+                )
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            content()
         }
     }
 }

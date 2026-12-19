@@ -27,6 +27,8 @@ data class PnkBuildSpec(
     val updateVersionTag: String? = null,
     val updateDisplayVersion: String? = null,
     val updateBuildId: String? = null,
+    val shaderFilesTsv: String? = null,
+    val upstreamGameTsv: String? = null,
 )
 
 data class PnkVerifyResult(
@@ -78,7 +80,142 @@ object PnkPacker {
 
     fun buildProvisionalGameTsv(spec: PnkBuildSpec): String {
         val titleId = spec.titleId.uppercase(Locale.US)
-        return buildGameTsv(spec, titleId)
+        return if (!spec.upstreamGameTsv.isNullOrBlank()) {
+            mergeUpstreamGameTsv(spec.upstreamGameTsv, spec, titleId)
+        } else {
+            buildGameTsv(spec, titleId)
+        }
+    }
+
+    fun mergeUpstreamGameTsv(upstreamRaw: String, spec: PnkBuildSpec, titleId: String): String {
+        val lines = normalizeLf(upstreamRaw).trimEnd('\n').lines().toMutableList()
+        val vTag = normalizeVersionTag(spec.gameVersion)
+        val ver = normalizeVersion(spec.gameVersion)
+        val mainId = normalizeBuildId(spec.buildId).lowercase(Locale.US)
+        val hasBase = lines.any { it.startsWith("build\t$vTag\t") || it.contains("main=$mainId", ignoreCase = true) }
+        if (!hasBase && mainId.isNotBlank()) {
+            val insertAt = lines.indexOfLast { it.startsWith("build\t") }.let { if (it >= 0) it + 1 else lines.size }
+            lines.add(insertAt, "build\t$vTag\t$ver\tmain=$mainId")
+        }
+        val updTag = spec.updateVersionTag?.trim()?.ifEmpty { null }
+        val updVer = spec.updateDisplayVersion?.trim()?.ifEmpty { null }
+        val updMain = spec.updateBuildId?.trim()?.ifEmpty { null }?.let { normalizeBuildId(it).lowercase(Locale.US) }
+        if (updTag != null && updVer != null && updMain != null && updTag != vTag) {
+            val hasUpd = lines.any { it.startsWith("build\t$updTag\t") || it.contains("main=$updMain", ignoreCase = true) }
+            if (!hasUpd) {
+                val insertAt = lines.indexOfLast { it.startsWith("build\t") }.let { if (it >= 0) it + 1 else lines.size }
+                lines.add(insertAt, "build\t$updTag\t$updVer\tmain=$updMain")
+            }
+            val svIdx = lines.indexOfFirst { it.startsWith("shader_versions\t") }
+            if (svIdx >= 0 && !lines[svIdx].contains(updTag)) {
+                lines[svIdx] = lines[svIdx].trimEnd() + " " + updTag
+            }
+        }
+        return normalizeLf(lines.joinToString("\n") + "\n")
+    }
+
+    fun packProfileZip(spec: PnkBuildSpec, outputZip: File, flatOutDir: File? = null): Result<File> {
+        val titleId = spec.titleId.uppercase(Locale.US)
+        if (!Regex("^[0-9A-F]{16}$").matches(titleId)) {
+            return Result.failure(IllegalArgumentException("Invalid 16-hex Title ID: $titleId"))
+        }
+        val normalizedShaders = normalizeShaderMap(spec.shaderIndexTsv)
+        val shaderDataRows = countShaderDataRows(normalizedShaders)
+        if (shaderDataRows == 0) {
+            return Result.failure(
+                IllegalArgumentException("No real shaders were extracted; refusing to export an empty profile.")
+            )
+        }
+        val gameTsv = buildProvisionalGameTsv(spec)
+        val prefix = "dm/games/$titleId"
+        val files = linkedMapOf<String, ByteArray>()
+        files["game.tsv"] = gameTsv.toByteArray(Charsets.UTF_8)
+        files["shader_map.tsv"] = normalizedShaders.toByteArray(Charsets.UTF_8)
+        spec.shaderFactsTsv?.takeIf { it.isNotBlank() }?.let {
+            files["shader_facts.tsv"] = normalizeLf(it).toByteArray(Charsets.UTF_8)
+        }
+        spec.shaderPairsTsv?.takeIf { it.isNotBlank() }?.let {
+            files["shader_pairs.tsv"] = normalizeLf(it).toByteArray(Charsets.UTF_8)
+        }
+        spec.psoPairsTsv?.takeIf { it.isNotBlank() }?.let {
+            files["pso_pairs.tsv"] = normalizeLf(it).toByteArray(Charsets.UTF_8)
+        }
+        spec.shaderFilesTsv?.takeIf { it.isNotBlank() }?.let {
+            files["shader_files.tsv"] = normalizeLf(it).toByteArray(Charsets.UTF_8)
+        }
+
+        for (rel in files.keys) {
+            val violation = checkZeroGameData("$prefix/$rel")
+            if (violation != null) return Result.failure(IllegalArgumentException(violation))
+        }
+
+        return runCatching {
+            outputZip.parentFile?.mkdirs()
+            val tempFile = File(outputZip.parentFile, "${outputZip.name}.tmp")
+            ZipOutputStream(FileOutputStream(tempFile)).use { zos ->
+                for ((name, bytes) in files) {
+                    val entry = ZipEntry("$prefix/$name")
+                    entry.method = ZipEntry.DEFLATED
+                    entry.time = 0L
+                    zos.putNextEntry(entry)
+                    zos.write(bytes)
+                    zos.closeEntry()
+                }
+            }
+            if (outputZip.exists()) outputZip.delete()
+            if (!tempFile.renameTo(outputZip)) {
+                tempFile.copyTo(outputZip, overwrite = true)
+                tempFile.delete()
+            }
+            if (flatOutDir != null) {
+                runCatching {
+                    flatOutDir.mkdirs()
+                    for ((name, bytes) in files) {
+                        File(flatOutDir, name).writeBytes(bytes)
+                    }
+                }
+            }
+            outputZip
+        }
+    }
+
+    fun verifyProfileZip(file: File): PnkVerifyResult {
+        if (!file.exists()) return PnkVerifyResult(false, "File does not exist.", 0L, 0)
+        val size = file.length()
+        if (size > MAX_ARCHIVE_BYTES) return PnkVerifyResult(false, "Archive exceeds 64 MiB limit.", size, 0)
+        return runCatching {
+            ZipFile(file).use { zf ->
+                val entries = zf.entries().toList().filterNot { it.isDirectory }
+                if (entries.isEmpty()) return PnkVerifyResult(false, "Empty profile archive.", size, 0)
+                for (entry in entries) {
+                    val v = checkZeroGameData(entry.name)
+                    if (v != null) return PnkVerifyResult(false, v, size, entries.size)
+                }
+                val gameEntry = entries.firstOrNull { it.name.endsWith("/game.tsv") || it.name == "game.tsv" }
+                    ?: return PnkVerifyResult(false, "Missing dm/games/<TID>/game.tsv.", size, entries.size)
+                val mapEntry = entries.firstOrNull { it.name.endsWith("/shader_map.tsv") || it.name == "shader_map.tsv" }
+                    ?: return PnkVerifyResult(false, "Missing shader_map.tsv.", size, entries.size)
+                val gameText = zf.getInputStream(gameEntry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                if (!gameText.contains("title_id\t") || !gameText.contains("build\t")) {
+                    return PnkVerifyResult(false, "game.tsv missing required title_id or build row.", size, entries.size)
+                }
+                val mapText = zf.getInputStream(mapEntry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val shaderRows = countShaderDataRows(mapText)
+                if (shaderRows <= 0) {
+                    return PnkVerifyResult(false, "shader_map.tsv has 0 shader rows.", size, entries.size)
+                }
+                val hasFilesTsv = entries.any { it.name.endsWith("/shader_files.tsv") }
+                val filesNote = if (hasFilesTsv) ", shader_files.tsv included" else ""
+                PnkVerifyResult(
+                    passed = true,
+                    summary = "Verified Peanuts Native Profile (${entries.size} files, $shaderRows shaders$filesNote).",
+                    archiveSizeBytes = size,
+                    entryCount = entries.size,
+                )
+            }
+        }.getOrElse { err ->
+            PnkVerifyResult(false, "Profile zip verification failed: ${err.message}", size, 0)
+        }
     }
 
     fun pack(spec: PnkBuildSpec, outputFile: File): Result<File> {

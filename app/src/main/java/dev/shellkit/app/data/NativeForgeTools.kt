@@ -1,0 +1,567 @@
+package dev.shellkit.app.data
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import dev.shellkit.app.engine.PnkPacker
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlin.math.roundToInt
+
+data class UpstreamGameMatch(
+    val titleId: String,
+    val label: String,
+    val released: Boolean,
+)
+
+data class UpstreamPrMatch(
+    val number: Int,
+    val title: String,
+    val url: String,
+)
+
+data class UpstreamSearchResult(
+    val games: List<UpstreamGameMatch>,
+    val prs: List<UpstreamPrMatch>,
+    val error: String? = null,
+)
+
+object UpstreamProfileClient {
+    const val UPSTREAM_REPO = "igawa6/peanuts-native"
+    const val UPSTREAM_BRANCH = "dev"
+    private val TID_RE = Regex("\\b(0100[0-9A-Fa-f]{12})\\b")
+
+    @Volatile private var cachedReadme: String? = null
+    @Volatile private var cachedRelUpper: String? = null
+    @Volatile private var cacheTimestampMs: Long = 0L
+
+    private fun httpGetText(urlStr: String, timeoutMs: Int = 12_000): String? {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            setRequestProperty("User-Agent", "ShellKit-Android/2.0")
+            setRequestProperty("Accept", "application/vnd.github+json, text/plain, */*")
+        }
+        return try {
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else {
+                null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchReadmeAndReleaseList(force: Boolean = false): Pair<String, String> {
+        val now = System.currentTimeMillis()
+        val cReadme = cachedReadme
+        val cRel = cachedRelUpper
+        if (!force && cReadme != null && cRel != null && (now - cacheTimestampMs) < 5 * 60_000L) {
+            return cReadme to cRel
+        }
+        val readme = httpGetText(
+            "https://raw.githubusercontent.com/$UPSTREAM_REPO/$UPSTREAM_BRANCH/dm/games/README.md"
+        ).orEmpty()
+        val rel = httpGetText(
+            "https://raw.githubusercontent.com/$UPSTREAM_REPO/$UPSTREAM_BRANCH/peanuts/release-titles.txt"
+        ).orEmpty().uppercase(Locale.US)
+        if (readme.isNotBlank()) {
+            cachedReadme = readme
+            cachedRelUpper = rel
+            cacheTimestampMs = now
+        }
+        return readme to rel
+    }
+
+    fun fetchExistingGameTsv(titleId: String): String? {
+        val tid = titleId.trim().uppercase(Locale.US)
+        if (!Regex("^[0-9A-F]{16}$").matches(tid)) return null
+        return runCatching {
+            httpGetText(
+                "https://raw.githubusercontent.com/$UPSTREAM_REPO/$UPSTREAM_BRANCH/dm/games/$tid/game.tsv"
+            )?.takeIf { it.contains("title_id\t") || it.contains("build\t") }
+        }.getOrNull()
+    }
+
+    fun searchGamesAndPrs(query: String, onlyUnreleased: Boolean = false): UpstreamSearchResult {
+        return runCatching {
+            val (readme, relUpper) = fetchReadmeAndReleaseList()
+            if (readme.isBlank()) {
+                return UpstreamSearchResult(emptyList(), emptyList(), "Could not reach GitHub ($UPSTREAM_REPO).")
+            }
+            val ql = query.trim().lowercase(Locale.US)
+            val seen = HashSet<String>()
+            val matches = mutableListOf<UpstreamGameMatch>()
+            for (line in readme.lineSequence()) {
+                if (ql.isNotEmpty() && !line.lowercase(Locale.US).contains(ql)) continue
+                val m = TID_RE.find(line) ?: continue
+                val tid = m.groupValues[1].uppercase(Locale.US)
+                if (!seen.add(tid)) continue
+                val isRel = relUpper.contains(tid)
+                if (onlyUnreleased && isRel) continue
+                val clean = line.replace(Regex("[|`*]"), " ").replace(Regex("\\s+"), " ").trim().take(85)
+                matches.add(UpstreamGameMatch(tid, clean, isRel))
+                if (matches.size >= 30) break
+            }
+
+            val prs = mutableListOf<UpstreamPrMatch>()
+            if (ql.isNotEmpty() && !onlyUnreleased) {
+                val enc = URLEncoder.encode("repo:$UPSTREAM_REPO is:pr is:open $query", "UTF-8")
+                val prJson = httpGetText("https://api.github.com/search/issues?q=$enc&per_page=8")
+                if (!prJson.isNullOrBlank()) {
+                    val items = JSONObject(prJson).optJSONArray("items")
+                    if (items != null) {
+                        for (i in 0 until items.length()) {
+                            val obj = items.optJSONObject(i) ?: continue
+                            prs.add(
+                                UpstreamPrMatch(
+                                    number = obj.optInt("number", 0),
+                                    title = obj.optString("title", ""),
+                                    url = obj.optString("html_url", ""),
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            UpstreamSearchResult(matches, prs, null)
+        }.getOrElse { err ->
+            UpstreamSearchResult(emptyList(), emptyList(), "Search error: ${err.message}")
+        }
+    }
+}
+
+data class PlaytestLogSummary(
+    val fileName: String,
+    val titleId: String,
+    val driver: String,
+    val isTurnip: Boolean,
+    val minutes: Double,
+    val frames: Int,
+    val medianFps: Double,
+    val minFps: Double,
+    val maxFps: Double,
+    val slowestMs: Double,
+    val droppedText: String,
+    val peakMib: Int,
+    val peakGib: Double,
+    val audioUnderruns: Int,
+    val audioCallbacks: Int,
+    val saveCommits: Int,
+    val leakDetected: Boolean,
+    val leakRange: String,
+    val crashInfo: String,
+    val verdict: String,
+    val isHealthy: Boolean,
+    val prMarkdown: String,
+)
+
+object PlaytestLogAnalyzer {
+    private val TID_RE = Regex("(0100[0-9A-Fa-f]{12})")
+    private val VK_VER_RE = Regex("Vulkan\\s+([\\d.]+)")
+    private val PACE_RE = Regex("pace up to frame (\\d+) \\(([\\d.]+) s\\).*?([\\d.]+) fps")
+    private val ONSCREEN_RE = Regex("on-screen up to frame (\\d+): (\\d+) frames, dropped (\\d+).*?footprint (\\d+) MiB")
+    private val SLOWEST_RE = Regex("slowest\\s+([\\d.]+)\\s*ms")
+    private val AUDIO_RE = Regex("in these (\\d+), (\\d+) underruns")
+    private val UNMAP_RE = Regex("kept after vkUnmapMemory[^0-9]*(\\d+)")
+    private val CRASH_RE = Regex("CRASH sig=(\\d+)\\s+addr=([^\\s]+)\\s+pc=[^\\s]+\\s+\\(([^)]+)\\)")
+    private val SAVE_RE = Regex("save commit #(\\d+)")
+
+    fun defaultDeviceSpec(): String {
+        return "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+    }
+
+    fun analyze(fileName: String, input: InputStream, deviceSpec: String = defaultDeviceSpec()): PlaytestLogSummary {
+        val lines = input.bufferedReader(Charsets.UTF_8).use { it.readLines() }
+        val fpsList = mutableListOf<Double>()
+        val footprints = mutableListOf<Int>()
+        val unmapKept = mutableListOf<Int>()
+
+        var totFrames = 0
+        var totDropped = 0
+        var audCb = 0
+        var audUnder = 0
+        var saveCommits = 0
+        var totalSec = 0.0
+        var maxFrameNum = 0
+        var slowestMs = 0.0
+        var driverShort = "Unknown driver"
+        var isTurnip = false
+        var driverDetected = false
+        var vkVer = ""
+        var fpsTarget = ""
+        var crashInfo = ""
+        val tid = TID_RE.find(fileName)?.groupValues?.get(1)?.uppercase(Locale.US).orEmpty()
+
+        for (l in lines) {
+            if (l.contains("[nxlaunch] env DM_VK_DRIVER=")) {
+                val raw = l.substringAfter("DM_VK_DRIVER=").trim().trimEnd('/')
+                val base = raw.substringAfterLast('/')
+                if (base.contains("turnip", true) || base.contains("purple", true) || base.contains("mesa", true)) {
+                    isTurnip = true
+                    driverShort = base.replace('_', ' ').take(42)
+                } else {
+                    isTurnip = false
+                    driverShort = "Qualcomm $base"
+                }
+                driverDetected = true
+            } else if (l.contains("[readiness]") && l.contains("Vulkan")) {
+                VK_VER_RE.find(l)?.let { vkVer = it.groupValues[1] }
+                if (!driverDetected) {
+                    if (l.contains("Qualcomm")) {
+                        isTurnip = false
+                        driverShort = if (vkVer.isNotEmpty()) "Qualcomm stock (Vulkan $vkVer)" else "Qualcomm stock"
+                        driverDetected = true
+                    } else if (l.contains("Turnip") || l.contains("Mesa") || l.contains("PurpleVK")) {
+                        isTurnip = true
+                        driverShort = if (vkVer.isNotEmpty()) "Turnip (Vulkan $vkVer)" else "Turnip"
+                        driverDetected = true
+                    }
+                }
+            } else if (l.contains("[nxlaunch] env DM_FPS_TARGET=")) {
+                fpsTarget = l.substringAfter("DM_FPS_TARGET=").trim()
+            }
+
+            PACE_RE.find(l)?.let { m ->
+                val fnum = m.groupValues[1].toIntOrNull() ?: 0
+                val sec = m.groupValues[2].toDoubleOrNull() ?: 0.0
+                val fv = m.groupValues[3].toDoubleOrNull() ?: 0.0
+                if (fnum > maxFrameNum) maxFrameNum = fnum
+                totalSec += sec
+                fpsList.add(fv)
+            }
+            ONSCREEN_RE.find(l)?.let { m ->
+                val fnum = m.groupValues[1].toIntOrNull() ?: 0
+                if (fnum > maxFrameNum) maxFrameNum = fnum
+                totFrames += m.groupValues[2].toIntOrNull() ?: 0
+                totDropped += m.groupValues[3].toIntOrNull() ?: 0
+                m.groupValues[4].toIntOrNull()?.let { footprints.add(it) }
+            }
+            SLOWEST_RE.find(l)?.groupValues?.get(1)?.toDoubleOrNull()?.let {
+                if (it > slowestMs) slowestMs = it
+            }
+            AUDIO_RE.find(l)?.let { m ->
+                audCb += m.groupValues[1].toIntOrNull() ?: 0
+                audUnder += m.groupValues[2].toIntOrNull() ?: 0
+            }
+            UNMAP_RE.find(l)?.groupValues?.get(1)?.toIntOrNull()?.let { unmapKept.add(it) }
+            if (crashInfo.isEmpty()) {
+                CRASH_RE.find(l)?.let { m ->
+                    crashInfo = "SIGSEGV (sig=${m.groupValues[1]}, addr=${m.groupValues[2]}) in ${m.groupValues[3]}"
+                }
+            }
+            SAVE_RE.find(l)?.groupValues?.get(1)?.toIntOrNull()?.let {
+                if (it > saveCommits) saveCommits = it
+            }
+        }
+
+        val sortedFps = fpsList.sorted()
+        val medFps = if (sortedFps.isEmpty()) 0.0 else {
+            val mid = sortedFps.size / 2
+            val rawMed = if (sortedFps.size % 2 == 0) (sortedFps[mid - 1] + sortedFps[mid]) / 2.0 else sortedFps[mid]
+            (rawMed * 10.0).roundToInt() / 10.0
+        }
+        val minFps = if (sortedFps.isEmpty()) 0.0 else (sortedFps.first() * 10.0).roundToInt() / 10.0
+        val maxFps = if (sortedFps.isEmpty()) 0.0 else (sortedFps.last() * 10.0).roundToInt() / 10.0
+        val framesFinal = maxOf(totFrames, maxFrameNum)
+        val mins = if (totalSec > 0.0) ((totalSec / 60.0) * 10.0).roundToInt() / 10.0
+        else ((framesFinal / 1800.0) * 10.0).roundToInt() / 10.0
+        val peakMib = footprints.maxOrNull() ?: 0
+        val peakGib = ((peakMib / 1024.0) * 100.0).roundToInt() / 100.0
+        val dropPct = if (totFrames > 0) ((totDropped.toDouble() / totFrames) * 10000.0).roundToInt() / 100.0 else 0.0
+        val tail = lines.takeLast(20).joinToString("\n").lowercase(Locale.US)
+        val cleanExit = tail.contains("stopped by the user")
+        val leakDetected = unmapKept.size >= 2 && (unmapKept.last() - unmapKept.first() >= 100 || unmapKept.last() >= 400)
+        val oomDetected = tail.contains("out of memory") || (leakDetected && peakMib >= 5500 && !cleanExit)
+        val leakRange = when {
+            unmapKept.size >= 2 -> "${unmapKept.first()} -> ${unmapKept.last()}"
+            unmapKept.size == 1 -> unmapKept.first().toString()
+            else -> ""
+        }
+        val verdict = when {
+            crashInfo.isNotEmpty() -> "SIGSEGV"
+            oomDetected -> "OOM / Leak"
+            leakDetected -> "Mem Leak"
+            cleanExit -> "Clean"
+            else -> "Check end"
+        }
+
+        val extras = mutableListOf<String>()
+        if (crashInfo.isNotEmpty()) extras.add(crashInfo)
+        if (leakDetected) extras.add("CPU map leak (`kept after vkUnmapMemory` $leakRange)")
+        if (oomDetected) extras.add("ended in Android OOM kill")
+        if (saveCommits > 0) extras.add("$saveCommits saves")
+
+        val extraTxt = if (extras.isNotEmpty()) ", ${extras.joinToString("; ")}" else ""
+        val fpsSuffix = if (fpsTarget.isNotEmpty()) ", `DM_FPS_TARGET=$fpsTarget`" else ""
+        val md = buildString {
+            appendLine("## Checked")
+            appendLine()
+            appendLine("- **Device:** $deviceSpec$fpsSuffix")
+            appendLine(
+                "- **`$fileName` ($driverShort):** `~$mins min` (`$framesFinal` frames), " +
+                    "median `$medFps fps` (range `$minFps-$maxFps`), slowest `${(slowestMs * 10).roundToInt() / 10.0} ms`, " +
+                    "peak `$peakMib MiB` (`$peakGib GiB`), `$audUnder` audio underruns$extraTxt — **$verdict**"
+            )
+        }
+
+        return PlaytestLogSummary(
+            fileName = fileName,
+            titleId = tid,
+            driver = driverShort,
+            isTurnip = isTurnip,
+            minutes = mins,
+            frames = framesFinal,
+            medianFps = medFps,
+            minFps = minFps,
+            maxFps = maxFps,
+            slowestMs = (slowestMs * 10.0).roundToInt() / 10.0,
+            droppedText = "$totDropped ($dropPct%)",
+            peakMib = peakMib,
+            peakGib = peakGib,
+            audioUnderruns = audUnder,
+            audioCallbacks = audCb,
+            saveCommits = saveCommits,
+            leakDetected = leakDetected,
+            leakRange = leakRange,
+            crashInfo = crashInfo,
+            verdict = verdict,
+            isHealthy = verdict == "Clean",
+            prMarkdown = md,
+        )
+    }
+}
+
+data class PrewarmKeysInfo(
+    val fileName: String,
+    val sizeBytes: Long,
+    val valid: Boolean,
+    val magic: String,
+    val gkeySize: Int,
+    val keyCount: Int,
+    val zippedFile: File? = null,
+)
+
+object PrewarmKeysTool {
+    fun inspectAndZip(fileName: String, input: InputStream, outputDir: File): PrewarmKeysInfo {
+        val raw = input.use { it.readBytes() }
+        val size = raw.size.toLong()
+        if (raw.size < 16) {
+            return PrewarmKeysInfo(fileName, size, false, "", 0, 0, null)
+        }
+        val magicBytes = raw.copyOfRange(0, 7)
+        val magic = String(magicBytes, Charsets.US_ASCII)
+        val valid = magic == "NXVKPW2"
+        val bb = ByteBuffer.wrap(raw, 8, 8).order(ByteOrder.LITTLE_ENDIAN)
+        val gkeySize = if (valid) bb.int else 0
+        val keyCount = if (valid) bb.int else 0
+
+        val outZip = if (valid) {
+            outputDir.mkdirs()
+            val cleanBase = fileName.substringAfterLast('/').ifBlank { "vk_pipelines.keys" }
+            val zipFile = File(outputDir, "$cleanBase.zip")
+            ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+                val entry = ZipEntry(cleanBase)
+                entry.method = ZipEntry.DEFLATED
+                zos.putNextEntry(entry)
+                zos.write(raw)
+                zos.closeEntry()
+            }
+            zipFile
+        } else null
+
+        return PrewarmKeysInfo(
+            fileName = fileName,
+            sizeBytes = size,
+            valid = valid,
+            magic = magic,
+            gkeySize = gkeySize,
+            keyCount = keyCount,
+            zippedFile = outZip,
+        )
+    }
+}
+
+data class ProfileInspectReport(
+    val fileName: String,
+    val sizeBytes: Long,
+    val valid: Boolean,
+    val titleId: String,
+    val gameName: String,
+    val shaderCount: Int,
+    val pairCount: Int,
+    val computeCount: Int,
+    val shaderFilesCount: Int,
+    val entryNames: List<String>,
+    val gameTsvPreview: String,
+    val summary: String,
+)
+
+object ProfileInspector {
+    fun inspect(fileName: String, input: InputStream): ProfileInspectReport {
+        val bytes = input.use { it.readBytes() }
+        val entries = linkedMapOf<String, ByteArray>()
+        ZipInputStream(bytes.inputStream()).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory) {
+                    val out = ByteArrayOutputStream()
+                    zis.copyTo(out)
+                    entries[entry.name] = out.toByteArray()
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        if (entries.isEmpty()) {
+            return ProfileInspectReport(fileName, bytes.size.toLong(), false, "", "", 0, 0, 0, 0, emptyList(), "", "Empty or invalid zip archive.")
+        }
+        for (name in entries.keys) {
+            val violation = PnkPacker.checkZeroGameData(name)
+            if (violation != null) {
+                return ProfileInspectReport(fileName, bytes.size.toLong(), false, "", "", 0, 0, 0, 0, entries.keys.toList(), "", violation)
+            }
+        }
+        val gameKey = entries.keys.firstOrNull { it.endsWith("/game.tsv") || it == "game.tsv" }
+        val mapKey = entries.keys.firstOrNull { it.endsWith("/shader_map.tsv") || it == "shader_map.tsv" }
+        val pairsKey = entries.keys.firstOrNull { it.endsWith("/shader_pairs.tsv") || it == "shader_pairs.tsv" }
+        val factsKey = entries.keys.firstOrNull { it.endsWith("/shader_facts.tsv") || it == "shader_facts.tsv" }
+        val filesKey = entries.keys.firstOrNull { it.endsWith("/shader_files.tsv") || it == "shader_files.tsv" }
+
+        val gameTsv = gameKey?.let { String(entries[it]!!, Charsets.UTF_8) }.orEmpty()
+        val mapTsv = mapKey?.let { String(entries[it]!!, Charsets.UTF_8) }.orEmpty()
+        val pairsTsv = pairsKey?.let { String(entries[it]!!, Charsets.UTF_8) }.orEmpty()
+        val factsTsv = factsKey?.let { String(entries[it]!!, Charsets.UTF_8) }.orEmpty()
+        val filesTsv = filesKey?.let { String(entries[it]!!, Charsets.UTF_8) }.orEmpty()
+
+        val titleId = gameTsv.lineSequence().firstOrNull { it.startsWith("title_id\t") }?.substringAfter('\t')?.trim().orEmpty()
+        val gameName = gameTsv.lineSequence().firstOrNull { it.startsWith("name\t") }?.substringAfter('\t')?.trim().orEmpty()
+        val shaderCount = PnkPacker.countShaderDataRows(mapTsv)
+        val pairCount = pairsTsv.lineSequence().count { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("vs\t") }
+        val computeCount = factsTsv.lineSequence().count { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("key\t") }
+        val filesCount = filesTsv.lineSequence().count { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("path\t") }
+        val valid = gameKey != null && shaderCount > 0
+
+        val summary = if (valid) {
+            "Valid Peanuts Native profile: $shaderCount shaders, $pairCount pairs, $computeCount facts" +
+                if (filesCount > 0) ", $filesCount targeted RomFS file(s)." else "."
+        } else {
+            "Incomplete profile archive (missing game.tsv or 0 shaders)."
+        }
+
+        return ProfileInspectReport(
+            fileName = fileName,
+            sizeBytes = bytes.size.toLong(),
+            valid = valid,
+            titleId = titleId.ifBlank { "Unknown" },
+            gameName = gameName.ifBlank { fileName },
+            shaderCount = shaderCount,
+            pairCount = pairCount,
+            computeCount = computeCount,
+            shaderFilesCount = filesCount,
+            entryNames = entries.keys.sorted(),
+            gameTsvPreview = gameTsv.lines().take(24).joinToString("\n"),
+            summary = summary,
+        )
+    }
+}
+
+object TermuxHandoff {
+    const val DEFAULT_FORK_REPO = "delusional-png/peanuts-native-stray"
+    const val DEFAULT_UPSTREAM_BRANCH = "dev"
+
+    fun buildPushCommand(
+        titleId: String,
+        exportFolderOnSdcard: String,
+        forkRepo: String = DEFAULT_FORK_REPO,
+        upstreamBranch: String = DEFAULT_UPSTREAM_BRANCH,
+    ): String {
+        val tid = titleId.trim().uppercase(Locale.US)
+        val tidLow = tid.lowercase(Locale.US)
+        val branch = "new-game-$tidLow"
+        return """set -e
+gh auth setup-git
+gh repo sync "$forkRepo" -b "$upstreamBranch" || true
+rm -rf ~/shellkit-push
+git clone --depth 1 -b "$upstreamBranch" "https://github.com/$forkRepo.git" ~/shellkit-push
+cd ~/shellkit-push
+git checkout -B "$branch"
+mkdir -p "dm/games/$tid"
+cp "$exportFolderOnSdcard"/*.tsv "dm/games/$tid/"
+rm -f "dm/games/$tid/vk_prewarm.bin"
+git add "dm/games/$tid/"
+git commit -m "Add profile for $tid" || true
+git push -u origin "$branch" --force
+cd ~ && rm -rf ~/shellkit-push
+echo "PUSHED $branch TO $forkRepo!"
+"""
+    }
+
+    fun launchOrCopy(
+        context: Context,
+        titleId: String,
+        exportFolderOnSdcard: String,
+        forkRepo: String = DEFAULT_FORK_REPO,
+    ): Pair<Boolean, String> {
+        val cmd = buildPushCommand(titleId, exportFolderOnSdcard, forkRepo)
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("ShellKit Termux Push", cmd))
+
+        val isTermuxInstalled = runCatching {
+            context.packageManager.getPackageInfo("com.termux", 0)
+            true
+        }.getOrDefault(false)
+
+        if (!isTermuxInstalled) {
+            return false to "Termux not installed — push command copied to clipboard."
+        }
+
+        return runCatching {
+            val intent = Intent("com.termux.RUN_COMMAND").apply {
+                setClassName("com.termux", "com.termux.app.RunCommandService")
+                putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+                putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", cmd))
+                putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+                putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
+                putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            true to "Sent push command to Termux (also copied to clipboard)."
+        }.getOrElse {
+            false to "Command copied to clipboard! Paste in Termux (enable allow-external-apps=true for 1-click)."
+        }
+    }
+}
+
+object PeanutsPrChecklist {
+    val items = listOf(
+        "Played 10+ minutes on a named Turnip driver (never 27.0.0-R3) + tested Qualcomm system driver",
+        "Verified game speed & measured median + slowest frame time for tested FPS cap(s)",
+        "Tested Save -> Quit -> Reload",
+        "Collected vk_pipelines.keys (zipped for GitHub; never attach or commit vk_prewarm.bin)",
+        "Included shader_files.tsv & verified non-zero shaders",
+        "Exported Turnip + Qualcomm logs via Settings -> Share log",
+        "PR targets dev (never main) and only touches dm/games/<TID>/ + dm/games/README.md",
+    )
+}

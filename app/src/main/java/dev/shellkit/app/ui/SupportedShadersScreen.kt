@@ -127,7 +127,7 @@ fun SupportedShadersScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Target ABI: Peanuts Native 0.3.0-core.1.5+ (shader_chain = 2, .pnk/1). Works directly on .nsp, .xci (with prod.keys), and .nup dumps.",
+                                text = "Target: Peanuts Native dm/games/<TID> profiles (game.tsv + shader_*.tsv + shader_files.tsv). Works directly on .nsp and .xci dumps with prod.keys.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )

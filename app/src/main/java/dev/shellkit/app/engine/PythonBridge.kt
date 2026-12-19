@@ -56,6 +56,7 @@ object PythonBridge {
         toolPacksDir: String,
         activeToolPacks: List<String>,
         progressListener: ShaderSplitProgressListener? = null,
+        workerCount: Int = 1,
     ): Result<ShaderExtractResult> {
         if (!ensureStarted(context)) {
             return Result.failure(IllegalStateException("Built-in Python runtime could not be started."))
@@ -76,6 +77,7 @@ object PythonBridge {
                     toolPacksDir,
                     activeJson,
                     progressListener,
+                    workerCount,
                 )
                 .toString()
             val obj = JSONObject(raw)
@@ -87,7 +89,7 @@ object PythonBridge {
             }
             val count = obj.optInt("shader_count", 0)
             if (count <= 0) {
-                val baseErr = "0 shaders were extracted; refusing to build an incomplete .pnk."
+                val baseErr = "0 shaders were extracted; refusing to export an empty profile."
                 val fullErr = if (splitLog.isNotEmpty()) "$baseErr\n\n--- shader_split log ---\n$splitLog" else baseErr
                 throw IllegalStateException(fullErr)
             }
@@ -98,6 +100,7 @@ object PythonBridge {
                 shaderFactsTsv = obj.optString("shader_facts_tsv", "").ifBlank { null },
                 shaderPairsTsv = obj.optString("shader_pairs_tsv", "").ifBlank { null },
                 psoPairsTsv = obj.optString("pso_pairs_tsv", "").ifBlank { null },
+                shaderFilesTsv = obj.optString("shader_files_tsv", "").ifBlank { null },
                 isRealExtraction = true,
             )
         }

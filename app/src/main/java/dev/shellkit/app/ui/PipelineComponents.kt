@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +75,7 @@ fun AnimatedPipelineDeck(
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
     onReportGameIssue: () -> Unit = {},
+    onPushInTermux: (String, String?) -> Unit = { _, _ -> },
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.steps.forEachIndexed { index, step ->
@@ -85,10 +87,16 @@ fun AnimatedPipelineDeck(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
-            state.completedPnkName?.let { pnkName ->
+            state.completedPnkName?.let { profileName ->
                 CompletedKitCard(
-                    fileName = pnkName,
-                    onShare = { onShareCompletedPnk(pnkName) },
+                    fileName = profileName,
+                    titleId = state.completedTitleId,
+                    exportDir = state.completedExportDir,
+                    onShare = { onShareCompletedPnk(profileName) },
+                    onPushInTermux = {
+                        val tid = state.completedTitleId ?: profileName.substringBefore("-")
+                        onPushInTermux(tid, state.completedExportDir)
+                    },
                     onOpenHistory = onOpenHistory,
                     onPickNextGame = onPickNextGame,
                     onReportGameIssue = onReportGameIssue,
@@ -131,7 +139,10 @@ fun AnimatedPipelineDeck(
 @Composable
 private fun CompletedKitCard(
     fileName: String,
+    titleId: String?,
+    exportDir: String?,
     onShare: () -> Unit,
+    onPushInTermux: () -> Unit,
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
     onReportGameIssue: () -> Unit = {},
@@ -155,7 +166,7 @@ private fun CompletedKitCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Verified .pnk File Ready",
+                    text = "Verified Game Profile Ready",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = cs.onSurface,
@@ -163,23 +174,37 @@ private fun CompletedKitCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "$fileName saved to History. Import it in Peanuts Native, or share it below.",
+                text = if (!exportDir.isNullOrBlank()) "$fileName saved. Flat TSVs exported to $exportDir" else "$fileName saved to History. Push via Termux or share the PR-ready .zip below.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onShare,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = cs.primary,
-                    contentColor = cs.onPrimary,
-                ),
-                shape = RoundedCornerShape(10.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Share .pnk File", fontWeight = FontWeight.SemiBold)
+                Button(
+                    onClick = onPushInTermux,
+                    modifier = Modifier.weight(1.15f).height(44.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Push in Termux", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onShare,
+                    modifier = Modifier.weight(0.85f).height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Share .zip", maxLines = 1)
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(

@@ -12,6 +12,7 @@ data class ShaderExtractResult(
     val shaderFactsTsv: String? = null,
     val shaderPairsTsv: String? = null,
     val psoPairsTsv: String? = null,
+    val shaderFilesTsv: String? = null,
     val isRealExtraction: Boolean = false,
 )
 
