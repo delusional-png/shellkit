@@ -38,6 +38,7 @@ import dev.shellkit.app.data.PrewarmKeysInfo
 import dev.shellkit.app.data.PrewarmKeysTool
 import dev.shellkit.app.data.ProfileInspectReport
 import dev.shellkit.app.data.ProfileInspector
+import dev.shellkit.app.data.ShaderFormatPreflight
 import dev.shellkit.app.data.TermuxHandoff
 import dev.shellkit.app.data.UpstreamProfileClient
 import dev.shellkit.app.data.UpstreamSearchResult
@@ -117,6 +118,8 @@ class MainActivity : ComponentActivity() {
     private var cachedVerifiedReport: IntegrityReport? = null
     private var lastBuiltDumpKey by mutableStateOf<String?>(null)
     private var workerCount by mutableStateOf(2)
+    private var verifyIntegrityBeforeExtract by mutableStateOf(true)
+    private var autoBuildTestApk by mutableStateOf(true)
     private var upstreamGameTsv by mutableStateOf<String?>(null)
     private var upstreamGameTid by mutableStateOf<String?>(null)
     private var upstreamProfileStatus by mutableStateOf<String?>(null)
@@ -362,6 +365,8 @@ class MainActivity : ComponentActivity() {
 
         autoCleanCache = prefs.getBoolean("auto_clean_cache", true)
         workerCount = prefs.getInt("worker_count", 2).coerceIn(1, 4)
+        verifyIntegrityBeforeExtract = prefs.getBoolean("verify_integrity_before_extract", true)
+        autoBuildTestApk = prefs.getBoolean("auto_build_test_apk", true)
         forkRepo = prefs.getString("fork_repo", TermuxHandoff.DEFAULT_FORK_REPO)?.trim().orEmpty().ifEmpty { TermuxHandoff.DEFAULT_FORK_REPO }
         showTour = !prefs.getBoolean("tour_completed", false)
         keyStatus = keyVault.status()
@@ -595,6 +600,16 @@ class MainActivity : ComponentActivity() {
                     profileInspectReport = profileInspectReport,
                     onPickProfileZip = { pickProfileZipLauncher.launch(arrayOf("*/*")) },
                     onCopyAiFixPrompt = { copyAiFixPrompt() },
+                    verifyIntegrityBeforeExtract = verifyIntegrityBeforeExtract,
+                    onToggleVerifyIntegrity = { enabled ->
+                        verifyIntegrityBeforeExtract = enabled
+                        prefs.edit().putBoolean("verify_integrity_before_extract", enabled).apply()
+                    },
+                    autoBuildTestApk = autoBuildTestApk,
+                    onToggleAutoBuildTestApk = { enabled ->
+                        autoBuildTestApk = enabled
+                        prefs.edit().putBoolean("auto_build_test_apk", enabled).apply()
+                    },
                 )
             }
         }
@@ -735,7 +750,12 @@ class MainActivity : ComponentActivity() {
             var ncaNames: List<String> = emptyList()
 
             val priorIntegrity = if (!verifyOnly && verifiedDumpKey == fp) cachedVerifiedReport else null
-            if (startAfter < 0 && priorIntegrity != null) {
+            if (startAfter < 0 && !verifyOnly && !verifyIntegrityBeforeExtract) {
+                val skipMsg = "Skipped integrity check (optional setting)"
+                steps[0] = steps[0].copy(status = StepStatus.COMPLETED, detail = skipMsg, progress = null, durationMs = 0L)
+                appendLog(LogLevel.INFO, "integrity", skipMsg)
+                pipelineState = pipelineState.copy(steps = steps.toList())
+            } else if (startAfter < 0 && priorIntegrity != null) {
                 dumpFormat = priorIntegrity.format
                 detectedTitleId = priorIntegrity.detectedTitleId
                 ncaNames = priorIntegrity.ncaResults.map { it.name }
@@ -1025,7 +1045,13 @@ class MainActivity : ComponentActivity() {
                     return QueueItemStatus.UNSUPPORTED
                 }
 
-                val surveyMsg = "Engine: ${computed.engineFamily} | TitleID: $resolvedTid | Version: ${computed.gameVersion}"
+                val preflight = ShaderFormatPreflight.check(allRomfs, computed.engineFamily)
+                val surveyMsg = "${preflight.label} | TitleID: $resolvedTid | Version: ${computed.gameVersion}"
+                if (!preflight.likelySupported) {
+                    appendLog(LogLevel.WARN, "preflight", "Pre-check warning: ${preflight.label}")
+                } else {
+                    appendLog(LogLevel.INFO, "preflight", "Pre-check OK: ${preflight.label} (${preflight.matchedReader})")
+                }
                 steps[2] = steps[2].copy(status = StepStatus.COMPLETED, detail = surveyMsg, durationMs = dur2)
                 appendLog(LogLevel.INFO, "survey", surveyMsg)
                 pipelineState = pipelineState.copy(steps = steps.toList())
@@ -1521,6 +1547,7 @@ class MainActivity : ComponentActivity() {
             titleId = titleId,
             exportFolderOnSdcard = folder,
             forkRepo = forkRepo.trim().ifEmpty { TermuxHandoff.DEFAULT_FORK_REPO },
+            autoBuildTestApk = autoBuildTestApk,
         )
         statusBanner = msg
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

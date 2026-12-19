@@ -209,6 +209,10 @@ fun ShellKitApp(
     profileInspectReport: ProfileInspectReport? = null,
     onPickProfileZip: () -> Unit = {},
     onCopyAiFixPrompt: () -> Unit = {},
+    verifyIntegrityBeforeExtract: Boolean = true,
+    onToggleVerifyIntegrity: (Boolean) -> Unit = {},
+    autoBuildTestApk: Boolean = true,
+    onToggleAutoBuildTestApk: (Boolean) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
@@ -327,6 +331,8 @@ fun ShellKitApp(
                             onClearUpstreamProfile = onClearUpstreamProfile,
                             onPushInTermux = onPushInTermux,
                             onCopyAiFixPrompt = onCopyAiFixPrompt,
+                            verifyIntegrityBeforeExtract = verifyIntegrityBeforeExtract,
+                            onToggleVerifyIntegrity = onToggleVerifyIntegrity,
                         )
                         AppTab.HISTORY -> HistoryScreen(
                             entries = historyEntries,
@@ -370,6 +376,8 @@ fun ShellKitApp(
                             onClearAllCache = onClearAllCache,
                             forkRepo = forkRepo,
                             onForkRepoChange = onForkRepoChange,
+                            autoBuildTestApk = autoBuildTestApk,
+                            onToggleAutoBuildTestApk = onToggleAutoBuildTestApk,
                         )
                     }
                 }
@@ -421,6 +429,8 @@ private fun BuildScreen(
     onClearUpstreamProfile: () -> Unit = {},
     onPushInTermux: (String, String?) -> Unit = { _, _ -> },
     onCopyAiFixPrompt: () -> Unit = {},
+    verifyIntegrityBeforeExtract: Boolean = true,
+    onToggleVerifyIntegrity: (Boolean) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -622,6 +632,37 @@ private fun BuildScreen(
                             Text("Clear")
                         }
                     }
+                }
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Verify ROM Integrity (Recommended)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Text(
+                            if (verifyIntegrityBeforeExtract) "Checks NCA SHA-256 before extracting to catch corrupt dumps." else "Skipped during extraction (faster on large trusted dumps).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = verifyIntegrityBeforeExtract,
+                        onCheckedChange = onToggleVerifyIntegrity,
+                        enabled = !pipeline.isRunning,
+                    )
                 }
             }
 
@@ -1021,6 +1062,8 @@ private fun StorageScreen(
     onClearAllCache: () -> Unit,
     forkRepo: String = "delusional-png/peanuts-native-stray",
     onForkRepoChange: (String) -> Unit = {},
+    autoBuildTestApk: Boolean = true,
+    onToggleAutoBuildTestApk: (Boolean) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val shellkitUsedBytes = storage.totalCacheBytes + storage.totalExportedBytes
@@ -1068,6 +1111,29 @@ private fun StorageScreen(
                         label = { Text("owner/repo") },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Auto-trigger Peanuts Test APK build",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                "Runs build-test-apk.yml on apk-builder right after Termux pushes your branch.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = autoBuildTestApk,
+                            onCheckedChange = onToggleAutoBuildTestApk,
+                        )
+                    }
                 }
             }
         }

@@ -127,7 +127,7 @@ object PnkPacker {
             )
         }
         val gameTsv = buildProvisionalGameTsv(spec)
-        val prefix = "dm/games/$titleId"
+        val prefix = "games/$titleId"
         val files = linkedMapOf<String, ByteArray>()
         files["game.tsv"] = gameTsv.toByteArray(Charsets.UTF_8)
         files["shader_map.tsv"] = normalizedShaders.toByteArray(Charsets.UTF_8)

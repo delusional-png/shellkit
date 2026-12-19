@@ -113,12 +113,15 @@ object UpstreamProfileClient {
             return Triple(cCat, cRel, null)
         }
         val (rootReadme, err1) = fetchRepoFile("README.md")
-        val (gamesReadme, err2) = fetchRepoFile("dm/games/README.md")
+        val (gamesReadmeNew, err2) = fetchRepoFile("games/README.md")
+        val (gamesReadmeOld, err3) = if (gamesReadmeNew.isNullOrBlank()) fetchRepoFile("dm/games/README.md") else (null to null)
         val combined = buildString {
             if (!rootReadme.isNullOrBlank()) appendLine(rootReadme)
-            if (!gamesReadme.isNullOrBlank()) appendLine(gamesReadme)
+            if (!gamesReadmeNew.isNullOrBlank()) appendLine(gamesReadmeNew)
+            if (!gamesReadmeOld.isNullOrBlank()) appendLine(gamesReadmeOld)
         }
-        val (relRaw, _) = fetchRepoFile("peanuts/release-titles.txt")
+        val (relNew, _) = fetchRepoFile("release-titles.txt")
+        val (relRaw, _) = if (!relNew.isNullOrBlank()) (relNew to null) else fetchRepoFile("peanuts/release-titles.txt")
         val rel = relRaw.orEmpty().uppercase(Locale.US)
         if (combined.isNotBlank()) {
             cachedCatalog = combined
@@ -126,14 +129,15 @@ object UpstreamProfileClient {
             cacheTimestampMs = now
             return Triple(combined, rel, null)
         }
-        return Triple("", rel, err1 ?: err2 ?: "network unavailable")
+        return Triple("", rel, err1 ?: err2 ?: err3 ?: "network unavailable")
     }
 
     fun fetchExistingGameTsv(titleId: String): String? {
         val tid = titleId.trim().uppercase(Locale.US)
         if (!Regex("^[0-9A-F]{16}$").matches(tid)) return null
         return runCatching {
-            val (text, _) = fetchRepoFile("dm/games/$tid/game.tsv")
+            val (tNew, _) = fetchRepoFile("games/$tid/game.tsv")
+            val text = if (!tNew.isNullOrBlank()) tNew else fetchRepoFile("dm/games/$tid/game.tsv").first
             text?.takeIf { it.contains("title_id\t") || it.contains("build\t") }
         }.getOrNull()
     }
@@ -534,36 +538,95 @@ object ProfileInspector {
     }
 }
 
+data class FormatPreflightResult(
+    val likelySupported: Boolean,
+    val label: String,
+    val matchedReader: String,
+)
+
+object ShaderFormatPreflight {
+    private val KNOWN_RULES: List<Triple<String, String, (String) -> Boolean>> = listOf(
+        Triple("Unreal Engine (.pak / IoStore)", "uepak / iostore", { p -> p.endsWith(".pak") || p.endsWith(".utoc") || p.endsWith(".ucas") }),
+        Triple("Unity (assets / bundles)", "unity", { p -> p.endsWith(".assets") || p.endsWith(".bundle") || p.endsWith(".ress") || p.contains("globalgamemanagers") || p.contains("sharedassets") || p.contains("unity default resources") }),
+        Triple("Nintendo NVN / BNSH / SARC", "bnsh / sarc", { p -> p.endsWith(".bnsh") || p.endsWith(".bfsha") || p.endsWith(".sarc") || p.endsWith(".szs") || p.endsWith(".bfres") || p.endsWith(".zs") }),
+        Triple("Crystal Dynamics (.tiger)", "ssr_tiger", { p -> p.endsWith(".tiger") }),
+        Triple("CRI Middleware (.cpk)", "ssr_cpk", { p -> p.endsWith(".cpk") }),
+        Triple("Telltale (.ttarch2)", "ttarch2", { p -> p.endsWith(".ttarch2") }),
+        Triple("Yacht Club (.yc)", "ycd", { p -> p.endsWith(".yc") }),
+        Triple("Capcom (.arc)", "ssr_arc", { p -> p.endsWith(".arc") }),
+        Triple("Godot (.pck)", "ssr_godot", { p -> p.endsWith(".pck") }),
+        Triple("GameMaker (data.win)", "ssr_gamemaker", { p -> p.endsWith("data.win") || p.endsWith("game.unx") }),
+        Triple("FNA / MonoGame (.xnb)", "ssr_xnb", { p -> p.endsWith(".xnb") }),
+        Triple("Raw NVN / GLSLC / SPIR-V", "nvn / spv", { p -> p.endsWith(".spv") || p.endsWith(".nvn") || p.endsWith(".shbin") || p.endsWith(".glsl") }),
+    )
+
+    fun check(romfsEntries: List<String>, engineFamily: String): FormatPreflightResult {
+        val lower = romfsEntries.map { it.lowercase(Locale.US) }
+        for ((label, reader, pred) in KNOWN_RULES) {
+            if (lower.any(pred)) {
+                return FormatPreflightResult(true, "Supported: $label", reader)
+            }
+        }
+        val ef = engineFamily.trim().lowercase(Locale.US)
+        if (ef.isNotEmpty() && ef != "auto" && ef != "unknown") {
+            return FormatPreflightResult(true, "Supported: $engineFamily", ef)
+        }
+        val topExt = lower.mapNotNull { p ->
+            val name = p.substringAfterLast('/')
+            if ('.' in name) "." + name.substringAfterLast('.') else null
+        }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "(no extensions)"
+        return FormatPreflightResult(
+            likelySupported = false,
+            label = "Unrecognized container ($topExt) — scanning with 49 built-in readers",
+            matchedReader = "auto-scan",
+        )
+    }
+}
+
 object TermuxHandoff {
     const val DEFAULT_FORK_REPO = "delusional-png/peanuts-native-stray"
     const val DEFAULT_UPSTREAM_BRANCH = "dev"
+    const val DEFAULT_BUILDER_BRANCH = "apk-builder"
+    const val DEFAULT_WORKFLOW_FILE = "build-test-apk.yml"
 
     fun buildPushCommand(
         titleId: String,
         exportFolderOnSdcard: String,
         forkRepo: String = DEFAULT_FORK_REPO,
         upstreamBranch: String = DEFAULT_UPSTREAM_BRANCH,
+        autoBuildTestApk: Boolean = true,
     ): String {
         val tid = titleId.trim().uppercase(Locale.US)
         val tidLow = tid.lowercase(Locale.US)
         val branch = "new-game-$tidLow"
-        return listOf(
+        val steps = mutableListOf(
+            "test -s \"$exportFolderOnSdcard/game.tsv\"",
+            "test \$(wc -l < \"$exportFolderOnSdcard/shader_map.tsv\") -ge 2",
             "gh auth setup-git",
             "(gh repo sync \"$forkRepo\" -b \"$upstreamBranch\" || true)",
             "rm -rf ~/shellkit-push",
             "git clone --depth 1 -b \"$upstreamBranch\" \"https://github.com/$forkRepo.git\" ~/shellkit-push",
             "cd ~/shellkit-push",
             "git checkout -B \"$branch\"",
-            "mkdir -p \"dm/games/$tid\"",
-            "cp \"$exportFolderOnSdcard\"/*.tsv \"dm/games/$tid/\"",
-            "rm -f \"dm/games/$tid/vk_prewarm.bin\"",
-            "git add \"dm/games/$tid/\"",
+            "PROF_DIR=\$([ -d games ] && echo games || echo dm/games)",
+            "mkdir -p \"\$PROF_DIR/$tid\"",
+            "cp \"$exportFolderOnSdcard\"/*.tsv \"\$PROF_DIR/$tid/\"",
+            "rm -f \"\$PROF_DIR/$tid/vk_prewarm.bin\"",
+            "git add \"\$PROF_DIR/$tid/\"",
+            "test -z \"\$(git diff --cached --name-only | grep -v \"^\$PROF_DIR/$tid/\")\"",
             "(git commit -m \"Add profile for $tid\" || true)",
             "git push -u origin \"$branch\" --force",
             "cd ~",
             "rm -rf ~/shellkit-push",
-            "echo \"PUSHED $branch TO $forkRepo!\"",
-        ).joinToString(" && ")
+        )
+        if (autoBuildTestApk) {
+            steps.add(
+                "(gh workflow run $DEFAULT_WORKFLOW_FILE --repo \"$forkRepo\" --ref $DEFAULT_BUILDER_BRANCH -f branch=\"$branch\" -f title_id=\"$tid\" -f app_label=\"Peanuts Test\" && echo \"PUSHED $branch & STARTED TEST APK BUILD!\" || echo \"PUSHED $branch (workflow trigger skipped — check $DEFAULT_BUILDER_BRANCH branch)\")"
+            )
+        } else {
+            steps.add("echo \"PUSHED $branch TO $forkRepo!\"")
+        }
+        return steps.joinToString(" && ")
     }
 
     fun launchOrCopy(
@@ -571,8 +634,9 @@ object TermuxHandoff {
         titleId: String,
         exportFolderOnSdcard: String,
         forkRepo: String = DEFAULT_FORK_REPO,
+        autoBuildTestApk: Boolean = true,
     ): Pair<Boolean, String> {
-        val cmd = buildPushCommand(titleId, exportFolderOnSdcard, forkRepo)
+        val cmd = buildPushCommand(titleId, exportFolderOnSdcard, forkRepo, DEFAULT_UPSTREAM_BRANCH, autoBuildTestApk)
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("ShellKit Termux Push", cmd))
 
@@ -582,7 +646,7 @@ object TermuxHandoff {
         }.getOrDefault(false)
 
         if (!isTermuxInstalled) {
-            return false to "Termux not installed — push command copied to clipboard."
+            return false to "Termux not installed — PR-checked push command copied to clipboard."
         }
 
         return runCatching {
@@ -599,9 +663,9 @@ object TermuxHandoff {
             } else {
                 context.startService(intent)
             }
-            true to "Sent push command to Termux (also copied to clipboard)."
+            true to "Sent PR-checked push command to Termux (also copied to clipboard)."
         }.getOrElse {
-            false to "Command copied to clipboard! Paste in Termux (enable allow-external-apps=true for 1-click)."
+            false to "PR-checked command copied to clipboard! Paste in Termux (enable allow-external-apps=true for 1-click)."
         }
     }
 }
