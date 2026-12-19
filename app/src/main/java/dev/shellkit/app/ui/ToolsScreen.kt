@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -56,6 +57,8 @@ import dev.shellkit.app.data.KeyVaultStatus
 import dev.shellkit.app.data.ToolPackInfo
 import dev.shellkit.app.data.ToolPackManager
 import dev.shellkit.app.data.formatBytes
+import dev.shellkit.app.engine.PnkInspectionReport
+import dev.shellkit.app.ui.theme.shellKitErrorAccent
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
 @Composable
@@ -74,6 +77,9 @@ fun ToolsScreen(
     onDeletePack: (String) -> Unit,
     onDeleteRecipe: (String) -> Unit,
     onResetToBuiltIn: () -> Unit,
+    pnkInspection: PnkInspectionReport?,
+    onInspectPnk: () -> Unit,
+    onDismissPnkInspection: () -> Unit,
     onReplayTour: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -93,6 +99,26 @@ fun ToolsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                repoInput = "davdxpx/peanuts-native"
+                                branchInput = "core-v2"
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text("davdxpx core-v2")
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                repoInput = "igawa6/peanuts-native"
+                                branchInput = "dev"
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text("igawa6 dev")
+                        }
+                    }
                     OutlinedTextField(
                         value = repoInput,
                         onValueChange = { repoInput = it },
@@ -123,6 +149,43 @@ fun ToolsScreen(
             dismissButton = {
                 TextButton(onClick = { showUpdateDialog = false }) {
                     Text("Cancel")
+                }
+            },
+        )
+    }
+
+    pnkInspection?.let { rep ->
+        val errAccent = shellKitErrorAccent()
+        AlertDialog(
+            onDismissRequest = onDismissPnkInspection,
+            title = { Text("Kit Inspector: ${rep.fileName}", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = rep.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (rep.fastOozSplitReady) successColor else errAccent,
+                    )
+                    Text("Game: ${rep.gameName}", style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                    Text("Title ID: ${rep.titleId}  |  Version: ${rep.gameVersion}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text("Engine: ${rep.engineFamily}  |  Files: ${rep.entryCount}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text("Shaders indexed: ${rep.shaderRowCount}", style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                    Text(
+                        text = "Modules: ${if (rep.exefsModules.isEmpty()) "None" else rep.exefsModules.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Tables: shader_map=${if (rep.hasProfileShaderMap) "Yes" else "No"}, facts=${if (rep.hasShaderFacts) "Yes" else "No"}, pairs=${if (rep.hasShaderPairs) "Yes" else "No"}, pso=${if (rep.hasPsoPairs) "Yes" else "No"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = onDismissPnkInspection) {
+                    Text("Close")
                 }
             },
         )
@@ -255,6 +318,51 @@ fun ToolsScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Import Recipe")
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = ".pnk Kit Inspector",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Text(
+                            text = "Open any .pnk file to verify shader count, modules, and Peanuts Native fast-split readiness.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = onInspectPnk,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Inspect", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

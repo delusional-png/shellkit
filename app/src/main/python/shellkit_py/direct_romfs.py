@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 
 class _SessionRawFile(io.RawIOBase):
+    copies_on_fileno = True
     def __init__(self, session, rel_path: str, size: int):
         self._session = session
         self._rel_path = rel_path

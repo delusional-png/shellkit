@@ -85,6 +85,9 @@ import dev.shellkit.app.data.StorageSnapshot
 import dev.shellkit.app.data.ToolPackInfo
 import dev.shellkit.app.data.UnsupportedReportInput
 import dev.shellkit.app.data.formatBytes
+import dev.shellkit.app.engine.DumpInspector
+import dev.shellkit.app.engine.PnkInspectionReport
+import dev.shellkit.app.ui.theme.shellKitErrorAccent
 import dev.shellkit.app.ui.theme.ShellKitColors
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
@@ -167,6 +170,10 @@ fun ShellKitApp(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
+    onOpenInPeanutsNative: (String) -> Unit,
+    pnkInspection: PnkInspectionReport?,
+    onInspectPnk: () -> Unit,
+    onDismissPnkInspection: () -> Unit,
     onDeleteHistoryEntry: (BuildHistoryEntry) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -278,6 +285,7 @@ fun ShellKitApp(
                             onRequestSupport = onRequestSupport,
                             onCopyReport = onCopyReport,
                             onShareCompletedPnk = onShareCompletedPnk,
+                            onOpenInPeanutsNative = onOpenInPeanutsNative,
                         )
                         AppTab.HISTORY -> HistoryScreen(
                             entries = historyEntries,
@@ -303,6 +311,9 @@ fun ShellKitApp(
                             onDeletePack = onDeleteToolPack,
                             onDeleteRecipe = onDeleteRecipe,
                             onResetToBuiltIn = onResetToolPacks,
+                            pnkInspection = pnkInspection,
+                            onInspectPnk = onInspectPnk,
+                            onDismissPnkInspection = onDismissPnkInspection,
                             onReplayTour = onReplayTour,
                         )
                         AppTab.STORAGE -> StorageScreen(
@@ -444,6 +455,17 @@ private fun BuildScreen(
                         secondaryLabel = "Batch Queue",
                         onSecondary = onPickBatchQueue,
                     )
+                    val updateMatchNote: Pair<String, Boolean>? = if (baseDump != null && updateDump != null) {
+                        val baseTid = DumpInspector.extractTitleIdFromText(baseDump.displayName)
+                        val updTid = DumpInspector.extractTitleIdFromText(updateDump.displayName)
+                        when {
+                            baseTid != null && updTid != null && baseTid.take(13) == updTid.take(13) ->
+                                "Matched to Base Title ID ($baseTid)" to true
+                            baseTid != null && updTid != null ->
+                                "Title ID mismatch: Base $baseTid vs Update $updTid" to false
+                            else -> null
+                        }
+                    } else null
                     DumpPickerCard(
                         modifier = Modifier.weight(1f),
                         title = "Update File (Optional)",
@@ -451,6 +473,7 @@ private fun BuildScreen(
                         selected = updateDump,
                         onPick = onPickUpdateDump,
                         onClear = if (updateDump != null) onClearUpdateDump else null,
+                        matchNote = updateMatchNote,
                     )
                 }
             } else {
@@ -465,6 +488,17 @@ private fun BuildScreen(
                         secondaryLabel = "Batch Queue",
                         onSecondary = onPickBatchQueue,
                     )
+                    val updateMatchNote: Pair<String, Boolean>? = if (baseDump != null && updateDump != null) {
+                        val baseTid = DumpInspector.extractTitleIdFromText(baseDump.displayName)
+                        val updTid = DumpInspector.extractTitleIdFromText(updateDump.displayName)
+                        when {
+                            baseTid != null && updTid != null && baseTid.take(13) == updTid.take(13) ->
+                                "Matched to Base Title ID ($baseTid)" to true
+                            baseTid != null && updTid != null ->
+                                "Title ID mismatch: Base $baseTid vs Update $updTid" to false
+                            else -> null
+                        }
+                    } else null
                     DumpPickerCard(
                         modifier = Modifier.fillMaxWidth(),
                         title = "Update File (Optional)",
@@ -472,6 +506,7 @@ private fun BuildScreen(
                         selected = updateDump,
                         onPick = onPickUpdateDump,
                         onClear = if (updateDump != null) onClearUpdateDump else null,
+                        matchNote = updateMatchNote,
                     )
                 }
             }
@@ -549,6 +584,7 @@ private fun BuildScreen(
                 onRequestSupport = onRequestSupport,
                 onCopyReport = onCopyReport,
                 onShareCompletedPnk = onShareCompletedPnk,
+                onOpenInPeanutsNative = onOpenInPeanutsNative,
                 onOpenHistory = onOpenHistory,
                 onPickNextGame = onPickBaseDump,
             )
@@ -740,6 +776,7 @@ private fun DumpPickerCard(
     onClear: (() -> Unit)?,
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
+    matchNote: Pair<String, Boolean>? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
@@ -777,10 +814,29 @@ private fun DumpPickerCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (matchNote != null) {
+                val (noteText, isMatch) = matchNote
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = noteText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isMatch) successColor else shellKitErrorAccent(),
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onPick, shape = RoundedCornerShape(10.dp)) {
-                    Text(if (selected != null) "Change File" else "Select File")
+                Button(
+                    onClick = onPick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (selected != null) "Change File" else "Select File", fontWeight = FontWeight.SemiBold)
                 }
                 if (secondaryLabel != null && onSecondary != null) {
                     OutlinedButton(onClick = onSecondary, shape = RoundedCornerShape(10.dp)) {

@@ -2,7 +2,9 @@ import ctypes
 import importlib
 import importlib.abc
 import importlib.util
+import io
 import json
+import re
 import os
 import pathlib
 import sys
@@ -223,6 +225,55 @@ def _count_shader_rows(tsv_text: str) -> int:
     return count
 
 
+class _LiveLogStream(io.TextIOBase):
+    def __init__(self, sink_list, progress_cb=None):
+        self._sink = sink_list
+        self._cb = progress_cb
+        self._buf = ""
+        self._prog_re = re.compile(r"progress:\s*(\d+)\s*/\s*(\d+)")
+        self._ue_re = re.compile(r"ue:\s*decoded\s*([\d,]+)\s*of\s*([\d,]+)")
+
+    def write(self, s):
+        if not s:
+            return 0
+        self._buf += s
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            self._handle_line(line.strip())
+        return len(s)
+
+    def flush(self):
+        if self._buf.strip():
+            self._handle_line(self._buf.strip())
+            self._buf = ""
+
+    def _handle_line(self, line: str):
+        if not line:
+            return
+        if len(self._sink) < 120:
+            self._sink.append(line)
+        if self._cb is None:
+            return
+        try:
+            pct = -1.0
+            m = self._prog_re.search(line)
+            if m:
+                cur, tot = int(m.group(1)), max(1, int(m.group(2)))
+                pct = min(0.95, 0.25 + 0.70 * (cur / tot))
+            else:
+                m2 = self._ue_re.search(line)
+                if m2:
+                    cur = int(m2.group(1).replace(",", ""))
+                    tot = max(1, int(m2.group(2).replace(",", "")))
+                    pct = min(0.90, 0.20 + 0.65 * (cur / tot))
+                elif line.startswith("stage: "):
+                    pct = -1.0
+            if line.startswith(("stage:", "progress:", "ue:", "split:", "shaders:", "[RED]")):
+                self._cb.onProgress(float(pct), line[:160])
+        except Exception:
+            pass
+
+
 def run_real_shader_split(
     romfs_session,
     main_nso_path: str,
@@ -232,6 +283,7 @@ def run_real_shader_split(
     native_lib_dir: str,
     tool_packs_dir: str,
     active_ids_json: str,
+    progress_cb=None,
 ) -> str:
     """Runs Peanuts Native's real shader_split.py in-process with arm64-v8a libunoodle.so."""
     try:
@@ -301,6 +353,7 @@ def run_real_shader_split(
 
     # 2. Hook in-process libunoodle.so across shader_split, uepak, ue_ondevice, and ooz_split.
     orig_oodle_ask = shader_split.oodle_ask
+    orig_oodle_said = shader_split.oodle_said
     orig_oodle_host = uepak.OodleHost
     orig_dev_oodle = ue_ondevice.DeviceOodle
     orig_ooz_worker = ue_ondevice.OozWorker
@@ -332,6 +385,7 @@ def run_real_shader_split(
 
     if unoodle_lib is not None:
         shader_split.oodle_ask = _shellkit_oodle_ask
+        shader_split.oodle_said = lambda: ""
         uepak.OodleHost = _InProcessOodleHost
         ue_ondevice.DeviceOodle = _InProcessOodleHost
         ue_ondevice.OozWorker = _InProcessOodleHost
@@ -347,7 +401,12 @@ def run_real_shader_split(
     pso_path = out_dir / "pso_pairs.tsv"
 
     orig_argv = list(sys.argv)
+    orig_stdout, orig_stderr = sys.stdout, sys.stderr
+    captured_lines = []
+    live_stream = _LiveLogStream(captured_lines, progress_cb=progress_cb)
     try:
+        sys.stdout = live_stream
+        sys.stderr = live_stream
         sys.argv = [
             "shader_split.py",
             session_token,
@@ -360,24 +419,32 @@ def run_real_shader_split(
         ]
         shader_split.main()
     except SystemExit as se:
+        live_stream.flush()
         code = se.code if isinstance(se.code, int) else 1
         if code != 0:
+            msg = str(se.code) if isinstance(se.code, str) and se.code else f"shader_split exited with code {code}"
             return json.dumps({
                 "ok": False,
-                "error": f"shader_split exited with code {code}",
+                "error": msg,
+                "split_log": "\n".join(captured_lines[-30:]),
                 "unoodle": unoodle_info(native_lib_dir),
             })
     except Exception as exc:
+        live_stream.flush()
         return json.dumps({
             "ok": False,
             "error": f"{type(exc).__name__}: {exc}",
+            "split_log": "\n".join(captured_lines[-30:]),
             "traceback": traceback.format_exc()[-1500:],
             "unoodle": unoodle_info(native_lib_dir),
         })
     finally:
+        live_stream.flush()
+        sys.stdout, sys.stderr = orig_stdout, orig_stderr
         sys.argv = orig_argv
         romfs._resolve = orig_resolve
         shader_split.oodle_ask = orig_oodle_ask
+        shader_split.oodle_said = orig_oodle_said
         uepak.OodleHost = orig_oodle_host
         ue_ondevice.DeviceOodle = orig_dev_oodle
         ue_ondevice.OozWorker = orig_ooz_worker
@@ -397,7 +464,8 @@ def run_real_shader_split(
         return json.dumps({
             "ok": False,
             "shader_count": 0,
-            "error": "0 real shaders were extracted from this game's RomFS/ExeFS. ShellKit refuses to build an empty .pnk.",
+            "error": "0 shaders were extracted from this game's RomFS/ExeFS. ShellKit refuses to build an empty .pnk.",
+            "split_log": "\n".join(captured_lines[-30:]),
             "unoodle": unoodle_info(native_lib_dir),
         })
 
@@ -411,7 +479,8 @@ def run_real_shader_split(
         "shader_pairs_tsv": shader_pairs,
         "pso_pairs_tsv": pso_pairs,
         "unoodle": unoodle_info(native_lib_dir),
-        "notes": f"Extracted {shader_count} real shaders via shader_split + {unoodle_info(native_lib_dir)}{override_note}.",
+        "split_log": "\n".join(captured_lines[-30:]),
+        "notes": f"Extracted {shader_count} shaders via shader_split + {unoodle_info(native_lib_dir)}{override_note}.",
     })
 
 

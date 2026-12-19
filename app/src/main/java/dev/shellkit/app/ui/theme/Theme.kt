@@ -68,6 +68,21 @@ fun shellKitSuccessColor(): Color {
 }
 
 @Composable
+fun shellKitErrorAccent(): Color {
+    return if (isSystemInDarkTheme()) Color(0xFFF43F5E) else Color(0xFFE11D48)
+}
+
+@Composable
+fun shellKitErrorSurface(): Color {
+    return if (isSystemInDarkTheme()) Color(0xFF261116) else Color(0xFFFFF1F2)
+}
+
+@Composable
+fun shellKitOnErrorSurface(): Color {
+    return if (isSystemInDarkTheme()) Color(0xFFFFE4E6) else Color(0xFF881337)
+}
+
+@Composable
 fun ShellKitTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,

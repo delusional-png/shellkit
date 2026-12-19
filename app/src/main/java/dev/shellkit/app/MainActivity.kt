@@ -45,10 +45,13 @@ import dev.shellkit.app.engine.DumpFormat
 import dev.shellkit.app.engine.DumpInspector
 import dev.shellkit.app.engine.NativeBridge
 import dev.shellkit.app.engine.PnkBuildSpec
+import dev.shellkit.app.engine.PnkInspectionReport
+import dev.shellkit.app.engine.PnkInspector
 import dev.shellkit.app.engine.PnkPacker
 import dev.shellkit.app.engine.PythonBridge
 import dev.shellkit.app.engine.ShaderExtractor
 import dev.shellkit.app.engine.ShaderExtractResult
+import dev.shellkit.app.engine.ShaderSplitProgressListener
 import dev.shellkit.app.engine.SurveyResult
 import dev.shellkit.app.engine.SwitchContainerReader
 import dev.shellkit.app.service.BuildForegroundService
@@ -96,6 +99,7 @@ class MainActivity : ComponentActivity() {
     private var autoCleanCache by mutableStateOf(true)
     private var showTour by mutableStateOf(false)
     private var statusBanner by mutableStateOf<String?>(null)
+    private var pnkInspection by mutableStateOf<PnkInspectionReport?>(null)
 
     private var verifiedDumpKey by mutableStateOf<String?>(null)
     private var lastBuiltDumpKey by mutableStateOf<String?>(null)
@@ -193,6 +197,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickPnkInspectLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val doc = DocumentFile.fromSingleUri(this, uri)
+            val name = doc?.name ?: (uri.lastPathSegment ?: "selected.pnk")
+            lifecycleScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { stream ->
+                            PnkInspector.inspect(name, stream)
+                        } ?: throw IllegalStateException("Could not open selected .pnk file.")
+                    }
+                }
+                res.fold(
+                    onSuccess = { report -> pnkInspection = report },
+                    onFailure = { err -> statusBanner = "Could not inspect $name: ${err.message ?: "invalid archive"}" }
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -223,6 +249,7 @@ class MainActivity : ComponentActivity() {
         keyStatus = keyVault.status()
         storageSnapshot = cacheTracker.scan()
         toolPacks = toolPackManager.listPacks()
+        extractorStatus = toolPackManager.upstreamExtractorStatus()
         recipes = recipeManager.listRecipes()
         historyEntries = historyStore.listEntries()
         pendingCheckpoint = checkpointStore.load()
@@ -365,6 +392,10 @@ class MainActivity : ComponentActivity() {
                         copyToClipboard("ShellKit Support Report", SupportReporter.buildSanitizedBody(report))
                     },
                     onShareCompletedPnk = { fileName -> shareExportedPnk(fileName) },
+                    onOpenInPeanutsNative = { fileName -> openInPeanutsNative(fileName) },
+                    pnkInspection = pnkInspection,
+                    onInspectPnk = { pickPnkInspectLauncher.launch(arrayOf("*/*")) },
+                    onDismissPnkInspection = { pnkInspection = null },
                     onDeleteHistoryEntry = { entry -> deleteHistoryEntry(entry) },
                 )
             }
@@ -815,8 +846,8 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     runOnUiThread {
                                         steps[3] = steps[3].copy(
-                                            progress = 0.35f,
-                                            detail = "Running real shader_split + arm64 unoodle Oodle decoder...",
+                                            progress = 0.25f,
+                                            detail = "Extracting shaders with shader_split + arm64 Oodle decoder...",
                                         )
                                         pipelineState = pipelineState.copy(steps = steps.toList())
                                     }
@@ -829,13 +860,28 @@ class MainActivity : ComponentActivity() {
                                         gameTsvContent = provisionalGameTsv,
                                         toolPacksDir = packsDir,
                                         activeToolPacks = activePackNames,
+                                        progressListener = object : ShaderSplitProgressListener {
+                                            override fun onProgress(pct: Float, message: String) {
+                                                val clean = message.trim()
+                                                if (clean.isNotEmpty()) {
+                                                    appendLog(LogLevel.INFO, "shader_split", clean)
+                                                }
+                                                runOnUiThread {
+                                                    steps[3] = steps[3].copy(
+                                                        progress = pct.coerceIn(0.25f, 0.98f),
+                                                        detail = clean.ifEmpty { "Extracting shaders..." },
+                                                    )
+                                                    pipelineState = pipelineState.copy(steps = steps.toList())
+                                                }
+                                            }
+                                        },
                                     )
                                 }
                             }
                         } ?: Result.failure(IllegalStateException("Could not open selected dump file."))
 
                         extracted.getOrElse { exc ->
-                            shaderExtractError = exc.message ?: "Real shader extraction failed."
+                            shaderExtractError = exc.message ?: "Shader extraction failed."
                             ShaderExtractor.emptyIndex(survey.engineFamily)
                         }
                     } finally {
@@ -871,7 +917,7 @@ class MainActivity : ComponentActivity() {
                 val err = shaderExtractError ?: if (survey.romfsMarker.isNullOrBlank()) {
                     "No verified RomFS marker found for this dump. Refusing to build an incomplete .pnk."
                 } else {
-                    "0 real shaders were extracted from this dump (${survey.engineFamily}). Refusing to build an incomplete .pnk."
+                    "0 shaders were extracted from this dump (${survey.engineFamily}). Refusing to build an incomplete .pnk."
                 }
                 steps[3] = steps[3].copy(
                     status = StepStatus.FAILED,
@@ -1072,6 +1118,49 @@ class MainActivity : ComponentActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(intent, "Open or Share $fileName"))
+    }
+
+    private fun openInPeanutsNative(fileName: String) {
+        val file = File(cacheTracker.dirFor(CacheCategory.EXPORTED_PNK), fileName)
+        if (!file.exists()) {
+            statusBanner = "Could not find $fileName in exported kits."
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val candidates = listOf("dev.peanuts.android.test", "dev.peanuts.android")
+        for (pkg in candidates) {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/octet-stream")
+                setPackage(pkg)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val openedView = runCatching {
+                grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startActivity(viewIntent)
+            }.isSuccess
+            if (openedView) return
+
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                setPackage(pkg)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val openedSend = runCatching {
+                grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startActivity(sendIntent)
+            }.isSuccess
+            if (openedSend) return
+        }
+        val fallback = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/octet-stream")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(fallback, "Open $fileName in Peanuts Native"))
+        }.onFailure {
+            shareExportedPnk(fileName)
+        }
     }
 
     private fun appendLog(level: LogLevel, tag: String, msg: String) {

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.shellkit.app.data.PipelineRunState
@@ -55,6 +57,9 @@ import dev.shellkit.app.data.PipelineStepState
 import dev.shellkit.app.data.StepStatus
 import dev.shellkit.app.data.SupportReporter
 import dev.shellkit.app.data.UnsupportedReportInput
+import dev.shellkit.app.ui.theme.shellKitErrorAccent
+import dev.shellkit.app.ui.theme.shellKitErrorSurface
+import dev.shellkit.app.ui.theme.shellKitOnErrorSurface
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
 @Composable
@@ -65,6 +70,7 @@ fun AnimatedPipelineDeck(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
+    onOpenInPeanutsNative: (String) -> Unit,
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
 ) {
@@ -81,6 +87,7 @@ fun AnimatedPipelineDeck(
             state.completedPnkName?.let { pnkName ->
                 CompletedKitCard(
                     fileName = pnkName,
+                    onOpenInPeanutsNative = { onOpenInPeanutsNative(pnkName) },
                     onShare = { onShareCompletedPnk(pnkName) },
                     onOpenHistory = onOpenHistory,
                     onPickNextGame = onPickNextGame,
@@ -122,6 +129,7 @@ fun AnimatedPipelineDeck(
 @Composable
 private fun CompletedKitCard(
     fileName: String,
+    onOpenInPeanutsNative: () -> Unit,
     onShare: () -> Unit,
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
@@ -158,25 +166,52 @@ private fun CompletedKitCard(
                 color = cs.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Button(
-                    onClick = onShare,
+                    onClick = onOpenInPeanutsNative,
+                    modifier = Modifier.weight(1f).height(44.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = cs.primary,
                         contentColor = cs.onPrimary,
                     ),
                     shape = RoundedCornerShape(10.dp),
                 ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open in Peanuts Native", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onShare,
+                    modifier = Modifier.height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Open / Share", fontWeight = FontWeight.SemiBold)
+                    Text("Share")
                 }
-                OutlinedButton(onClick = onOpenHistory, shape = RoundedCornerShape(10.dp)) {
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onOpenHistory,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("History")
                 }
-                OutlinedButton(onClick = onPickNextGame, shape = RoundedCornerShape(10.dp)) {
+                OutlinedButton(
+                    onClick = onPickNextGame,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
                     Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Next Game")
@@ -192,11 +227,14 @@ private fun FailureLogPromptCard(
     onShareLogs: () -> Unit,
     onCopyLogs: () -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme
+    val errAccent = shellKitErrorAccent()
+    val errSurface = shellKitErrorSurface()
+    val onErrSurface = shellKitOnErrorSurface()
+
     Surface(
-        color = cs.errorContainer,
+        color = errSurface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, cs.error.copy(alpha = 0.75f)),
+        border = BorderStroke(1.2.dp, errAccent.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -204,7 +242,7 @@ private fun FailureLogPromptCard(
                 Icon(
                     imageVector = Icons.Rounded.ErrorOutline,
                     contentDescription = null,
-                    tint = cs.error,
+                    tint = errAccent,
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -212,33 +250,43 @@ private fun FailureLogPromptCard(
                     text = "Step Failed",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = cs.onErrorContainer,
+                    color = onErrSurface,
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = errorMessage,
                 style = MaterialTheme.typography.bodySmall,
-                color = cs.onErrorContainer.copy(alpha = 0.9f),
+                color = onErrSurface.copy(alpha = 0.9f),
             )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Button(
                     onClick = onShareLogs,
+                    modifier = Modifier.weight(1f).height(44.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = cs.error,
-                        contentColor = cs.onError,
+                        containerColor = errAccent,
+                        contentColor = Color.White,
                     ),
                     shape = RoundedCornerShape(10.dp),
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Share Error Log", fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = onCopyLogs, shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                OutlinedButton(
+                    onClick = onCopyLogs,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    border = BorderStroke(1.dp, errAccent.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Copy Log")
+                    Text("Copy Log", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -249,6 +297,9 @@ private fun FailureLogPromptCard(
 private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
+    val errAccent = shellKitErrorAccent()
+    val errSurface = shellKitErrorSurface()
+    val onErrSurface = shellKitOnErrorSurface()
     val isActive = step.status == StepStatus.RUNNING
     val isPending = step.status == StepStatus.PENDING
     val isErrorState = step.status == StepStatus.FAILED || step.status == StepStatus.UNSUPPORTED
@@ -256,7 +307,7 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
     val elevation by animateDpAsState(
         targetValue = when (step.status) {
             StepStatus.RUNNING -> 12.dp
-            StepStatus.FAILED, StepStatus.UNSUPPORTED -> 8.dp
+            StepStatus.FAILED, StepStatus.UNSUPPORTED -> 6.dp
             StepStatus.COMPLETED -> 2.dp
             StepStatus.PENDING -> 0.dp
         },
@@ -268,7 +319,7 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
             StepStatus.RUNNING -> 1.018f
             StepStatus.COMPLETED -> 0.988f
             StepStatus.PENDING -> 0.975f
-            StepStatus.FAILED, StepStatus.UNSUPPORTED -> 1.01f
+            StepStatus.FAILED, StepStatus.UNSUPPORTED -> 1.006f
         },
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "stepScale",
@@ -281,12 +332,12 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
     val borderColor = when (step.status) {
         StepStatus.RUNNING -> cs.primary
         StepStatus.COMPLETED -> successColor.copy(alpha = 0.5f)
-        StepStatus.UNSUPPORTED, StepStatus.FAILED -> cs.error.copy(alpha = 0.8f)
+        StepStatus.UNSUPPORTED, StepStatus.FAILED -> errAccent.copy(alpha = 0.72f)
         StepStatus.PENDING -> cs.outline.copy(alpha = 0.5f)
     }
     val containerColor = when (step.status) {
         StepStatus.RUNNING -> cs.surfaceVariant
-        StepStatus.UNSUPPORTED, StepStatus.FAILED -> cs.errorContainer.copy(alpha = 0.45f)
+        StepStatus.UNSUPPORTED, StepStatus.FAILED -> errSurface
         else -> cs.surface
     }
     val statusIcon = when (step.status) {
@@ -298,7 +349,7 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
     val iconTint = when (step.status) {
         StepStatus.COMPLETED -> successColor
         StepStatus.RUNNING -> cs.primary
-        StepStatus.UNSUPPORTED, StepStatus.FAILED -> cs.error
+        StepStatus.UNSUPPORTED, StepStatus.FAILED -> errAccent
         StepStatus.PENDING -> cs.onSurfaceVariant
     }
 
@@ -329,13 +380,13 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
                         text = "$stepNumber. ${step.id.title}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                        color = cs.onSurface,
+                        color = if (isErrorState) onErrSurface else cs.onSurface,
                     )
                     if (isActive || isErrorState) {
                         Text(
                             text = step.detail,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isErrorState) cs.onErrorContainer else cs.onSurfaceVariant,
+                            color = if (isErrorState) onErrSurface.copy(alpha = 0.88f) else cs.onSurfaceVariant,
                         )
                     }
                 }
@@ -343,7 +394,7 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
                     Text(
                         text = String.format("%.1fs", ms / 1000.0),
                         style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
+                        color = if (isErrorState) onErrSurface.copy(alpha = 0.75f) else cs.onSurfaceVariant,
                     )
                 }
             }
@@ -384,13 +435,15 @@ private fun UnsupportedTitleCard(
     onCopyReport: () -> Unit,
     onShareLogs: () -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme
+    val errAccent = shellKitErrorAccent()
+    val errSurface = shellKitErrorSurface()
+    val onErrSurface = shellKitOnErrorSurface()
     val allowed = SupportReporter.canRequestSupport(report)
 
     Surface(
-        color = cs.errorContainer,
+        color = errSurface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.5.dp, cs.error.copy(alpha = 0.8f)),
+        border = BorderStroke(1.2.dp, errAccent.copy(alpha = 0.75f)),
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -398,7 +451,7 @@ private fun UnsupportedTitleCard(
                 Icon(
                     imageVector = Icons.Rounded.ErrorOutline,
                     contentDescription = null,
-                    tint = cs.error,
+                    tint = errAccent,
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -406,23 +459,27 @@ private fun UnsupportedTitleCard(
                     text = "Not Supported Yet",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = cs.onErrorContainer,
+                    color = onErrSurface,
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = report.reason,
                 style = MaterialTheme.typography.bodySmall,
-                color = cs.onErrorContainer.copy(alpha = 0.9f),
+                color = onErrSurface.copy(alpha = 0.9f),
             )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Button(
                     onClick = onRequestSupport,
                     enabled = allowed,
+                    modifier = Modifier.weight(1f).height(44.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = cs.error,
-                        contentColor = cs.onError,
+                        containerColor = errAccent,
+                        contentColor = Color.White,
                     ),
                     shape = RoundedCornerShape(10.dp),
                 ) {
@@ -430,14 +487,27 @@ private fun UnsupportedTitleCard(
                     Spacer(Modifier.width(6.dp))
                     Text("Request Support", fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = onShareLogs, shape = RoundedCornerShape(10.dp)) {
+                OutlinedButton(
+                    onClick = onShareLogs,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    border = BorderStroke(1.dp, errAccent.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Share Log")
+                    Text("Share Log", fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = onCopyReport, enabled = allowed, shape = RoundedCornerShape(10.dp)) {
+                OutlinedButton(
+                    onClick = onCopyReport,
+                    enabled = allowed,
+                    modifier = Modifier.height(44.dp),
+                    border = BorderStroke(1.dp, errAccent.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("Copy")
                 }
             }

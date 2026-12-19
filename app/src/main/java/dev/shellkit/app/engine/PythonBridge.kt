@@ -6,6 +6,10 @@ import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONArray
 import org.json.JSONObject
 
+interface ShaderSplitProgressListener {
+    fun onProgress(pct: Float, message: String)
+}
+
 object PythonBridge {
     @Volatile
     private var started: Boolean = false
@@ -51,6 +55,7 @@ object PythonBridge {
         gameTsvContent: String,
         toolPacksDir: String,
         activeToolPacks: List<String>,
+        progressListener: ShaderSplitProgressListener? = null,
     ): Result<ShaderExtractResult> {
         if (!ensureStarted(context)) {
             return Result.failure(IllegalStateException("Built-in Python runtime could not be started."))
@@ -70,16 +75,21 @@ object PythonBridge {
                     nativeDir,
                     toolPacksDir,
                     activeJson,
+                    progressListener,
                 )
                 .toString()
             val obj = JSONObject(raw)
+            val splitLog = obj.optString("split_log", "").trim()
             if (!obj.optBoolean("ok", false)) {
-                val err = obj.optString("error", "Real shader extraction failed.")
-                throw IllegalStateException(err)
+                val baseErr = obj.optString("error", "Shader extraction failed.")
+                val fullErr = if (splitLog.isNotEmpty()) "$baseErr\n\n--- shader_split log ---\n$splitLog" else baseErr
+                throw IllegalStateException(fullErr)
             }
             val count = obj.optInt("shader_count", 0)
             if (count <= 0) {
-                throw IllegalStateException("0 real shaders extracted; refusing to build an incomplete .pnk.")
+                val baseErr = "0 shaders were extracted; refusing to build an incomplete .pnk."
+                val fullErr = if (splitLog.isNotEmpty()) "$baseErr\n\n--- shader_split log ---\n$splitLog" else baseErr
+                throw IllegalStateException(fullErr)
             }
             ShaderExtractResult(
                 shaderEntryCount = count,
