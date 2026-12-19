@@ -807,8 +807,10 @@ def inline_shaders(path, key=None):
         if r.take('<i'): r.take('<QQ'); r.raw(20)
         if not r.take('<i'): return False
         doff, dsz = r.take('<QQ'); d = at(doff, dsz)
-    if b'.ushaderbytecode\0' in d: return False
-    if b'.uexp\0' in d: return True
+    # Pak v12 (PakFile_Version_Utf8PakDirectory) stores filenames without a trailing NUL.
+    nul = b'' if ver >= 12 else b'\0'
+    if (b'.ushaderbytecode' + nul) in d or USB_W in d: return False
+    if (b'.uexp' + nul) in d: return True
     if b'GlobalShaderCache-' in d: return inline_in_containers(path)
     return None   # PEANUTS(upstream-candidate): movie and other asset-only paks do not require a shader archive decode
 

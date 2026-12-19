@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
@@ -176,10 +177,12 @@ class MainActivity : ComponentActivity() {
             toolPacks = toolPackManager.listPacks()
         extractorStatus = toolPackManager.upstreamExtractorStatus()
             lastBuiltDumpKey = null
-            statusBanner = result.fold(
-                onSuccess = { "Imported tool pack: ${it.name} (${formatBytes(it.sizeBytes)})." },
-                onFailure = { it.message ?: "Failed to import tool pack." }
+            val msg = result.fold(
+                onSuccess = { "Shader support added: ${it.name} (${formatBytes(it.sizeBytes)})" },
+                onFailure = { it.message ?: "Failed to import shader fix." }
             )
+            statusBanner = msg
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -193,10 +196,12 @@ class MainActivity : ComponentActivity() {
             val result = recipeManager.importRecipe(name, text)
             recipes = recipeManager.listRecipes()
             lastBuiltDumpKey = null
-            statusBanner = result.fold(
-                onSuccess = { "Imported game profile recipe: ${it.name}." },
-                onFailure = { it.message ?: "Failed to import recipe." }
+            val msg = result.fold(
+                onSuccess = { "Game profile added: ${it.name}" },
+                onFailure = { it.message ?: "Failed to import game profile." }
             )
+            statusBanner = msg
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -508,7 +513,7 @@ class MainActivity : ComponentActivity() {
             hasLogs = true
             appendLog(LogLevel.INFO, "engine", "Native backend: ${NativeBridge.backendLabel}")
             appendLog(LogLevel.INFO, "python", "Embedded runtime: ${PythonBridge.runtimeLabel()}")
-            val activePackNames = toolPackManager.activePacks().map { it.name }
+            val activePackNames = toolPackManager.activePacks().map { it.id }
             if (activePackNames.isNotEmpty()) {
                 appendLog(LogLevel.INFO, "tool-pack", "Active custom packs: ${activePackNames.joinToString(", ")}")
             }

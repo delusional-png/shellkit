@@ -293,9 +293,11 @@ fun ShellKitApp(
                             onDeleteEntry = onDeleteHistoryEntry,
                         )
                         AppTab.SHADERS -> SupportedShadersScreen(
-                            activeToolPacks = toolPacks.filter { it.enabled },
+                            activeToolPacks = toolPacks,
                             recipes = recipes,
                             onAddShaderSupport = onImportToolPack,
+                            onToggleToolPack = onToggleToolPack,
+                            onDeleteToolPack = onDeleteToolPack,
                         )
                         AppTab.TOOLS -> ToolsScreen(
                             keyStatus = keyStatus,

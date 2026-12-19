@@ -17,6 +17,38 @@ _UNOODLE_LIB = None
 _UNOODLE_TRIED = False
 _META_FINDER_INSTALLED = False
 
+_TOOL_PACK_DIRS: list[pathlib.Path] = []
+_OVERRIDE_FINDER_INSTALLED = False
+
+
+class _ToolPackOverrideFinder(importlib.abc.MetaPathFinder):
+    """Highest-priority finder (sys.meta_path[0]) for user-imported Tool Packs and
+    GitHub extractor overrides. Runs BEFORE Chaquopy's AssetFinder, PathFinder, and
+    any sys.path.insert(0, HERE) inside built-in packer scripts so in-app shader fixes
+    always win cleanly.
+    """
+
+    def find_spec(self, fullname, path, target=None):
+        if "." in fullname or not _TOOL_PACK_DIRS:
+            return None
+        if fullname.startswith(("peanuts_packer", "shellkit_py", "java", "javax", "android")):
+            return None
+        mod_file = f"{fullname}.py"
+        for d in _TOOL_PACK_DIRS:
+            cand = d / mod_file
+            if cand.is_file():
+                return importlib.util.spec_from_file_location(fullname, str(cand))
+        return None
+
+
+def _install_override_finder():
+    global _OVERRIDE_FINDER_INSTALLED
+    if _OVERRIDE_FINDER_INSTALLED:
+        return
+    sys.meta_path.insert(0, _ToolPackOverrideFinder())
+    _OVERRIDE_FINDER_INSTALLED = True
+
+
 
 class _PeanutsPackerFinder(importlib.abc.MetaPathFinder):
     """Maps top-level Peanuts Native module names (romfs, shader_split, ssr_*, ...)
@@ -157,10 +189,12 @@ def _inprocess_oodle_decode(comp: bytes, raw_len: int, native_lib_dir: str = "")
 
 
 def _configure_packer_sys_path(tool_packs_dir: str, active_ids: list[str]) -> list[str]:
-    """Install Chaquopy-safe meta_path finder for built-in peanuts_packer, and prepend
-    any enabled real-filesystem Tool Packs (including GitHub extractor updates) on sys.path.
+    """Install highest-priority override finder for active Tool Packs and Chaquopy-safe
+    fallback finder for built-in peanuts_packer.
     """
+    _install_override_finder()
     _install_packer_meta_finder()
+    _TOOL_PACK_DIRS.clear()
     added = []
     here = pathlib.Path(__file__).resolve().parent.parent
     builtin_packer = here / "peanuts_packer"
@@ -177,13 +211,18 @@ def _configure_packer_sys_path(tool_packs_dir: str, active_ids: list[str]) -> li
         for pack_id in active_ids:
             target = root / pack_id
             if target.is_dir():
-                for candidate in (target / "formats", target / "packer" / "formats", target / "packer", target):
+                for candidate in (target, target / "packer", target / "formats", target / "packer" / "formats"):
                     if candidate.is_dir():
+                        _TOOL_PACK_DIRS.append(candidate)
                         cs = str(candidate)
                         if cs in sys.path:
                             sys.path.remove(cs)
                         sys.path.insert(0, cs)
                         added.append(pack_id)
+            elif target.is_file() and target.suffix.lower() == ".py":
+                _TOOL_PACK_DIRS.append(root)
+                added.append(pack_id)
+    importlib.invalidate_caches()
     return sorted(set(added))
 
 
@@ -319,7 +358,11 @@ def run_real_shader_split(
     # and clear cached packer modules if a GitHub override pack is active.
     sys.modules.pop("game", None)
     if overridden_packs:
-        for mod_name in ("romfs", "ooz_split", "uepak", "ue_ondevice", "shader_readers", "shader_split"):
+        evict = {"romfs", "ooz_split", "uepak", "ue_ondevice", "shader_readers", "shader_split"}
+        for d in _TOOL_PACK_DIRS:
+            for pf in d.glob("*.py"):
+                evict.add(pf.stem)
+        for mod_name in evict:
             sys.modules.pop(mod_name, None)
 
     try:
@@ -426,7 +469,7 @@ def run_real_shader_split(
             if nso_sz > 0:
                 with open(main_nso_path, "rb") as nf:
                     nso_head = nf.read(16)
-            print(f"[diag] unoodle={unoodle_info(native_lib_dir)} main_nso={nso_sz}B magic={nso_head[:4]!r}", flush=True)
+            print(f"[diag] unoodle={unoodle_info(native_lib_dir)} main_nso={nso_sz}B magic={nso_head[:4]!r} overrides={overridden_packs} uepak={getattr(uepak, '__file__', '?')}", flush=True)
             all_files = sorted(romfs_session.listFiles())
             print(f"[diag] romfs_files={len(all_files)}", flush=True)
             for rel in all_files[:25]:

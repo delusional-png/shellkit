@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -26,6 +27,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,6 +92,8 @@ fun SupportedShadersScreen(
     activeToolPacks: List<ToolPackInfo>,
     recipes: List<GameProfileRecipe>,
     onAddShaderSupport: () -> Unit = {},
+    onToggleToolPack: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteToolPack: (String) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
@@ -140,6 +145,69 @@ fun SupportedShadersScreen(
                         Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Add Support for New Shaders", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        if (activeToolPacks.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Installed Shader Fixes (${activeToolPacks.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            items(activeToolPacks, key = { it.id }) { pack ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(
+                        1.dp,
+                        if (pack.enabled) successColor.copy(alpha = 0.65f) else cs.outline.copy(alpha = 0.45f),
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (pack.enabled) Icons.Rounded.CheckCircle else Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = if (pack.enabled) successColor else cs.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = pack.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = if (pack.enabled) {
+                                    "Active override for archive & shader extraction"
+                                } else {
+                                    "Disabled — toggle on to use or delete"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = pack.enabled,
+                            onCheckedChange = { onToggleToolPack(pack.id, it) },
+                        )
+                        IconButton(onClick = { onDeleteToolPack(pack.id) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Delete shader fix",
+                                tint = cs.error,
+                            )
+                        }
                     }
                 }
             }
@@ -251,48 +319,6 @@ fun SupportedShadersScreen(
             }
         }
 
-        if (activeToolPacks.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Active Custom Readers (${activeToolPacks.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-            items(activeToolPacks, key = { it.id }) { pack ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
-                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Extension,
-                            contentDescription = null,
-                            tint = cs.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = pack.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = cs.onSurface,
-                            )
-                            Text(
-                                text = "Custom Tool Pack active for archive & shader extraction",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
+
     }
 }
