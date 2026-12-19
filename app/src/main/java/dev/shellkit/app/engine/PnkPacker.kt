@@ -24,6 +24,9 @@ data class PnkBuildSpec(
     val shaderFactsTsv: String? = null,
     val shaderPairsTsv: String? = null,
     val psoPairsTsv: String? = null,
+    val updateVersionTag: String? = null,
+    val updateDisplayVersion: String? = null,
+    val updateBuildId: String? = null,
 )
 
 data class PnkVerifyResult(
@@ -325,8 +328,17 @@ object PnkPacker {
                 append("screen_mode\tdefault\n")
                 append("pad_layout\tfull\n")
                 append("build\t$vTag\t$ver\tmain=$mainId\n")
-                append("package\t$vTag\n")
-                append("shader_versions\t$vTag\n")
+                val updTag = spec.updateVersionTag?.trim()?.ifEmpty { null }
+                val updVer = spec.updateDisplayVersion?.trim()?.ifEmpty { null }
+                val updMain = spec.updateBuildId?.trim()?.ifEmpty { null }?.let { normalizeBuildId(it) }
+                if (updTag != null && updVer != null && updMain != null && updTag != vTag) {
+                    append("build\t$updTag\t$updVer\tmain=$updMain\n")
+                    append("package\t$updTag\n")
+                    append("shader_versions\t$vTag $updTag\n")
+                } else {
+                    append("package\t$vTag\n")
+                    append("shader_versions\t$vTag\n")
+                }
                 append("modules\t$modulesLine\n")
                 append("romfs_marker\t$marker\n")
                 append("mem_reserve\t0x100000000\n")
@@ -374,6 +386,14 @@ object PnkPacker {
         sb.append("main = \"$mainId\"\n")
         sb.append("status = \"experimental\"\n")
         sb.append("shaders = \"base\"\n\n")
+        val updVerKit = spec.updateDisplayVersion?.trim()?.ifEmpty { null }
+        val updMainKit = spec.updateBuildId?.trim()?.ifEmpty { null }?.let { normalizeBuildId(it) }
+        if (updVerKit != null && updMainKit != null && updVerKit != ver) {
+            sb.append("[builds.\"${escapeToml(updVerKit)}\"]\n")
+            sb.append("main = \"$updMainKit\"\n")
+            sb.append("status = \"experimental\"\n")
+            sb.append("shaders = \"base\"\n\n")
+        }
 
         sb.append("[capabilities]\n")
         sb.append("runtime_tuning = true\n")
@@ -531,7 +551,7 @@ object PnkPacker {
         )
     }
 
-    internal fun countShaderDataRows(tsv: String): Int {
+    private fun countShaderDataRows(tsv: String): Int {
         return normalizeLf(tsv).lines().count { line ->
             val s = line.trim()
             s.isNotEmpty() &&

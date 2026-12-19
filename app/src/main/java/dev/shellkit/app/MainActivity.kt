@@ -658,6 +658,9 @@ class MainActivity : ComponentActivity() {
             var extractedIconPath = ""
             var matchedRecipe: GameProfileRecipe? = null
             var discoveredRomfsEntries: List<String> = emptyList()
+            var updateVersionTag: String? = null
+            var updateDisplayVersion: String? = null
+            var updateBuildId: String? = null
 
             val survey: SurveyResult = if (startAfter >= 2 && resumeFrom != null && resumeFrom.engineFamily.isNotBlank()) {
                 SurveyResult(
@@ -693,6 +696,42 @@ class MainActivity : ComponentActivity() {
                 if (containerInfo != null) {
                     appendLog(LogLevel.INFO, "crypto", containerInfo.notes)
                     discoveredRomfsEntries = containerInfo.romfsEntries
+                }
+
+                val selectedUpdate = updateDump
+                if (selectedUpdate != null) {
+                    val updFmt = when {
+                        selectedUpdate.displayName.lowercase().endsWith(".xci") -> DumpFormat.XCI_HEAD
+                        selectedUpdate.displayName.lowercase().endsWith(".nsp") -> DumpFormat.NSP_PFS0
+                        else -> DumpFormat.UNKNOWN
+                    }
+                    val updInfo: ContainerSurveyData? = withContext(Dispatchers.IO) {
+                        if (updFmt == DumpFormat.XCI_HEAD || updFmt == DumpFormat.NSP_PFS0) {
+                            val keyMap = keyVault.loadKeyMap()
+                            contentResolver.openFileDescriptor(selectedUpdate.uri, "r")?.use { pfd ->
+                                FileInputStream(pfd.fileDescriptor).use { fis ->
+                                    SwitchContainerReader.inspectContainer(fis.channel, updFmt, keyMap)
+                                }
+                            }
+                        } else null
+                    }
+                    if (updInfo != null) {
+                        val fnVer = Regex("\\[v(\\d+)\\]", RegexOption.IGNORE_CASE).find(selectedUpdate.displayName)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        updateVersionTag = when {
+                            fnVer != null && fnVer >= 65536 -> "v${fnVer / 65536}"
+                            fnVer != null && fnVer > 0 -> "v$fnVer"
+                            else -> "v1"
+                        }
+                        updateDisplayVersion = updInfo.displayVersion?.ifBlank { null } ?: "1.0.1"
+                        updateBuildId = updInfo.mainBuildId?.ifBlank { null }
+                        appendLog(
+                            LogLevel.INFO,
+                            "crypto",
+                            "Update inspected: ${selectedUpdate.displayName} (tag=$updateVersionTag, ver=$updateDisplayVersion, main=${updateBuildId ?: "unknown"})",
+                        )
+                    } else {
+                        appendLog(LogLevel.WARN, "crypto", "Could not inspect Update file ${selectedUpdate.displayName}; building Base profile only.")
+                    }
                 }
 
                 val computedRaw = withContext(Dispatchers.IO) {
@@ -844,6 +883,9 @@ class MainActivity : ComponentActivity() {
                             romfsMarker = survey.romfsMarker,
                             shaderIndexTsv = "hash\tname\n",
                             exefsModules = survey.exefsModules,
+                            updateVersionTag = updateVersionTag,
+                            updateDisplayVersion = updateDisplayVersion,
+                            updateBuildId = updateBuildId,
                         )
                         val provisionalGameTsv = PnkPacker.buildProvisionalGameTsv(provisionalSpec)
 
@@ -983,7 +1025,8 @@ class MainActivity : ComponentActivity() {
             pipelineState = pipelineState.copy(steps = steps.toList())
 
             val outDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
-            val safeVer = survey.gameVersion.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val effectiveVer = updateDisplayVersion ?: survey.gameVersion
+            val safeVer = effectiveVer.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val pnkFileName = "${resolvedTitleId}-${safeVer}.pnk"
             val pnkFile = File(outDir, pnkFileName)
 
@@ -1008,6 +1051,9 @@ class MainActivity : ComponentActivity() {
                     shaderFactsTsv = shaderRes.shaderFactsTsv,
                     shaderPairsTsv = shaderRes.shaderPairsTsv,
                     psoPairsTsv = shaderRes.psoPairsTsv,
+                    updateVersionTag = updateVersionTag,
+                    updateDisplayVersion = updateDisplayVersion,
+                    updateBuildId = updateBuildId,
                 )
                 val packed = PnkPacker.pack(spec, pnkFile)
                 if (packed.isFailure) {

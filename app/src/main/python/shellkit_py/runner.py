@@ -458,6 +458,44 @@ def run_real_shader_split(
             print(f"[diag] probe_error={type(de).__name__}: {de}", flush=True)
 
         shader_split.main()
+        # If 0 shaders were found and UE4 paks exist, inspect GlobalShaderCache / shader members inside the pak
+        _post_map = map_path.read_text(encoding="utf-8", errors="replace") if map_path.is_file() else ""
+        if _count_shader_rows(_post_map) <= 0:
+            try:
+                import zlib as _z
+                for pk_path in uepak.paks(session_token)[:2]:
+                    k = None
+                    try:
+                        k = uepak.Keys([main_nso_path])(pk_path)
+                    except Exception:
+                        pass
+                    pk = uepak.Pak(pk_path, k)
+                    print(f"[diag] ue_pak ver={pk.version} mount={pk.mount!r} files={len(pk.files)}", flush=True)
+                    shader_like = [f for f in pk.files if any(w in f.lower() for w in ("globalshadercache", "shader", "glsl", ".ushaderbytecode"))]
+                    print(f"[diag] ue_shader_files={len(shader_like)} sample={shader_like[:10]}", flush=True)
+                    for sf in shader_like[:3]:
+                        try:
+                            blob = pk.read(sf)
+                            has_lslg = b"LSLG" in blob
+                            has_glsl = b"#version" in blob
+                            has_glslc = b"GLSLC" in blob
+                            z_sample = ""
+                            zi = blob.find(b"\x78\x9c")
+                            if zi >= 0:
+                                try:
+                                    dec = _z.decompress(blob[zi:zi + 65536])
+                                    z_sample = f"zlib@{zi:#x}->len={len(dec)} head={dec[:24]!r}"
+                                except Exception as ze:
+                                    z_sample = f"zlib@{zi:#x}->err:{ze}"
+                            print(
+                                f"[diag] ue_member={sf} len={len(blob)} head={blob[:24].hex()} "
+                                f"LSLG={has_lslg} GLSLC={has_glslc} #version={has_glsl} {z_sample}",
+                                flush=True,
+                            )
+                        except Exception as sfe:
+                            print(f"[diag] ue_member={sf} read_err={type(sfe).__name__}:{sfe}", flush=True)
+            except Exception as pe:
+                print(f"[diag] ue_probe_err={type(pe).__name__}:{pe}", flush=True)
     except SystemExit as se:
         live_stream.flush()
         code = se.code if isinstance(se.code, int) else 1
