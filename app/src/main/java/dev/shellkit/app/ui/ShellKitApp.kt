@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.shellkit.app.data.BuildHistoryEntry
+import dev.shellkit.app.data.SavedBuildLog
 import dev.shellkit.app.data.CacheCategory
 import dev.shellkit.app.data.CategoryUsage
 import dev.shellkit.app.data.GameProfileRecipe
@@ -213,6 +214,11 @@ fun ShellKitApp(
     onToggleVerifyIntegrity: (Boolean) -> Unit = {},
     autoBuildTestApk: Boolean = true,
     onToggleAutoBuildTestApk: (Boolean) -> Unit = {},
+    savedBuildLogs: List<SavedBuildLog> = emptyList(),
+    onCopySavedLog: (String) -> Unit = {},
+    onShareSavedLog: (String) -> Unit = {},
+    onDeleteSavedLog: (String) -> Unit = {},
+    onDeleteAllSavedLogs: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
@@ -339,6 +345,11 @@ fun ShellKitApp(
                             onSharePnk = onShareCompletedPnk,
                             onDeleteEntry = onDeleteHistoryEntry,
                             onPushInTermux = onPushHistoryInTermux,
+                            savedLogs = savedBuildLogs,
+                            onCopySavedLog = onCopySavedLog,
+                            onShareSavedLog = onShareSavedLog,
+                            onDeleteSavedLog = onDeleteSavedLog,
+                            onDeleteAllSavedLogs = onDeleteAllSavedLogs,
                         )
                         AppTab.SHADERS -> SupportedShadersScreen(
                             activeToolPacks = toolPacks,

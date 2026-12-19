@@ -25,6 +25,7 @@ import androidx.lifecycle.lifecycleScope
 import dev.shellkit.app.data.BuildHistoryEntry
 import dev.shellkit.app.data.BuildHistoryStore
 import dev.shellkit.app.data.BuildLogger
+import dev.shellkit.app.data.SavedBuildLog
 import dev.shellkit.app.data.CacheCategory
 import dev.shellkit.app.data.CacheTracker
 import dev.shellkit.app.data.GameProfileRecipe
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private var pipelineState by mutableStateOf(PipelineRunState(isPreviewMode = false))
     private var hasLogs by mutableStateOf(false)
     private var historyEntries by mutableStateOf<List<BuildHistoryEntry>>(emptyList())
+    private var savedBuildLogs by mutableStateOf<List<SavedBuildLog>>(emptyList())
     private var pendingCheckpoint by mutableStateOf<PipelineCheckpoint?>(null)
     private var batchQueue by mutableStateOf<List<BatchQueueItem>>(emptyList())
     private var toolPacks by mutableStateOf<List<ToolPackInfo>>(emptyList())
@@ -375,6 +377,7 @@ class MainActivity : ComponentActivity() {
         extractorStatus = toolPackManager.upstreamExtractorStatus()
         recipes = recipeManager.listRecipes()
         historyEntries = historyStore.listEntries()
+        refreshSavedLogs()
         pendingCheckpoint = checkpointStore.load()
 
         requestNotificationPermissionIfNeeded()
@@ -610,6 +613,35 @@ class MainActivity : ComponentActivity() {
                         autoBuildTestApk = enabled
                         prefs.edit().putBoolean("auto_build_test_apk", enabled).apply()
                     },
+                    savedBuildLogs = savedBuildLogs,
+                    onCopySavedLog = { fileName ->
+                        val text = buildLogger.readSavedLog(fileName)
+                        if (text.isBlank()) {
+                            statusBanner = "Saved log is empty: $fileName"
+                        } else {
+                            copyToClipboard(fileName, text)
+                        }
+                    },
+                    onShareSavedLog = { fileName ->
+                        val text = buildLogger.readSavedLog(fileName)
+                        if (text.isBlank()) {
+                            statusBanner = "Saved log is empty: $fileName"
+                        } else {
+                            sharePlainText("ShellKit Log ($fileName)", text)
+                        }
+                    },
+                    onDeleteSavedLog = { fileName ->
+                        val ok = buildLogger.deleteSavedLog(fileName)
+                        refreshSavedLogs()
+                        storageSnapshot = cacheTracker.scan()
+                        statusBanner = if (ok) "Deleted log $fileName." else "Could not delete $fileName."
+                    },
+                    onDeleteAllSavedLogs = {
+                        val count = buildLogger.deleteAllSavedLogs()
+                        refreshSavedLogs()
+                        storageSnapshot = cacheTracker.scan()
+                        statusBanner = "Deleted $count saved build log(s)."
+                    },
                 )
             }
         }
@@ -715,6 +747,7 @@ class MainActivity : ComponentActivity() {
 
         try {
             buildLogger.startNewRun(if (verifyOnly) "verify-${dump.displayName}" else dump.displayName)
+            refreshSavedLogs()
             hasLogs = true
             appendLog(LogLevel.INFO, "engine", "Native backend: ${NativeBridge.backendLabel}")
             appendLog(LogLevel.INFO, "python", "Embedded runtime: ${PythonBridge.runtimeLabel()}")
@@ -1333,6 +1366,8 @@ class MainActivity : ComponentActivity() {
             }
             steps[5] = steps[5].copy(status = StepStatus.COMPLETED, detail = cleanNote, durationMs = System.currentTimeMillis() - t5)
             appendLog(LogLevel.INFO, "export", cleanNote)
+            buildLogger.copyCurrentLogTo(File(flatProfileDir, "shellkit_build.log"))
+            refreshSavedLogs()
 
             historyStore.addEntry(
                 BuildHistoryEntry(
@@ -1460,6 +1495,11 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             shareExportedPnk(fileName)
         }
+    }
+
+    private fun refreshSavedLogs() {
+        savedBuildLogs = buildLogger.listSavedLogs()
+        hasLogs = buildLogger.snapshot().isNotEmpty() || savedBuildLogs.isNotEmpty()
     }
 
     private fun appendLog(level: LogLevel, tag: String, msg: String) {

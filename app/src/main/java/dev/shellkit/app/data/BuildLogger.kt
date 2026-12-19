@@ -16,6 +16,12 @@ data class LogEntry(
     fun formatLine(): String = "[$timestamp] [${level.name}] [$tag] $message"
 }
 
+data class SavedBuildLog(
+    val fileName: String,
+    val sizeBytes: Long,
+    val modifiedAtEpochMs: Long,
+)
+
 class BuildLogger(private val logsDir: File) {
     private val entries = mutableListOf<LogEntry>()
     private var currentFile: File? = null
@@ -53,6 +59,15 @@ class BuildLogger(private val logsDir: File) {
     @Synchronized
     fun exportText(levelFilter: LogLevel? = null, query: String = ""): String {
         val q = query.trim().lowercase(Locale.US)
+        if (entries.isEmpty()) {
+            val latest = savedLogFiles().firstOrNull() ?: return ""
+            val raw = runCatching { latest.readText(Charsets.UTF_8) }.getOrDefault("")
+            if (levelFilter == null && q.isEmpty()) return raw
+            return raw.lineSequence()
+                .filter { line -> levelFilter == null || line.contains("[${levelFilter.name}]") }
+                .filter { line -> q.isEmpty() || line.lowercase(Locale.US).contains(q) }
+                .joinToString("\n")
+        }
         return entries
             .filter { levelFilter == null || it.level == levelFilter }
             .filter {
@@ -69,6 +84,55 @@ class BuildLogger(private val logsDir: File) {
             ?.filter { it.isFile && it.name.endsWith(".log") }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
+    }
+
+    fun listSavedLogs(): List<SavedBuildLog> = savedLogFiles().map { file ->
+        SavedBuildLog(
+            fileName = file.name,
+            sizeBytes = file.length(),
+            modifiedAtEpochMs = file.lastModified(),
+        )
+    }
+
+    fun readSavedLog(fileName: String): String {
+        val safeName = File(fileName).name
+        if (!safeName.endsWith(".log") || safeName.contains("..")) return ""
+        val target = File(logsDir, safeName)
+        return if (target.isFile) runCatching { target.readText(Charsets.UTF_8) }.getOrDefault("") else ""
+    }
+
+    @Synchronized
+    fun deleteSavedLog(fileName: String): Boolean {
+        val safeName = File(fileName).name
+        if (!safeName.endsWith(".log") || safeName.contains("..")) return false
+        val target = File(logsDir, safeName)
+        if (currentFile?.name == safeName) {
+            currentFile = null
+            entries.clear()
+        }
+        return target.isFile && target.delete()
+    }
+
+    @Synchronized
+    fun deleteAllSavedLogs(): Int {
+        currentFile = null
+        entries.clear()
+        var deleted = 0
+        for (file in savedLogFiles()) {
+            if (file.delete()) deleted++
+        }
+        return deleted
+    }
+
+    @Synchronized
+    fun copyCurrentLogTo(destFile: File): Boolean {
+        val src = currentFile ?: savedLogFiles().firstOrNull() ?: return false
+        if (!src.isFile) return false
+        return runCatching {
+            destFile.parentFile?.mkdirs()
+            src.copyTo(destFile, overwrite = true)
+            true
+        }.getOrDefault(false)
     }
 
     companion object {
