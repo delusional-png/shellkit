@@ -2,7 +2,6 @@ package dev.shellkit.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,19 +15,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,7 +55,6 @@ import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.engine.DiscoveredProfile
 import dev.shellkit.app.engine.ExportedKitItem
 import dev.shellkit.app.engine.KitExportOptions
-import dev.shellkit.app.engine.KitFormat
 import dev.shellkit.app.engine.KitVerifyReport
 import dev.shellkit.app.ui.theme.shellKitErrorAccent
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
@@ -79,6 +78,7 @@ fun KitsScreen(
     val cs = MaterialTheme.colorScheme
     val successColor = shellKitSuccessColor()
     val errorAccent = shellKitErrorAccent()
+    val cardBorder = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f))
 
     var selectedTitleId by remember(profiles) {
         mutableStateOf(profiles.firstOrNull()?.titleId)
@@ -100,7 +100,7 @@ fun KitsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -114,7 +114,9 @@ fun KitsScreen(
                         text = "Build Kits & .pnk Kits",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "Package any extracted profile for Peanuts Native (Build Kit .zip) or Mistel / core-v2 (.pnk v1).",
                         style = MaterialTheme.typography.bodySmall,
@@ -122,7 +124,11 @@ fun KitsScreen(
                     )
                 }
                 IconButton(onClick = onRefresh, enabled = !isBusy) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh profiles & kits")
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "Refresh profiles & kits",
+                        tint = cs.onSurface,
+                    )
                 }
             }
         }
@@ -137,13 +143,14 @@ fun KitsScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = cs.secondaryContainer,
+                    color = cs.surface,
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = lastResultMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSecondaryContainer,
+                        color = cs.onSurface,
                         modifier = Modifier.padding(12.dp),
                     )
                 }
@@ -152,15 +159,14 @@ fun KitsScreen(
 
         if (verifyReport != null) {
             item {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (verifyReport.ok) cs.surfaceVariant else cs.errorContainer
-                    ),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surface,
                     border = BorderStroke(1.dp, if (verifyReport.ok) successColor else errorAccent),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(
@@ -178,8 +184,9 @@ fun KitsScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "${verifyReport.format.label} Verification",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
                                 )
                             }
                             TextButton(onClick = onDismissVerifyReport) {
@@ -189,6 +196,7 @@ fun KitsScreen(
                         Text(
                             text = verifyReport.summary,
                             style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface,
                         )
                         verifyReport.errors.forEach { err ->
                             Text(
@@ -211,19 +219,31 @@ fun KitsScreen(
 
         // 1. Profile selector
         item {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = cs.surfaceVariant.copy(alpha = 0.45f)),
+            Surface(
+                color = cs.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = cardBorder,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = "1. Select Extracted Profile (${profiles.size} found)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "1. Select Extracted Profile (${profiles.size} found)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                    }
                     if (profiles.isEmpty()) {
                         Text(
                             text = "No extracted profiles found in Download/ShellKit_Profiles/ yet. Run an extraction in the Extract tab first, then tap Refresh.",
@@ -235,31 +255,47 @@ fun KitsScreen(
                             val isSelected = selectedProfile?.titleId == prof.titleId
                             Surface(
                                 onClick = { selectedTitleId = prof.titleId },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) cs.primaryContainer else cs.surface,
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) cs.surfaceVariant.copy(alpha = 0.55f) else cs.background,
                                 border = BorderStroke(
                                     width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) cs.primary else cs.outlineVariant,
+                                    color = if (isSelected) cs.primary else cs.outline.copy(alpha = 0.45f),
                                 ),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(
-                                        text = prof.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${prof.titleId} · ${prof.shaderCount} shaders · engine: ${prof.detectedEngine} · ${formatBytes(prof.totalBytes)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = cs.onSurfaceVariant,
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = prof.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${prof.titleId} · ${prof.shaderCount} shaders · engine: ${prof.detectedEngine} · ${formatBytes(prof.totalBytes)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = cs.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Icon(
+                                            Icons.Rounded.CheckCircle,
+                                            contentDescription = "Selected",
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -271,12 +307,14 @@ fun KitsScreen(
         // 2. Export controls + Advanced options
         if (selectedProfile != null) {
             item {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = cs.surfaceVariant.copy(alpha = 0.45f)),
+                Surface(
+                    color = cs.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
@@ -284,12 +322,28 @@ fun KitsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "2. Export Format",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.Inventory2,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "2. Export Format",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                )
+                            }
                             TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                                Icon(
+                                    Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
                                 Text(if (showAdvanced) "Hide Options" else "Kit Options")
                             }
                         }
@@ -355,25 +409,42 @@ fun KitsScreen(
                                 onClick = { onExportBuildKit(selectedProfile, options) },
                                 enabled = !isBusy,
                                 modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = cs.primary,
+                                    contentColor = cs.onPrimary,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
                             ) {
-                                Text("Build Kit (.zip)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "Build Kit (.zip)",
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            FilledTonalButton(
+                            OutlinedButton(
                                 onClick = { onExportPnkKit(selectedProfile, options) },
                                 enabled = !isBusy,
                                 modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
                             ) {
-                                Text(".pnk Kit (v1)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    ".pnk Kit (v1)",
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         OutlinedButton(
                             onClick = { onExportBoth(selectedProfile, options) },
                             enabled = !isBusy,
                             modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
                         ) {
-                            Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Export Both (Build Kit + .pnk v1)")
+                            Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Export Both (Build Kit + .pnk v1)", fontWeight = FontWeight.SemiBold)
                         }
                         Text(
                             text = "How to import Build Kit in Peanuts Native: Settings › App › Build kits › turn on Allow unsigned build kits › tap Use a kit file… and pick kit-<TID>-unsigned.zip from Download/ShellKit_Kits/build-kits/.",
@@ -391,79 +462,91 @@ fun KitsScreen(
                 text = "Exported Kits (${exportedKits.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface,
             )
         }
 
         if (exportedKits.isEmpty()) {
             item {
-                Text(
-                    text = "No kits exported yet. Select a profile above and export a Build Kit (.zip) or .pnk Kit.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                )
+                Surface(
+                    color = cs.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "No kits exported yet. Select a profile above and export a Build Kit (.zip) or .pnk Kit.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
         } else {
             items(exportedKits, key = { it.file.absolutePath }) { item ->
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
-                    border = BorderStroke(1.dp, cs.outlineVariant),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surface,
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = item.file.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${item.format.label} · ${item.titleId} · ${formatBytes(item.sizeBytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                            if (!item.publicPath.isNullOrBlank()) {
                                 Text(
-                                    text = item.file.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = item.publicPath,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = cs.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    text = "${item.format.label} · ${item.titleId} · ${formatBytes(item.sizeBytes)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant,
-                                )
-                                if (!item.publicPath.isNullOrBlank()) {
-                                    Text(
-                                        text = item.publicPath,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = cs.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                             }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OutlinedButton(
                                 onClick = { onVerifyKit(item) },
                                 enabled = !isBusy,
                                 modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
                             ) {
                                 Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Verify")
+                                Text("Verify", fontWeight = FontWeight.SemiBold)
                             }
-                            FilledTonalButton(
+                            Button(
                                 onClick = { onShareKit(item) },
                                 enabled = !isBusy,
                                 modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = cs.primary,
+                                    contentColor = cs.onPrimary,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
                             ) {
                                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Share")
+                                Text("Share", fontWeight = FontWeight.SemiBold)
                             }
                             IconButton(
                                 onClick = { onDeleteKit(item) },

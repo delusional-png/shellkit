@@ -32,7 +32,9 @@ class KitExporterTest {
             app_pool	0xCD500000
             fps_limit	30
             op_mode	handheld
+            build	v0	1.0.0	main=00112233445566778899AABBCCDDEEFF	sdk=11223344556677889900AABBCCDDEEFF
             build	v65536	1.1.0	main=AABBCCDDEEFF00112233445566778899	sdk=11223344556677889900AABBCCDDEEFF
+            package	v65536
             """.trimIndent() + "\n",
             Charsets.UTF_8,
         )
@@ -74,6 +76,11 @@ class KitExporterTest {
             assertEquals(57, cols.size)
             assertEquals("010044500CF8E000", cols[0])
             assertEquals("2", cols[2])
+            assertEquals(
+                "0 @1.0.0 main=00112233445566778899aabbccddeeff sdk=11223344556677889900aabbccddeeff;" +
+                    "65536 @1.1.0 main=aabbccddeeff00112233445566778899 sdk=11223344556677889900aabbccddeeff",
+                cols[4],
+            )
             assertEquals("handheld", cols[47])
             assertEquals("", cols[48])
         }
@@ -109,11 +116,19 @@ class KitExporterTest {
         ZipFile(result.outputFile).use { zf ->
             val kitToml = zf.getInputStream(zf.getEntry("kit.toml")).bufferedReader().readText()
             assertTrue(kitToml.startsWith("format = \"pnk/1\"\n"))
-            assertTrue(kitToml.contains("[modules.profile]\n"))
-            assertTrue(kitToml.contains("[modules.shaders]\n"))
+            assertTrue(kitToml.contains("id = \"peanuts/010044500cf8e000\"\n"))
+            assertTrue(kitToml.contains("[builds.\"1.0.0\"]\n"))
+            assertTrue(kitToml.contains("[builds.\"1.1.0\"]\n"))
+            assertTrue(kitToml.contains("profile = { sha256 = \""))
+            assertTrue(kitToml.contains("impact = \"code\" }"))
+            assertTrue(kitToml.contains("shaders = { sha256 = \""))
+            assertTrue(kitToml.contains("impact = \"shaders\" }"))
             assertTrue(kitToml.contains("engine = \"ue4\"\n"))
             assertTrue(zf.getEntry("profile/game.tsv") != null)
-            assertTrue(zf.getEntry("profile/runtime.toml") != null)
+            val runtimeToml = zf.getInputStream(zf.getEntry("profile/runtime.toml")).bufferedReader().readText()
+            assertTrue(runtimeToml.startsWith("format = \"pnk-runtime/1\"\n"))
+            assertTrue(runtimeToml.contains("[engine]\nfamily = \"ue4\"\npreset = \"ue4_v1\"\n"))
+            assertTrue(runtimeToml.contains("package = \"v65536\"\n"))
             assertTrue(zf.getEntry("shaders/base/shader_map.tsv") != null)
         }
 

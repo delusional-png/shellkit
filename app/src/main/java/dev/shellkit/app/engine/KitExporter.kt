@@ -143,6 +143,7 @@ object KitExporter {
         val displayVersion: String,
         val mainId: String,
         val sdkId: String?,
+        val moduleTokens: List<String>,
     )
 
     /**
@@ -516,9 +517,10 @@ object KitExporter {
         val tid = parsed.titleId
         val warnings = mutableListOf<String>()
 
+        val engine = resolvePnkEngine(options.engineOverride, detectEngine(parsed, profileDir))
         val payloadEntries = TreeMap<String, ByteArray>()
         payloadEntries["profile/game.tsv"] = parsed.cleanText.toByteArray(Charsets.UTF_8)
-        payloadEntries["profile/runtime.toml"] = buildPnkRuntimeToml(parsed).toByteArray(Charsets.UTF_8)
+        payloadEntries["profile/runtime.toml"] = buildPnkRuntimeToml(parsed, engine).toByteArray(Charsets.UTF_8)
 
         val smokeFile = File(profileDir, "smoke.tsv")
         if (smokeFile.isFile) {
@@ -542,7 +544,6 @@ object KitExporter {
         }
 
         val moduleDigests = computePnkModuleDigests(payloadEntries)
-        val engine = resolvePnkEngine(options.engineOverride, detectEngine(parsed, profileDir))
         val kitVersion = sanitizeTomlString(options.kitVersion.ifBlank { "1.0.0" })
         val sourceLabel = sanitizeTomlString(options.sourceLabel.ifBlank { "ShellKit local export" })
         val releasedDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
@@ -551,7 +552,7 @@ object KitExporter {
 
         val kitToml = buildString {
             append("format = \"pnk/1\"\n")
-            append("id = \"peanuts/$tid\"\n")
+            append("id = \"peanuts/${tid.lowercase(Locale.US)}\"\n")
             append("title_id = \"$tid\"\n")
             append("name = \"${sanitizeTomlString(parsed.name.ifBlank { tid })}\"\n")
             append("version = \"$kitVersion\"\n")
@@ -570,8 +571,16 @@ object KitExporter {
             if (parsed.romfsMarker.isNotBlank()) {
                 append("romfs_marker = \"${sanitizeTomlString(parsed.romfsMarker)}\"\n")
             }
+            val usedBuildKeys = HashSet<String>()
             for (b in parsed.builds) {
-                val verKey = sanitizeTomlString(b.displayVersion.ifBlank { b.versionTag })
+                val baseKey = sanitizeTomlString(b.displayVersion.ifBlank { b.versionTag })
+                val verKey = if (usedBuildKeys.add(baseKey)) {
+                    baseKey
+                } else {
+                    val alt = sanitizeTomlString("${baseKey}-${b.versionTag}")
+                    usedBuildKeys.add(alt)
+                    alt
+                }
                 if (HEX_BUILD_REGEX.matches(b.mainId)) {
                     append("\n[builds.\"$verKey\"]\n")
                     append("main = \"${b.mainId.lowercase(Locale.US)}\"\n")
@@ -594,8 +603,8 @@ object KitExporter {
             append("anchors = false\n")
             append("\n[modules]\n")
             for ((modName, digest) in moduleDigests) {
-                append("\n[modules.$modName]\n")
-                append("sha256 = \"$digest\"\n")
+                val impact = pnkModuleImpact(modName)
+                append("$modName = { sha256 = \"$digest\", impact = \"$impact\" }\n")
             }
         }
 
@@ -721,20 +730,37 @@ object KitExporter {
             }
         }
 
-        // Verify canonical module SHA-256 digests
+        // Verify canonical module SHA-256 digests and required impact fields
         val actualDigests = computePnkModuleDigests(entries)
-        val declaredDigests = parseDeclaredModuleDigests(tomlText)
+        val declaredModules = parseDeclaredModuleDigests(tomlText)
         for ((mod, actualSha) in actualDigests) {
-            val declared = declaredDigests[mod]
+            val declared = declaredModules[mod]
             if (declared == null) {
-                errors += "Missing [modules.$mod] sha256 in kit.toml"
-            } else if (declared != actualSha) {
-                errors += "Module '$mod' SHA-256 mismatch (declared ${declared.take(12)} vs actual ${actualSha.take(12)})"
+                errors += "Missing [modules] entry for '$mod' in kit.toml"
+            } else {
+                val (declaredSha, declaredImpact) = declared
+                if (declaredSha != actualSha) {
+                    errors += "Module '$mod' SHA-256 mismatch (declared ${declaredSha.take(12)} vs actual ${actualSha.take(12)})"
+                }
+                if (declaredImpact !in setOf("meta", "play", "content", "shaders", "code")) {
+                    errors += "Module '$mod' missing or invalid impact ('$declaredImpact') in kit.toml"
+                }
             }
         }
-        for (mod in declaredDigests.keys) {
+        for (mod in declaredModules.keys) {
             if (!actualDigests.containsKey(mod)) {
                 errors += "kit.toml declares [modules.$mod] but archive has no files in that module"
+            }
+        }
+        val runtimeBytes = entries["profile/runtime.toml"]
+        if (runtimeBytes != null) {
+            val runtimeText = decodeStrictUtf8(runtimeBytes, "profile/runtime.toml", errors)
+            val rtFirst = runtimeText.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: ""
+            if (rtFirst != "format = \"pnk-runtime/1\"") {
+                errors += "profile/runtime.toml must start with format = \"pnk-runtime/1\""
+            }
+            if (!runtimeText.contains("[engine]") || !Regex("(?m)^family\s*=\s*\"[a-z0-9_]+\"").containsMatchIn(runtimeText)) {
+                errors += "profile/runtime.toml missing required [engine] family"
             }
         }
 
@@ -775,17 +801,27 @@ object KitExporter {
                 "romfs_marker" -> if (romfsMarker.isEmpty() && values.isNotEmpty()) romfsMarker = values[0]
                 "op_mode" -> if (opMode.isEmpty() && values.isNotEmpty()) opMode = values[0].lowercase(Locale.US)
                 "build" -> {
-                    if (values.size >= 3) {
+                    if (values.size >= 2) {
                         val vTag = values[0]
-                        val disp = values[1]
+                        val hasDisp = values.size >= 3 && !values[1].contains('=')
+                        val disp = if (hasDisp) values[1] else ""
+                        val modSlice = if (hasDisp) values.drop(2) else values.drop(1)
                         var mainId = ""
                         var sdkId: String? = null
-                        for (tok in values.drop(2)) {
-                            if (tok.startsWith("main=")) mainId = tok.removePrefix("main=").trim()
-                            else if (tok.startsWith("sdk=")) sdkId = tok.removePrefix("sdk=").trim()
+                        val modTokens = mutableListOf<String>()
+                        for (rawTok in modSlice) {
+                            val tok = rawTok.trim()
+                            if (tok.isEmpty() || !tok.contains('=')) continue
+                            val eq = tok.indexOf('=')
+                            val modName = tok.substring(0, eq).trim()
+                            val modHex = tok.substring(eq + 1).trim().lowercase(Locale.US)
+                            if (modName.isEmpty() || modHex.isEmpty()) continue
+                            modTokens += "$modName=$modHex"
+                            if (modName == "main") mainId = modHex
+                            else if (modName == "sdk") sdkId = modHex
                         }
                         if (mainId.isNotEmpty()) {
-                            builds += BuildRow(vTag, disp, mainId, sdkId)
+                            builds += BuildRow(vTag, disp, mainId, sdkId, modTokens)
                         }
                     }
                 }
@@ -818,10 +854,20 @@ object KitExporter {
         cols[1] = sanitizeTabFree(parsed.name)
         cols[2] = shaderTotal.toString()
         cols[3] = shaderInputsDigest
-        cols[4] = parsed.builds.joinToString(",") { b ->
-            val ver = sanitizeTabFree(b.displayVersion.ifBlank { b.versionTag })
-            "$ver=${b.mainId.lowercase(Locale.US)}"
-        }
+        val digitsRe = Regex("\\d+")
+        cols[4] = parsed.builds.mapNotNull { b ->
+            val verDigits = digitsRe.find(b.versionTag)?.value ?: sanitizeTabFree(b.versionTag)
+            if (verDigits.isEmpty() || b.moduleTokens.isEmpty()) return@mapNotNull null
+            val sb = StringBuilder(verDigits)
+            val disp = sanitizeTabFree(b.displayVersion).replace(";", "").replace(" ", "")
+            if (disp.matches(Regex("\\d+(\\.\\d+)+"))) {
+                sb.append(" @").append(disp)
+            }
+            for (tok in b.moduleTokens) {
+                sb.append(' ').append(sanitizeTabFree(tok).replace(";", ""))
+            }
+            sb.toString()
+        }.joinToString(";")
         if (parsed.opMode == "handheld" && columnCount > 47) {
             cols[47] = "handheld"
         }
@@ -829,7 +875,15 @@ object KitExporter {
         return cols.joinToString("\t")
     }
 
-    private fun buildPnkRuntimeToml(parsed: ParsedGameTsv): String {
+    private fun pnkModuleImpact(module: String): String = when (module) {
+        "profile", "readers" -> "code"
+        "shaders" -> "shaders"
+        "display", "content", "mods" -> "content"
+        "compat" -> "meta"
+        else -> "play"
+    }
+
+    private fun buildPnkRuntimeToml(parsed: ParsedGameTsv, kitEngine: String): String {
         fun firstLong(key: String, default: Long): Long {
             val raw = parsed.rawMap[key]?.firstOrNull()?.firstOrNull() ?: return default
             return parseHexOrDec(raw) ?: default
@@ -838,6 +892,15 @@ object KitExporter {
             val raw = parsed.rawMap[key]?.firstOrNull()?.firstOrNull()?.lowercase(Locale.US) ?: return default
             return raw == "1" || raw == "true" || raw == "yes" || raw == "on"
         }
+
+        val engineFamily = when (kitEngine) {
+            "ue4" -> "ue4"
+            "ue5" -> "ue5"
+            "unity" -> "unity_2020"
+            "nintendo" -> "sead"
+            else -> "custom"
+        }
+        val enginePreset = "${engineFamily}_v1"
 
         val memReserve = firstLong("mem_reserve", 4294967296L)
         val memAlias = firstLong("mem_alias", 268435456L)
@@ -849,16 +912,23 @@ object KitExporter {
         val memMapLimit = firstBool("mem_map_limit", true)
         val fpsLimit = firstLong("fps_limit", 0L)
         val fpsTarget = firstLong("fps_target", 0L)
-        val fpsHold = firstBool("fps_hold", false)
+        val fpsHold = firstBool("fps_hold", true)
         val opMode = when (parsed.opMode) {
             "handheld", "docked", "auto" -> parsed.opMode
             else -> "auto"
         }
+        val pkgTag = parsed.rawMap["package"]?.firstOrNull()?.firstOrNull()?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: parsed.builds.lastOrNull()?.versionTag
+            ?: "v0"
 
         return buildString {
             append("format = \"pnk-runtime/1\"\n")
             append("driver_rules = []\n")
             append("options = []\n")
+            append("\n[engine]\n")
+            append("family = \"$engineFamily\"\n")
+            append("preset = \"$enginePreset\"\n")
             append("\n[memory]\n")
             append("mem_reserve = $memReserve\n")
             append("mem_alias = $memAlias\n")
@@ -871,10 +941,44 @@ object KitExporter {
             append("mem_map_limit = $memMapLimit\n")
             append("\n[pacing]\n")
             append("fps_limit = $fpsLimit\n")
+            append("fps_limit_max = 0\n")
+            append("fps_limit_min = 0\n")
             append("fps_target = $fpsTarget\n")
+            append("fps_modes = []\n")
+            append("present_interval = \"game\"\n")
+            append("fps_limit_present = false\n")
             append("fps_hold = $fpsHold\n")
+            append("fps_owned_default = false\n")
+            append("fps_step_elapsed = false\n")
             append("\n[display_defaults]\n")
             append("op_mode = \"$opMode\"\n")
+            append("perf_mode = \"follow\"\n")
+            append("screen_mode = \"default\"\n")
+            append("screen_mode_free = false\n")
+            append("needs_firmware_fonts = false\n")
+            append("movie_nv12_colorspace = 0\n")
+            append("avc_low_latency = true\n")
+            append("\n[metadata]\n")
+            append("title_id = \"${parsed.titleId}\"\n")
+            append("program_id = \"${parsed.titleId}\"\n")
+            append("name = \"${sanitizeTomlString(parsed.name.ifBlank { parsed.titleId })}\"\n")
+            append("package = \"${sanitizeTomlString(pkgTag)}\"\n")
+            if (parsed.romfsMarker.isNotBlank()) {
+                append("romfs_marker = \"${sanitizeTomlString(parsed.romfsMarker)}\"\n")
+            }
+            append("baseline = 0\n")
+            if (parsed.builds.isEmpty()) {
+                append("builds = []\n")
+            } else {
+                append("builds = [\n")
+                for (b in parsed.builds) {
+                    val disp = b.displayVersion.ifBlank { b.versionTag }
+                    val parts = listOf(b.versionTag, disp) + b.moduleTokens
+                    val joined = sanitizeTomlString(parts.joinToString("\\t"))
+                    append("    \"$joined\",\n")
+                }
+                append("]\n")
+            }
         }
     }
 
@@ -919,21 +1023,41 @@ object KitExporter {
         return out
     }
 
-    private fun parseDeclaredModuleDigests(tomlText: String): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
+    private fun parseDeclaredModuleDigests(tomlText: String): Map<String, Pair<String, String>> {
+        val shas = LinkedHashMap<String, String>()
+        val impacts = LinkedHashMap<String, String>()
+        var inModulesTable = false
         var currentMod: String? = null
+        val inlineRe = Regex("^([a-z_]+)\\s*=\\s*\\{(.+)\\}$")
+        val shaRe = Regex("sha256\\s*=\\s*\"([0-9a-f]{64})\"")
+        val impactRe = Regex("impact\\s*=\\s*\"([a-z]+)\"")
         for (raw in tomlText.split('\n')) {
             val line = raw.trim()
-            if (line.startsWith("[modules.") && line.endsWith("]")) {
+            if (line == "[modules]") {
+                inModulesTable = true
+                currentMod = null
+            } else if (line.startsWith("[modules.") && line.endsWith("]")) {
+                inModulesTable = false
                 currentMod = line.removePrefix("[modules.").removeSuffix("]").trim()
             } else if (line.startsWith("[")) {
+                inModulesTable = false
                 currentMod = null
-            } else if (currentMod != null) {
-                val m = Regex("^sha256\\s*=\\s*\"([0-9a-f]{64})\"").find(line)
-                if (m != null) {
-                    out[currentMod] = m.groupValues[1]
+            } else if (inModulesTable) {
+                val im = inlineRe.find(line)
+                if (im != null) {
+                    val mod = im.groupValues[1]
+                    val body = im.groupValues[2]
+                    shaRe.find(body)?.let { shas[mod] = it.groupValues[1] }
+                    impactRe.find(body)?.let { impacts[mod] = it.groupValues[1] }
                 }
+            } else if (currentMod != null) {
+                shaRe.find(line)?.let { shas[currentMod] = it.groupValues[1] }
+                impactRe.find(line)?.let { impacts[currentMod] = it.groupValues[1] }
             }
+        }
+        val out = LinkedHashMap<String, Pair<String, String>>()
+        for ((mod, sha) in shas) {
+            out[mod] = sha to (impacts[mod] ?: "")
         }
         return out
     }
