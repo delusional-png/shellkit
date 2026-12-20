@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="exported_pnk" path="shellkit_store/exported_pnk/" />
+    <files-path name="exported_kits" path="shellkit_store/exported_kits/" />
 </paths>

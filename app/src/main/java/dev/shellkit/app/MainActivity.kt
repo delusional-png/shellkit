@@ -62,6 +62,12 @@ import dev.shellkit.app.engine.PnkBuildSpec
 import dev.shellkit.app.engine.PnkInspectionReport
 import dev.shellkit.app.engine.PnkInspector
 import dev.shellkit.app.engine.PnkPacker
+import dev.shellkit.app.engine.DiscoveredProfile
+import dev.shellkit.app.engine.ExportedKitItem
+import dev.shellkit.app.engine.KitExportOptions
+import dev.shellkit.app.engine.KitExporter
+import dev.shellkit.app.engine.KitFormat
+import dev.shellkit.app.engine.KitVerifyReport
 import dev.shellkit.app.engine.PythonBridge
 import dev.shellkit.app.engine.ShaderExtractor
 import dev.shellkit.app.engine.ShaderExtractResult
@@ -132,6 +138,11 @@ class MainActivity : ComponentActivity() {
     private var playtestLogSummary by mutableStateOf<PlaytestLogSummary?>(null)
     private var prewarmKeysInfo by mutableStateOf<PrewarmKeysInfo?>(null)
     private var profileInspectReport by mutableStateOf<ProfileInspectReport?>(null)
+    private var discoveredProfiles by mutableStateOf<List<DiscoveredProfile>>(emptyList())
+    private var exportedKits by mutableStateOf<List<ExportedKitItem>>(emptyList())
+    private var kitExportBusy by mutableStateOf(false)
+    private var lastKitResultMessage by mutableStateOf<String?>(null)
+    private var kitVerifyReport by mutableStateOf<KitVerifyReport?>(null)
 
     private val prefs by lazy { getSharedPreferences("shellkit_prefs", Context.MODE_PRIVATE) }
 
@@ -378,6 +389,7 @@ class MainActivity : ComponentActivity() {
         recipes = recipeManager.listRecipes()
         historyEntries = historyStore.listEntries()
         refreshSavedLogs()
+        refreshKitsState()
         pendingCheckpoint = checkpointStore.load()
 
         requestNotificationPermissionIfNeeded()
@@ -642,6 +654,21 @@ class MainActivity : ComponentActivity() {
                         storageSnapshot = cacheTracker.scan()
                         statusBanner = "Deleted $count saved build log(s)."
                     },
+                    discoveredProfiles = discoveredProfiles,
+                    exportedKits = exportedKits,
+                    kitExportBusy = kitExportBusy,
+                    lastKitResultMessage = lastKitResultMessage,
+                    kitVerifyReport = kitVerifyReport,
+                    onRefreshKits = { refreshKitsState() },
+                    onExportBuildKit = { prof, opts -> exportKitFromProfile(prof, opts, KitFormat.BUILD_KIT) },
+                    onExportPnkKit = { prof, opts -> exportKitFromProfile(prof, opts, KitFormat.PNK_V1) },
+                    onExportBothKits = { prof, opts -> exportBothKitsFromProfile(prof, opts) },
+                    onVerifyKit = { item -> verifyExportedKit(item) },
+                    onShareKit = { item ->
+                        shareExportedFile(item.file, "Share ${item.format.label}")
+                    },
+                    onDeleteKit = { item -> deleteExportedKit(item) },
+                    onDismissKitVerifyReport = { kitVerifyReport = null },
                 )
             }
         }
@@ -1626,5 +1653,142 @@ class MainActivity : ComponentActivity() {
         val msg = "AI Fix Prompt copied! Paste into any AI to generate a Fix .zip, then import in Shaders tab."
         statusBanner = msg
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    private fun exportedKitsStoreDir(): File =
+        File(filesDir, "shellkit_store/exported_kits").apply { mkdirs() }
+
+    private fun resolvePublicKitsRoot(): File? {
+        val publicDownloads = runCatching {
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        }.getOrNull() ?: return null
+        val root = File(publicDownloads, "ShellKit_Kits")
+        return if (runCatching { root.mkdirs(); root.canWrite() }.getOrDefault(false)) root else null
+    }
+
+    private fun refreshKitsState() {
+        lifecycleScope.launch {
+            val (profiles, kits) = withContext(Dispatchers.IO) {
+                val roots = mutableListOf<File>()
+                runCatching {
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                }.getOrNull()?.let { roots += File(it, "ShellKit_Profiles") }
+                roots += File(filesDir, "profiles")
+                val foundProfiles = KitExporter.discoverProfiles(roots)
+                val foundKits = KitExporter.listExportedKits(exportedKitsStoreDir(), resolvePublicKitsRoot())
+                foundProfiles to foundKits
+            }
+            discoveredProfiles = profiles
+            exportedKits = kits
+        }
+    }
+
+    private fun exportKitFromProfile(
+        profile: DiscoveredProfile,
+        options: KitExportOptions,
+        format: KitFormat,
+    ) {
+        if (kitExportBusy) return
+        kitExportBusy = true
+        lastKitResultMessage = "Exporting ${format.label} for ${profile.name}..."
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pubRoot = resolvePublicKitsRoot()
+                    val pubSub = pubRoot?.let {
+                        File(it, if (format == KitFormat.PNK_V1) "pnk-kits" else "build-kits")
+                    }
+                    when (format) {
+                        KitFormat.BUILD_KIT -> KitExporter.exportUnsignedBuildKit(
+                            profileDir = File(profile.dirPath),
+                            outputDir = exportedKitsStoreDir(),
+                            publicCopyDir = pubSub,
+                            options = options,
+                        )
+                        KitFormat.PNK_V1 -> KitExporter.exportPnkV1Kit(
+                            profileDir = File(profile.dirPath),
+                            outputDir = exportedKitsStoreDir(),
+                            publicCopyDir = pubSub,
+                            options = options,
+                        )
+                    }
+                }
+            }
+            kitExportBusy = false
+            result.onSuccess { res ->
+                val loc = res.publicCopyPath ?: res.outputFile.absolutePath
+                val warnSuffix = if (res.warnings.isNotEmpty()) " Note: ${res.warnings.first()}" else ""
+                lastKitResultMessage = "${res.summary}\nSaved: $loc\nSHA-256: ${res.sha256.take(16)}...$warnSuffix"
+                statusBanner = "Exported ${res.outputFile.name}"
+                refreshKitsState()
+            }.onFailure { err ->
+                lastKitResultMessage = "Export failed: ${err.message ?: err.javaClass.simpleName}"
+                statusBanner = lastKitResultMessage
+            }
+        }
+    }
+
+    private fun exportBothKitsFromProfile(
+        profile: DiscoveredProfile,
+        options: KitExportOptions,
+    ) {
+        if (kitExportBusy) return
+        kitExportBusy = true
+        lastKitResultMessage = "Exporting Build Kit + .pnk v1 for ${profile.name}..."
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pubRoot = resolvePublicKitsRoot()
+                    val bk = KitExporter.exportUnsignedBuildKit(
+                        profileDir = File(profile.dirPath),
+                        outputDir = exportedKitsStoreDir(),
+                        publicCopyDir = pubRoot?.let { File(it, "build-kits") },
+                        options = options,
+                    )
+                    val pnk = KitExporter.exportPnkV1Kit(
+                        profileDir = File(profile.dirPath),
+                        outputDir = exportedKitsStoreDir(),
+                        publicCopyDir = pubRoot?.let { File(it, "pnk-kits") },
+                        options = options,
+                    )
+                    bk to pnk
+                }
+            }
+            kitExportBusy = false
+            result.onSuccess { (bk, pnk) ->
+                lastKitResultMessage =
+                    "Exported & verified BOTH formats for ${profile.name} (${profile.titleId}):\n" +
+                    "• Build Kit: ${bk.publicCopyPath ?: bk.outputFile.name}\n" +
+                    "• .pnk v1: ${pnk.publicCopyPath ?: pnk.outputFile.name}"
+                statusBanner = "Exported Build Kit + .pnk v1 for ${profile.titleId}"
+                refreshKitsState()
+            }.onFailure { err ->
+                lastKitResultMessage = "Export failed: ${err.message ?: err.javaClass.simpleName}"
+                statusBanner = lastKitResultMessage
+            }
+        }
+    }
+
+    private fun verifyExportedKit(item: ExportedKitItem) {
+        if (kitExportBusy) return
+        kitExportBusy = true
+        lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                when (item.format) {
+                    KitFormat.BUILD_KIT -> KitExporter.verifyUnsignedBuildKit(item.file)
+                    KitFormat.PNK_V1 -> KitExporter.verifyPnkV1Kit(item.file)
+                }
+            }
+            kitExportBusy = false
+            kitVerifyReport = report
+            statusBanner = report.summary
+        }
+    }
+
+    private fun deleteExportedKit(item: ExportedKitItem) {
+        runCatching { item.file.delete() }
+        item.publicPath?.let { runCatching { File(it).delete() } }
+        statusBanner = "Deleted ${item.file.name}"
+        refreshKitsState()
     }
 }

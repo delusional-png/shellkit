@@ -1,0 +1,141 @@
+package dev.shellkit.app
+
+import dev.shellkit.app.engine.KitExportOptions
+import dev.shellkit.app.engine.KitExporter
+import dev.shellkit.app.engine.KitFormat
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.ZipFile
+
+class KitExporterTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private fun createSampleProfileDir(tid: String = "010044500CF8E000"): File {
+        val dir = tmp.newFolder("profiles", tid)
+        File(dir, "game.tsv").writeText(
+            """
+            title_id	$tid
+            program_id	$tid
+            name	Sample Adventure
+            romfs_marker	Game/Content/Paks/pakchunk0.pak
+            mem_reserve	0x480000000
+            mem_alias	0x410000000
+            app_pool	0xCD500000
+            fps_limit	30
+            op_mode	handheld
+            build	v65536	1.1.0	main=AABBCCDDEEFF00112233445566778899	sdk=11223344556677889900AABBCCDDEEFF
+            """.trimIndent() + "\n",
+            Charsets.UTF_8,
+        )
+        File(dir, "shader_map.tsv").writeText(
+            "0123456789abcdef\t/pakchunk0.pak#shader0\nfedcba9876543210\t/pakchunk0.pak#shader1\n",
+            Charsets.UTF_8,
+        )
+        File(dir, "shader_facts.tsv").writeText("0123456789abcdef\tfrag\n", Charsets.UTF_8)
+        File(dir, "patches.py").writeText("# should never be included in unsigned kit\n", Charsets.UTF_8)
+        return dir
+    }
+
+    @Test
+    fun exportUnsignedBuildKit_passesStrictPeanutsNativeRules() {
+        val profileDir = createSampleProfileDir()
+        val outDir = tmp.newFolder("out_bk")
+        val result = KitExporter.exportUnsignedBuildKit(
+            profileDir = profileDir,
+            outputDir = outDir,
+            options = KitExportOptions(kitVersion = "1.0.2", indexColumnCount = 57),
+        )
+
+        assertEquals(KitFormat.BUILD_KIT, result.format)
+        assertTrue(result.verified)
+        assertTrue(result.outputFile.name == "kit-010044500CF8E000-unsigned.zip")
+
+        ZipFile(result.outputFile).use { zf ->
+            assertTrue(zf.getEntry("kit.tsv") != null)
+            assertTrue(zf.getEntry("dm/games/010044500CF8E000/game.tsv") != null)
+            assertTrue(zf.getEntry("dm/games/010044500CF8E000/shader_map.tsv") != null)
+            // Code files must be stripped
+            assertTrue(zf.getEntry("dm/games/010044500CF8E000/patches.py") == null)
+            val kitTsv = zf.getInputStream(zf.getEntry("kit.tsv")).bufferedReader().readText()
+            assertTrue(kitTsv.contains("format\t1\n"))
+            assertTrue(kitTsv.contains("title_id\t010044500CF8E000\n"))
+            assertTrue(kitTsv.contains("version\t1.0.2\n"))
+            val indexLine = kitTsv.lines().first { it.startsWith("index\t") }.removePrefix("index\t")
+            val cols = indexLine.split('\t')
+            assertEquals(57, cols.size)
+            assertEquals("010044500CF8E000", cols[0])
+            assertEquals("2", cols[2])
+            assertEquals("handheld", cols[47])
+            assertEquals("", cols[48])
+        }
+
+        val verify = KitExporter.verifyUnsignedBuildKit(result.outputFile, expectedIndexColumns = 57)
+        assertTrue(verify.errors.joinToString(), verify.ok)
+    }
+
+    @Test
+    fun exportPnkV1Kit_hasOffsetZeroUncompressedKitTomlAndValidDigests() {
+        val profileDir = createSampleProfileDir()
+        val outDir = tmp.newFolder("out_pnk")
+        val result = KitExporter.exportPnkV1Kit(
+            profileDir = profileDir,
+            outputDir = outDir,
+            options = KitExportOptions(kitVersion = "1.0.0"),
+        )
+
+        assertEquals(KitFormat.PNK_V1, result.format)
+        assertTrue(result.verified)
+        assertTrue(result.outputFile.name.endsWith(".pnk"))
+
+        // Raw ZIP offset-0 check matching davdxpx/pnk-crates container.rs
+        val raw = result.outputFile.readBytes()
+        val sig = ByteBuffer.wrap(raw, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
+        val method = ByteBuffer.wrap(raw, 8, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+        val nameLen = ByteBuffer.wrap(raw, 26, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+        val firstName = String(raw, 30, nameLen, Charsets.UTF_8)
+        assertEquals(0x04034B50, sig)
+        assertEquals(0, method)
+        assertEquals("kit.toml", firstName)
+
+        ZipFile(result.outputFile).use { zf ->
+            val kitToml = zf.getInputStream(zf.getEntry("kit.toml")).bufferedReader().readText()
+            assertTrue(kitToml.startsWith("format = \"pnk/1\"\n"))
+            assertTrue(kitToml.contains("[modules.profile]\n"))
+            assertTrue(kitToml.contains("[modules.shaders]\n"))
+            assertTrue(kitToml.contains("engine = \"ue4\"\n"))
+            assertTrue(zf.getEntry("profile/game.tsv") != null)
+            assertTrue(zf.getEntry("profile/runtime.toml") != null)
+            assertTrue(zf.getEntry("shaders/base/shader_map.tsv") != null)
+        }
+
+        val verify = KitExporter.verifyPnkV1Kit(result.outputFile)
+        assertTrue(verify.errors.joinToString(), verify.ok)
+    }
+
+    @Test
+    fun discoverProfiles_findsExtractedFolder() {
+        val profileDir = createSampleProfileDir()
+        val discovered = KitExporter.discoverProfiles(listOf(profileDir.parentFile!!))
+        assertEquals(1, discovered.size)
+        assertEquals("010044500CF8E000", discovered[0].titleId)
+        assertEquals("Sample Adventure", discovered[0].name)
+        assertEquals(2, discovered[0].shaderCount)
+        assertEquals("ue4", discovered[0].detectedEngine)
+    }
+
+    @Test
+    fun verifyPnkV1Kit_rejectsNonZipFile() {
+        val bad = tmp.newFile("bad.pnk").apply { writeText("not a zip") }
+        val report = KitExporter.verifyPnkV1Kit(bad)
+        assertFalse(report.ok)
+    }
+}

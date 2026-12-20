@@ -96,6 +96,10 @@ import dev.shellkit.app.data.UnsupportedReportInput
 import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.engine.DumpInspector
 import dev.shellkit.app.engine.PnkInspectionReport
+import dev.shellkit.app.engine.DiscoveredProfile
+import dev.shellkit.app.engine.ExportedKitItem
+import dev.shellkit.app.engine.KitExportOptions
+import dev.shellkit.app.engine.KitVerifyReport
 import dev.shellkit.app.ui.theme.shellKitErrorAccent
 import dev.shellkit.app.ui.theme.ShellKitColors
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
@@ -104,6 +108,7 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     BUILD("Extract", Icons.Rounded.Build),
     HISTORY("History", Icons.Rounded.History),
     SHADERS("Shaders", Icons.Rounded.AutoAwesome),
+    KITS("Kits", Icons.Rounded.Inventory2),
     TOOLS("Tools", Icons.Rounded.Extension),
     STORAGE("Storage", Icons.Rounded.Storage),
 }
@@ -219,6 +224,19 @@ fun ShellKitApp(
     onShareSavedLog: (String) -> Unit = {},
     onDeleteSavedLog: (String) -> Unit = {},
     onDeleteAllSavedLogs: () -> Unit = {},
+    discoveredProfiles: List<DiscoveredProfile> = emptyList(),
+    exportedKits: List<ExportedKitItem> = emptyList(),
+    kitExportBusy: Boolean = false,
+    lastKitResultMessage: String? = null,
+    kitVerifyReport: KitVerifyReport? = null,
+    onRefreshKits: () -> Unit = {},
+    onExportBuildKit: (DiscoveredProfile, KitExportOptions) -> Unit = { _, _ -> },
+    onExportPnkKit: (DiscoveredProfile, KitExportOptions) -> Unit = { _, _ -> },
+    onExportBothKits: (DiscoveredProfile, KitExportOptions) -> Unit = { _, _ -> },
+    onVerifyKit: (ExportedKitItem) -> Unit = {},
+    onShareKit: (ExportedKitItem) -> Unit = {},
+    onDeleteKit: (ExportedKitItem) -> Unit = {},
+    onDismissKitVerifyReport: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
@@ -271,7 +289,7 @@ fun ShellKitApp(
                                 selected = selectedTab == tab,
                                 onClick = { selectedTab = tab },
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) },
+                                label = { Text(tab.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -291,7 +309,7 @@ fun ShellKitApp(
                                 selected = selectedTab == tab,
                                 onClick = { selectedTab = tab },
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) },
+                                label = { Text(tab.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -377,6 +395,21 @@ fun ShellKitApp(
                             onOpenGameIssueReport = onReportGameIssue,
                             onShareDebugLogs = onShareLogs,
                             onCopyAiFixPrompt = onCopyAiFixPrompt,
+                        )
+                        AppTab.KITS -> KitsScreen(
+                            profiles = discoveredProfiles,
+                            exportedKits = exportedKits,
+                            isBusy = kitExportBusy,
+                            lastResultMessage = lastKitResultMessage,
+                            verifyReport = kitVerifyReport,
+                            onRefresh = onRefreshKits,
+                            onExportBuildKit = onExportBuildKit,
+                            onExportPnkKit = onExportPnkKit,
+                            onExportBoth = onExportBothKits,
+                            onVerifyKit = onVerifyKit,
+                            onShareKit = onShareKit,
+                            onDeleteKit = onDeleteKit,
+                            onDismissVerifyReport = onDismissKitVerifyReport,
                         )
                         AppTab.STORAGE -> StorageScreen(
                             storage = storage,
