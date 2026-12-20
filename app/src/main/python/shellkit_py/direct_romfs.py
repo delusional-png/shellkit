@@ -36,11 +36,13 @@ class _SessionRawFile(io.RawIOBase):
         self._pos = pos
         return self._pos
 
+    MAX_JVM_CHUNK = 4 * 1024 * 1024  # 4 MiB cap per JNI readRange to prevent Android JVM OOM on large .uexp files
+
     def readinto(self, buffer) -> int:
         rem = self._size - self._pos
         if rem <= 0:
             return 0
-        want = min(len(buffer), rem)
+        want = min(len(buffer), rem, self.MAX_JVM_CHUNK)
         chunk = self._session.readRange(self._rel_path, self._pos, want)
         if chunk is None:
             return 0

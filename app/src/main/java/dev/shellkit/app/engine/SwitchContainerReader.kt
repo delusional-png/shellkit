@@ -44,6 +44,8 @@ class RomfsSession internal constructor(
     val mainNsoPath: String,
 ) {
     private val lock = Any()
+    private val bodyKeySpec: SecretKeySpec? =
+        if (cryptoType != 1 && bodyKey.size == 16) SecretKeySpec(bodyKey, "AES") else null
 
     fun listFiles(): Array<String> = fileIndex.keys.sorted().toTypedArray()
 
@@ -61,14 +63,14 @@ class RomfsSession internal constructor(
         val clamped = minOf(length.toLong(), fileSize - offset).toInt()
         if (clamped <= 0) return ByteArray(0)
 
-        synchronized(lock) {
-            val fileAbsOffset = romfsBase + dataRelOff + offset
-            val sectionRel = romfsSectionRelOffset + dataRelOff + offset
-            val raw = SwitchContainerReader.readBytesAtInternal(channel, fileAbsOffset, clamped) ?: return null
-            if (cryptoType == 1) return raw
-            val absInNca = mediaStartOffset + sectionRel
-            return SwitchContainerReader.aesCtrDecryptInternal(raw, bodyKey, sectionCtr, absInNca)
-        }
+        val fileAbsOffset = romfsBase + dataRelOff + offset
+        val sectionRel = romfsSectionRelOffset + dataRelOff + offset
+        val raw = synchronized(lock) {
+            SwitchContainerReader.readBytesAtInternal(channel, fileAbsOffset, clamped)
+        } ?: return null
+        if (cryptoType == 1) return raw
+        val absInNca = mediaStartOffset + sectionRel
+        return SwitchContainerReader.aesCtrDecryptInternal(raw, bodyKey, sectionCtr, absInNca, bodyKeySpec)
     }
 }
 
@@ -735,11 +737,16 @@ object SwitchContainerReader {
         return aesCtrDecryptInternal(raw, bodyKey, sec.sectionCtr, absInNca)
     }
 
+    private val aesCtrCipherTls = object : ThreadLocal<Cipher>() {
+        override fun initialValue(): Cipher = Cipher.getInstance("AES/CTR/NoPadding")
+    }
+
     internal fun aesCtrDecryptInternal(
         data: ByteArray,
         key: ByteArray,
         sectionCtr: ByteArray,
         ncaOffset: Long,
+        keySpec: SecretKeySpec? = null,
     ): ByteArray? {
         return try {
             val blockOffset = ncaOffset ushr 4
@@ -751,8 +758,8 @@ object SwitchContainerReader {
             for (i in 0 until 8) {
                 iv[15 - i] = ((blockOffset ushr (i * 8)) and 0xFFL).toByte()
             }
-            val cipher = Cipher.getInstance("AES/CTR/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+            val cipher = aesCtrCipherTls.get() ?: Cipher.getInstance("AES/CTR/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, keySpec ?: SecretKeySpec(key, "AES"), IvParameterSpec(iv))
             if (intraOffset == 0) {
                 cipher.doFinal(data)
             } else {

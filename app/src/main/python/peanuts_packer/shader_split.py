@@ -3311,7 +3311,14 @@ def ue_legacy_jobs(files, parts=64, mains=(), names=None):   # PEANUTS(upstream-
         jobs += [job(p_, r_, tag, ns) for (p_, r_), ns in cur.items()]
     return jobs, taken
 
-_PAKS = {}
+import threading as _sk_threading
+_PAKS_TLS = _sk_threading.local()
+def _thread_paks():
+    d = getattr(_PAKS_TLS, 'paks', None)
+    if d is None:
+        d = {}
+        _PAKS_TLS.paks = d
+    return d
 def ue_packages(items, out, shown=8, oodle_inline=False):   # PEANUTS: oodle_inline (ue_legacy_shaders: v6 paks)
     """Cooked packages [(label, read() → bytes)] of one job, each scanned on its own: one that does not read costs that package, not the rest of its job (a job is about 1/64 of a pak's bytes, up to
     thousands of files), and only the first few of a job get a line, as a host that is gone fails every package after it, each with its output.
@@ -3327,14 +3334,16 @@ def ue_packages(items, out, shown=8, oodle_inline=False):   # PEANUTS: oodle_inl
 def ue_legacy_shaders(path, rel, names, out, key=None):
     """Files of an Unreal pak with inline shaders (ue_legacy_jobs), each decoded block by block (Zlib and LZ4 in uepak.py; others with the game's own decoder, DRAGON QUEST XI S: LZ5) and scanned
     for the shader records the engine keeps inline; key: the AES key of a pak whose index and entries are encrypted (ue_legacy_jobs) → ue_packages's extra"""
-    pk = _PAKS.get(path) or _PAKS.setdefault(path, uepak.Pak(path, key))
+    _paks = _thread_paks()
+    pk = _paks.get(path) or _paks.setdefault(path, uepak.Pak(path, key))
     label = lambda name: re.sub(r"^(\.\./)+", "", posixpath.normpath(pk.mount + name))   # PEANUTS(upstream-candidate): posixpath: pak paths use '/' on every host
     return ue_packages(((f'/{rel}#{label(name)}', lambda name=name: pk.read(name, decode=oodle)) for name in names), out, oodle_inline=pk.version == 6)   # PEANUTS(upstream-candidate): UE 4.20's inline Oodle records only in v6 paks (BORDERLANDS 3)
 
 def ue_io_shaders(path, rel, chunks, out, key=None):
     """Export bundles of an IoStore container (ue_legacy_jobs), decoded with the game's own decoder as far as its blocks need it, and scanned as a pak's cooked packages are; labelled by the package's
     path where the container has a directory index, so that shader_groups and the shader map read as for a pak; key: an encrypted container's AES key (ue_legacy_jobs) → ue_packages's extra"""
-    t, names = _PAKS.get(path) or _PAKS.setdefault(path, (lambda k: (k, k.names()))(uepak.Toc(path, key)))
+    _paks = _thread_paks()
+    t, names = _paks.get(path) or _paks.setdefault(path, (lambda k: (k, k.names()))(uepak.Toc(path, key)))
     return ue_packages(((f'/{rel}#{names.get(i) or t.ids[i].hex()}', lambda i=i: t.read(i, decode=oodle)) for i in chunks), out)
 
 ZLIB_HEAD = re.compile(b'\x78[\x01\x5e\x9c\xda]')
