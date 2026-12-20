@@ -759,7 +759,7 @@ object KitExporter {
             if (rtFirst != "format = \"pnk-runtime/1\"") {
                 errors += "profile/runtime.toml must start with format = \"pnk-runtime/1\""
             }
-            if (!runtimeText.contains("[engine]") || !Regex("(?m)^family\s*=\s*\"[a-z0-9_]+\"").containsMatchIn(runtimeText)) {
+            if (!runtimeText.contains("[engine]") || !Regex("(?m)^family\\s*=\\s*\"[a-z0-9_]+\"").containsMatchIn(runtimeText)) {
                 errors += "profile/runtime.toml missing required [engine] family"
             }
         }
