@@ -167,6 +167,14 @@ def _load_unoodle(native_lib_dir: str = ""):
                 ctypes.c_char_p,
                 ctypes.c_size_t,
             ]
+            if hasattr(lib, "yaz0_decompress"):
+                lib.yaz0_decompress.restype = ctypes.c_int
+                lib.yaz0_decompress.argtypes = [
+                    ctypes.c_char_p,
+                    ctypes.c_size_t,
+                    ctypes.c_char_p,
+                    ctypes.c_size_t,
+                ]
             os.environ["SHELLKIT_UNOODLE_LIB"] = cand
             _UNOODLE_LIB = lib
             _UNOODLE_TRIED = True
@@ -186,6 +194,42 @@ def _inprocess_oodle_decode(comp: bytes, raw_len: int, native_lib_dir: str = "")
     if got != raw_len:
         return None
     return out.raw[:raw_len]
+
+
+_YAZ0_LIMIT = 1 << 30  # 1 GiB safety cap
+
+
+def _inprocess_yaz0_decode(data, native_lib_dir: str = ""):
+    lib = _load_unoodle(native_lib_dir)
+    if lib is None or not hasattr(lib, "yaz0_decompress"):
+        return None
+    if isinstance(data, bytes):
+        src = data
+    elif isinstance(data, (bytearray, memoryview)):
+        src = bytes(data)
+    else:
+        return None
+    src_len = len(src)
+    n = int.from_bytes(src[4:8], "big")
+    if n > (src_len // 25) * 2184 + 2184 or n > _YAZ0_LIMIT:
+        return None
+    if n == 0:
+        return b""
+    try:
+        out = ctypes.create_string_buffer(n)
+    except MemoryError:
+        return None
+    if lib.yaz0_decompress(src, src_len, out, n) != 0:
+        return None
+    return out.raw
+
+
+class _InProcessYaz0:
+    def __init__(self, native_lib_dir: str = ""):
+        self._native_lib_dir = native_lib_dir
+
+    def decode(self, data):
+        return _inprocess_yaz0_decode(data, self._native_lib_dir)
 
 
 def _configure_packer_sys_path(tool_packs_dir: str, active_ids: list[str]) -> list[str]:
@@ -404,6 +448,7 @@ def run_real_shader_split(
     # 2. Hook in-process libunoodle.so across shader_split, uepak, ue_ondevice, and ooz_split.
     orig_oodle_ask = shader_split.oodle_ask
     orig_oodle_said = shader_split.oodle_said
+    orig_nxyaz0 = getattr(shader_split, "_nxyaz0", None)
     orig_oodle_host = uepak.OodleHost
     orig_dev_oodle = ue_ondevice.DeviceOodle
     orig_ooz_worker = ue_ondevice.OozWorker
@@ -435,6 +480,8 @@ def run_real_shader_split(
 
     if unoodle_lib is not None:
         shader_split.oodle_ask = _shellkit_oodle_ask
+        if hasattr(unoodle_lib, "yaz0_decompress"):
+            shader_split._nxyaz0 = _InProcessYaz0(native_lib_dir)
         shader_split.oodle_said = lambda: ""
         uepak.OodleHost = _InProcessOodleHost
         ue_ondevice.DeviceOodle = _InProcessOodleHost
@@ -571,6 +618,7 @@ def run_real_shader_split(
         romfs._resolve = orig_resolve
         shader_split.oodle_ask = orig_oodle_ask
         shader_split.oodle_said = orig_oodle_said
+        shader_split._nxyaz0 = orig_nxyaz0
         uepak.OodleHost = orig_oodle_host
         ue_ondevice.DeviceOodle = orig_dev_oodle
         ue_ondevice.OozWorker = orig_ooz_worker

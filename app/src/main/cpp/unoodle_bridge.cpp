@@ -28,7 +28,7 @@ extern "C" {
 
 __attribute__((visibility("default")))
 const char *unoodle_version(void) {
-    return "ooz-arm64-neon-shellkit-1.0";
+    return "ooz-arm64-neon-shellkit-1.1+yaz0";
 }
 
 __attribute__((visibility("default")))
@@ -106,6 +106,50 @@ int lz4_decompress_block(const uint8_t *src, int src_len, uint8_t *dst, int dst_
         }
     }
     return (int)(op - dst);
+}
+
+
+__attribute__((visibility("default")))
+int yaz0_decompress(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len) {
+    if (!src || (dst_len > 0 && !dst)) return -1;
+    size_t o = 0, si = 16;
+    while (o < dst_len) {
+        if (si >= src_len) return -1;
+        unsigned h = src[si++];
+        for (int b = 0; b < 8 && o < dst_len; b++, h <<= 1) {
+            if (h & 0x80) {
+                if (si >= src_len) return -1;
+                dst[o++] = src[si++];
+                continue;
+            }
+            if (src_len - si < 2) return -1;
+            unsigned b1 = src[si], b2 = src[si + 1];
+            si += 2;
+            size_t dist = ((size_t)(b1 & 15) << 8 | b2) + 1;
+            size_t ln = b1 >> 4;
+            if (ln) {
+                ln += 2;
+            } else {
+                if (si >= src_len) return -1;
+                ln = (size_t)src[si++] + 0x12;
+            }
+            if (dist > o) return -1;
+            if (ln > dst_len - o) ln = dst_len - o;
+            uint8_t *d = dst + o;
+            const uint8_t *f = d - dist;
+            if (dist >= 8 && dst_len - o >= ln + 8) {
+                for (size_t i = 0; i < ln; i += 8) memcpy(d + i, f + i, 8);
+            } else if (dist == 1) {
+                memset(d, f[0], ln);
+            } else if (dist >= ln) {
+                memcpy(d, f, ln);
+            } else {
+                for (size_t i = 0; i < ln; i++) d[i] = f[i];
+            }
+            o += ln;
+        }
+    }
+    return 0;
 }
 
 } // extern "C"

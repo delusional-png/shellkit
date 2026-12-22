@@ -966,7 +966,7 @@ private fun ResumeCheckpointBanner(
 ) {
     val cs = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = cs.primaryContainer),
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
         border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)),
         shape = RoundedCornerShape(16.dp),
     ) {
@@ -975,13 +975,13 @@ private fun ResumeCheckpointBanner(
                 text = "Interrupted Build Found",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = cs.onPrimaryContainer,
+                color = cs.onSurface,
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "${checkpoint.dumpDisplayName} stopped after step ${checkpoint.completedStepIndex + 1} of 6.",
                 style = MaterialTheme.typography.bodySmall,
-                color = cs.onPrimaryContainer.copy(alpha = 0.85f),
+                color = cs.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -999,7 +999,12 @@ private fun ResumeCheckpointBanner(
                     Spacer(Modifier.width(6.dp))
                     Text("Resume Build", fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = onDiscard, shape = RoundedCornerShape(10.dp)) {
+                OutlinedButton(
+                    onClick = onDiscard,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
+                    border = BorderStroke(1.dp, cs.outline),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
                     Text("Discard")
                 }
             }
