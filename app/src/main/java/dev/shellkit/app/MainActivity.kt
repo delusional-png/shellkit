@@ -1037,6 +1037,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val allRomfs = containerInfo?.romfsEntries.orEmpty()
+                val resolvedRomfsMarker = computedRaw.romfsMarker?.takeIf { it.isNotBlank() }
+                    ?: containerInfo?.largestRomfsEntry?.takeIf { it.isNotBlank() }
+                    ?: allRomfs.firstOrNull()?.trimStart('/')
                 matchedRecipe = recipeManager.findMatch(resolvedTid, allRomfs)
                 val computed = when {
                     !computedRaw.supported && matchedRecipe != null -> {
@@ -1047,6 +1050,7 @@ class MainActivity : ComponentActivity() {
                             gameVersion = resolvedVer,
                             buildId = resolvedBuildId,
                             engineFamily = matchedRecipe.engineFamily,
+                            romfsMarker = resolvedRomfsMarker,
                             supported = true,
                             unsupportedReason = null,
                             exefsModules = containerInfo?.exefsModules.orEmpty(),
@@ -1060,7 +1064,7 @@ class MainActivity : ComponentActivity() {
                             gameVersion = resolvedVer,
                             buildId = resolvedBuildId,
                             engineFamily = "auto",
-                            romfsMarker = allRomfs.firstOrNull()?.substringAfterLast('/') ?: computedRaw.romfsMarker,
+                            romfsMarker = resolvedRomfsMarker,
                             supported = true,
                             unsupportedReason = null,
                             exefsModules = containerInfo?.exefsModules.orEmpty(),
@@ -1072,6 +1076,7 @@ class MainActivity : ComponentActivity() {
                             gameName = resolvedName,
                             gameVersion = resolvedVer,
                             buildId = resolvedBuildId,
+                            romfsMarker = resolvedRomfsMarker,
                             exefsModules = containerInfo?.exefsModules.orEmpty(),
                         )
                     }

@@ -132,5 +132,23 @@ class DumpInspectorTest {
             listOf("mystery_reader.py"),
         )
         assertTrue(unlockedByPack.supported)
+        assertEquals("data.mysterypack", unlockedByPack.romfsMarker)
+
+        val nintendoSzs = DumpInspector.classifyEntries(
+            "Miitopia [01003DA010E8A000].xci",
+            listOf("cmn/eft/battle.ptcl.szs", "cmn/evfl/evfl_mimic_common.sarc"),
+            listOf("uepak-v12-lz4-fix-v2"),
+        )
+        assertTrue(nintendoSzs.supported)
+        assertEquals("nintendo", nintendoSzs.engineFamily)
+        assertEquals("cmn/eft/battle.ptcl.szs", nintendoSzs.romfsMarker)
+
+        val customDecryptedWithPack = DumpInspector.classifyEntries(
+            "CustomGame [0100222233334444].xci",
+            listOf("data/archive_00.bin"),
+            listOf("uepak-v12-lz4-fix-v2"),
+        )
+        assertTrue(customDecryptedWithPack.supported)
+        assertEquals("data/archive_00.bin", customDecryptedWithPack.romfsMarker)
     }
 }

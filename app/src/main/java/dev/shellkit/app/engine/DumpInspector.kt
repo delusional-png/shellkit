@@ -329,15 +329,22 @@ object DumpInspector {
             .replace(Regex("\\s+"), " ")
             .trim(' ', '_', '-')
             .ifBlank { "Unknown Title" }
-        val lowerNames = entryNames.map { it.lowercase(Locale.US) }
         val activeLower = activeToolPacks.map { it.lowercase(Locale.US) }
 
         val markerTiger = entryNames.firstOrNull { it.lowercase(Locale.US).endsWith(".tiger") }
         val markerUtoc = entryNames.firstOrNull { it.lowercase(Locale.US).endsWith(".utoc") }
         val markerPak = entryNames.firstOrNull { it.lowercase(Locale.US).endsWith(".pak") }
         val markerTtarch = entryNames.firstOrNull { it.lowercase(Locale.US).endsWith(".ttarch2") }
-        val hasUnity = lowerNames.any { it.contains("globalgamemanagers") || it.endsWith(".assets") }
-        val hasStandardShaders = lowerNames.any { it.endsWith(".spv") || it.endsWith(".shbin") || it.endsWith(".bnsh") }
+        val markerUnity = entryNames.firstOrNull {
+            val l = it.lowercase(Locale.US)
+            l.contains("globalgamemanagers") || l.endsWith(".assets")
+        }
+        val markerNintendo = entryNames.firstOrNull {
+            val l = it.lowercase(Locale.US)
+            l.endsWith(".spv") || l.endsWith(".shbin") || l.endsWith(".bnsh") ||
+                l.endsWith(".bfsha") || l.endsWith(".sarc") || l.endsWith(".szs") ||
+                l.endsWith(".bfres") || l.endsWith(".zs")
+        }
 
         val engine: String
         val marker: String?
@@ -347,31 +354,34 @@ object DumpInspector {
         when {
             markerTiger != null -> {
                 engine = "tiger"
-                marker = markerTiger.substringAfterLast('/')
+                marker = normalizeRomfsMarker(markerTiger)
             }
             markerUtoc != null -> {
                 engine = "ue5"
-                marker = markerUtoc.substringAfterLast('/')
+                marker = normalizeRomfsMarker(markerUtoc)
             }
             markerPak != null -> {
                 engine = "ue4"
-                marker = markerPak.substringAfterLast('/')
+                marker = normalizeRomfsMarker(markerPak)
             }
             markerTtarch != null -> {
                 engine = "telltale"
-                marker = markerTtarch.substringAfterLast('/')
+                marker = normalizeRomfsMarker(markerTtarch)
             }
-            hasUnity -> {
+            markerUnity != null -> {
                 engine = "unity"
-                marker = "globalgamemanagers"
+                marker = normalizeRomfsMarker(markerUnity)
             }
-            hasStandardShaders -> {
+            markerNintendo != null -> {
                 engine = "nintendo"
-                marker = entryNames.firstOrNull()?.substringAfterLast('/')
+                marker = normalizeRomfsMarker(markerNintendo)
             }
             else -> {
                 engine = "custom"
-                marker = entryNames.firstOrNull { it.contains("romfs", ignoreCase = true) }?.substringAfterLast('/')
+                marker = entryNames.firstOrNull { it.contains("romfs", ignoreCase = true) }
+                    ?.let(::normalizeRomfsMarker)
+                    ?: entryNames.firstOrNull { it.isNotBlank() && !it.endsWith(".nca", ignoreCase = true) }
+                        ?.let(::normalizeRomfsMarker)
                 if (activeLower.isEmpty()) {
                     supported = false
                     reason = "No built-in archive reader matched this game's RomFS layout (${marker ?: "custom archive"}). Import a custom Tool Pack reader or request support."
@@ -396,6 +406,12 @@ object DumpInspector {
             unsupportedReason = reason,
             activeToolPacks = activeToolPacks,
         )
+    }
+
+    private fun normalizeRomfsMarker(entry: String): String {
+        val clean = entry.replace('\\', '/').trimStart('/')
+        val idx = clean.lowercase(Locale.US).indexOf("romfs/")
+        return if (idx >= 0) clean.substring(idx + "romfs/".length).trimStart('/') else clean
     }
 
     private fun failPfs0(fileName: String, size: Long, msg: String): IntegrityReport {

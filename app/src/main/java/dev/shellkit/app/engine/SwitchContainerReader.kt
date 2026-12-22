@@ -25,6 +25,7 @@ data class ContainerSurveyData(
     val iconJpegBytes: ByteArray?,
     val notes: String,
     val exefsModules: List<String> = emptyList(),
+    val largestRomfsEntry: String? = null,
 )
 
 /**
@@ -141,6 +142,8 @@ object SwitchContainerReader {
         var mainBuildId: String? = null
         var exefsModules: List<String> = emptyList()
         val romfsNames = mutableListOf<String>()
+        var largestRomfsName: String? = null
+        var largestRomfsSize = -1L
         var decryptedNcaCount = 0
 
         for (entry in entries) {
@@ -209,7 +212,13 @@ object SwitchContainerReader {
                 if (contentType == 0 && sec.fsType == 0 && sec.romfsSize > 0L) {
                     val romfsBase = secBase + sec.romfsOffset
                     val files = readRomfsFileTree(channel, romfsBase, sec.romfsOffset, sec, bodyKey, maxFiles = 2048)
-                    files.forEach { (name, _, _) -> romfsNames.add(name) }
+                    files.forEach { (name, _, size) ->
+                        romfsNames.add(name)
+                        if (size > largestRomfsSize) {
+                            largestRomfsSize = size
+                            largestRomfsName = name.trimStart('/')
+                        }
+                    }
                 }
             }
         }
@@ -230,6 +239,7 @@ object SwitchContainerReader {
             iconJpegBytes = iconBytes,
             notes = summary,
             exefsModules = exefsModules,
+            largestRomfsEntry = largestRomfsName,
         )
     }
 
