@@ -13,7 +13,7 @@ ShellKit lets you extract shaders and generate PR-ready `dm/games/<TID>/` game p
 ### 1. Fast Zero-Copy Profile & Shader Extraction
 - **Streaming RomFS Extraction:** Reads encrypted Program NCA RomFS & ExeFS directly in place from `.nsp` and `.xci` dumps (plus optional Update dumps) without unpacking the full ROM to storage.
 - **Dump Integrity Verification:** Validates `.nsp` (PFS0 NCA SHA-256) and `.xci` (`HEAD`) before extraction so corrupt dumps are caught immediately.
-- **Selectable Extraction Speed (Workers):** Choose **Safe (`J=1`)**, **Balanced (`J=2`)**, or **Fast (`J=4`)** worker threads backed by native `arm64-v8a` Oodle decompression (`libunoodle.so`) plus media magic and legacy UE fast-skips.
+- **Selectable Extraction Speed (Workers):** Choose **Safe (`J=1`)**, **Balanced (`J=2`)**, or **Fast (`J=4`)** worker threads backed by native `arm64-v8a` Oodle & Yaz0 decompression (`libunoodle.so`), parallel `ThreadLocal` AES-CTR decryption, and Bink 1/2 + media magic fast-skips.
 - **Complete Peanuts Native Profile Output:** Generates all standard `dm/games/<TID>/` tables:
   - `game.tsv` (automatically preserves existing upstream flags when updating a supported game)
   - `shader_map.tsv`
@@ -35,8 +35,11 @@ ShellKit lets you extract shaders and generate PR-ready `dm/games/<TID>/` game p
 - **AI Fix Prompt & Issue Reporting:** One-tap **Copy AI Fix Prompt** packages sanitized logs + ShellKit's exact override `.zip` spec so you can generate a drop-in shader fix with any AI, or report unsupported formats/bugs directly on GitHub.
 
 ### 4. Extensible Shader Container Readers (Shaders Tab)
-- Bundles **49** container readers (`peanuts_packer/formats/ssr_*.py`) and **44** core packer modules (`uepak.py` with Pak v5/v12 & UE5 IoStore support, `nso_syms.py`, `shader_split.py`, etc.).
+- Bundles **49** container readers (`peanuts_packer/formats/ssr_*.py`) and **44** core packer modules (`uepak.py` with Pak v5/v12 & UE5 IoStore support, `nso_syms.py`, `shader_split.py`, etc.), including first-class **Nintendo NVN / SARC / Yaz0 (`.szs`, `.sarc`, `.bfres`, `.bfsha`, `.zs`)** extraction accelerated by native C Yaz0 decompression in `libunoodle.so`.
 - Drop in a custom `.py` file or `.zip` fix via **Shaders → Add Shader Fix** to add or patch shader container readers immediately without rebuilding the APK.
+
+### 5. Build Kits Exporter (Kits Tab)
+- Export and self-verify both official Peanuts Native **Unsigned Build Kits** (`kit-<TID>-unsigned.zip`) and **`.pnk` v1 Kits** (`<TID>-<ver>.pnk`) directly from any extracted profile.
 
 ---
 
@@ -51,7 +54,7 @@ ShellKit lets you extract shaders and generate PR-ready `dm/games/<TID>/` game p
 GitHub Actions builds the signed `arm64-v8a` APK automatically via `.github/workflows/build-apk.yml`.
 - **Android UI & Streaming Reader:** Kotlin + Jetpack Compose + Material 3 (`app/src/main/java/dev/shellkit/app/`)
 - **Embedded Python Runtime:** Chaquopy Python 3.12 (`app/src/main/python/`)
-- **Native Oodle Decoder:** `libunoodle.so` (`arm64-v8a`)
+- **Native Oodle & Yaz0 Decoder:** `libunoodle.so` (`arm64-v8a`)
 
 ---
 

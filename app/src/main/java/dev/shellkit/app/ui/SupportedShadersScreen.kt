@@ -80,10 +80,16 @@ private val BUILTIN_SHADER_FAMILIES = listOf(
         notes = "Recognizes standard Unity Switch data layouts for shader metadata extraction.",
     ),
     SupportedShaderFamily(
-        engine = "Nintendo Standard / Direct",
-        archiveMarkers = "Loose RomFS shader files",
-        shaderFormats = ".bnsh, .shbin, .spv",
-        notes = "Direct Switch binary shader containers (.bnsh / .shbin) and raw SPIR-V.",
+        engine = "Nintendo NVN / SARC / Yaz0",
+        archiveMarkers = ".szs, .sarc, .bfres, .bfsha, .zs, loose shaders",
+        shaderFormats = ".bnsh, .bfsha, .shbin, .spv (Yaz0 / Zstd / SARC)",
+        notes = "Native C Yaz0 decompression (libunoodle) plus SARC/BFRES/BNSH and raw SPIR-V shader extraction.",
+    ),
+    SupportedShaderFamily(
+        engine = "Other Built-in Formats (49 Readers)",
+        archiveMarkers = ".cpk, .arc, .pck, .yc, .xnb, data.win",
+        shaderFormats = "CRI, Capcom, Godot, GameMaker, Yacht Club, MonoGame",
+        notes = "Auto-detected via Peanuts Native's 49 built-in container readers with Bink 1/2 video fast-skip.",
     ),
 )
 
