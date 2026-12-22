@@ -42,6 +42,7 @@ data class KitExportOptions(
     val sourceLabel: String = "ShellKit local unsigned kit",
     val engineOverride: String = "auto",
     val indexColumnCount: Int = 57,
+    val profileBinTarget: ProfileBinTarget = ProfileBinTarget.PEANUTS_0_2_2_1,
 )
 
 data class KitExportResult(
@@ -236,7 +237,13 @@ object KitExporter {
                 warnings += "Skipped code file $rel (unsigned build kits are data-only)"
                 return@forEach
             }
-            if (baseName in BUILD_KIT_SKIP_NAMES || baseName.endsWith(".log", ignoreCase = true) || baseName.endsWith(".zip", ignoreCase = true) || baseName.endsWith(".pnk", ignoreCase = true)) {
+            if (baseName in BUILD_KIT_SKIP_NAMES ||
+                baseName.endsWith(".log", ignoreCase = true) ||
+                baseName.endsWith(".zip", ignoreCase = true) ||
+                baseName.endsWith(".pnk", ignoreCase = true) ||
+                baseName.equals("profile.bin", ignoreCase = true) ||
+                baseName.endsWith(".profile.bin", ignoreCase = true)
+            ) {
                 return@forEach
             }
             if (rel.contains("..") || rel.startsWith("/")) return@forEach
@@ -259,7 +266,7 @@ object KitExporter {
             files["$KIT_GAMES_PREFIX$tid/$rel"] = rawBytes
         }
 
-        // Optional play files if present in profileDir
+        // Play file: use existing profile.bin if provided, otherwise synthesize matching dm_game_profile_t
         val profileBin = File(profileDir, "$tid.profile.bin").takeIf { it.isFile }
             ?: File(profileDir, "profile.bin").takeIf { it.isFile }
         if (profileBin != null) {
@@ -268,7 +275,16 @@ object KitExporter {
                 files["profiles/$tid.profile.bin"] = pb
             }
         } else {
-            warnings += "No profile.bin found (fine for updating games already in Peanuts Native; new games need profile.bin compiled by Peanuts Native or Mistel)."
+            val encoded = RuntimeProfileEncoder.encode(
+                titleId = tid,
+                programId = parsed.programId,
+                name = parsed.name,
+                romfsMarker = parsed.romfsMarker,
+                builds = parsed.builds.map { it.mainId.lowercase(Locale.US) to it.displayVersion },
+                rawMap = parsed.rawMap,
+                target = options.profileBinTarget,
+            )
+            files["profiles/$tid.profile.bin"] = encoded
         }
 
         val buildDigest = computeBuildKitPartDigest(files, KIT_GAMES_PREFIX)

@@ -55,6 +55,7 @@ import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.engine.DiscoveredProfile
 import dev.shellkit.app.engine.ExportedKitItem
 import dev.shellkit.app.engine.KitExportOptions
+import dev.shellkit.app.engine.ProfileBinTarget
 import dev.shellkit.app.engine.KitVerifyReport
 import dev.shellkit.app.ui.theme.shellKitErrorAccent
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
@@ -89,6 +90,7 @@ fun KitsScreen(
     var sourceLabel by remember { mutableStateOf("ShellKit local unsigned kit") }
     var engineOverride by remember { mutableStateOf("auto") }
     var indexColumnCount by remember { mutableIntStateOf(57) }
+    var profileBinTarget by remember { mutableStateOf(ProfileBinTarget.PEANUTS_0_2_2_1) }
     var showAdvanced by remember { mutableStateOf(false) }
 
     val options = KitExportOptions(
@@ -96,6 +98,7 @@ fun KitsScreen(
         sourceLabel = sourceLabel.trim().ifEmpty { "ShellKit local unsigned kit" },
         engineOverride = engineOverride,
         indexColumnCount = indexColumnCount,
+        profileBinTarget = profileBinTarget,
     )
 
     LazyColumn(
@@ -379,6 +382,20 @@ fun KitsScreen(
                                     onClick = { indexColumnCount = 54 },
                                     label = { Text("54 cols (0.2.x)") },
                                 )
+                            }
+                            Text(
+                                text = "Embedded profile.bin schema (for new games)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ProfileBinTarget.values().forEach { tgt ->
+                                    FilterChip(
+                                        selected = profileBinTarget == tgt,
+                                        onClick = { profileBinTarget = tgt },
+                                        label = { Text(tgt.label) },
+                                    )
+                                }
                             }
                             Text(
                                 text = ".pnk Engine Tag",
