@@ -1009,13 +1009,35 @@ object KitExporter {
     }
 
     private fun computeShaderInputsDigest(files: Map<String, ByteArray>, tid: String): String {
-        val sb = StringBuilder()
-        val keys = listOf("shader_map.tsv", "shader_pairs.tsv", "shader_facts.tsv", "pso_pairs.tsv", "bf_want.tsv")
-        for (name in keys) {
-            val bytes = files["$KIT_GAMES_PREFIX$tid/$name"] ?: continue
-            sb.append(name).append('\t').append(sha256Hex(bytes)).append('\n')
+        val md = MessageDigest.getInstance("SHA-256")
+        val inputTables = listOf(
+            "shader_facts.tsv",
+            "shader_map.tsv",
+            "shader_map.tsv.conflicts.tsv",
+            "shader_pairs.tsv",
+            "pso_pairs.tsv",
+            "bf_want.tsv",
+            "geo_mesh.tsv",
+            "dual_want.tsv",
+        )
+        val missing = "missing".toByteArray(Charsets.UTF_8)
+        for (name in inputTables) {
+            md.update("game/$name".toByteArray(Charsets.UTF_8))
+            md.update(0)
+            md.update(files["$KIT_GAMES_PREFIX$tid/$name"] ?: missing)
+            md.update(0)
         }
-        return sha256Hex(sb.toString().toByteArray(Charsets.UTF_8)).take(12)
+        val gameTsv = files["$KIT_GAMES_PREFIX$tid/game.tsv"]?.toString(Charsets.UTF_8).orEmpty()
+        for (rawLine in gameTsv.split('\n')) {
+            val line = rawLine.trimEnd('\r')
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            val key = line.substringBefore('\t')
+            if (key.startsWith("nvn_") || key.startsWith("shader_")) {
+                md.update((line + "\n").toByteArray(Charsets.UTF_8))
+            }
+        }
+        return toHex(md.digest()).take(12)
     }
 
     private fun computePnkModuleDigests(entries: Map<String, ByteArray>): Map<String, String> {
