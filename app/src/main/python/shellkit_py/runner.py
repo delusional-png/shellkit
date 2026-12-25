@@ -399,9 +399,27 @@ def run_real_shader_split(
     os.environ["DM_GAME"] = title_id.upper()
     os.environ["J"] = str(workers)
     os.environ["DM_SPLIT_THREADS"] = "1" if workers > 1 else "0"
+    # Keep Android RAM bounded: serialize loose-file reads >= 16 MiB across worker threads.
+    os.environ["DM_SPLIT_LARGE"] = str(16 << 20)
     os.environ["DM_UE_DECODE"] = str(work / "ue_decode")
     files_tsv_path = out_dir / "shader_files.tsv"
     os.environ["DM_SPLIT_FILES"] = str(files_tsv_path)
+
+    # Enable C-level crash tracebacks (SIGSEGV/SIGABRT/SIGBUS) to disk for post-crash diagnostics.
+    fault_fh = None
+    fault_path = None
+    try:
+        import faulthandler
+        logs_dir = work.parent.parent / "build_logs"
+        if not logs_dir.is_dir():
+            logs_dir = work.parent / "build_logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        fault_path = logs_dir / "native-fault.tmp"
+        fault_fh = open(fault_path, "w", encoding="utf-8")
+        faulthandler.enable(file=fault_fh, all_threads=True)
+    except Exception:
+        fault_fh = None
+        fault_path = None
 
     # Always refresh `game` so DM_GAME / DM_GAMES_DIR reflect the current title,
     # and clear cached packer modules if a GitHub override pack is active.
@@ -522,6 +540,8 @@ def run_real_shader_split(
                 with open(main_nso_path, "rb") as nf:
                     nso_head = nf.read(16)
             print(f"[diag] unoodle={unoodle_info(native_lib_dir)} main_nso={nso_sz}B magic={nso_head[:4]!r} overrides={overridden_packs} uepak={getattr(uepak, '__file__', '?')}", flush=True)
+            if getattr(virtual_image, "fast_path_note", ""):
+                print(f"[diag] {virtual_image.fast_path_note}", flush=True)
             all_files = sorted(romfs_session.listFiles())
             print(f"[diag] romfs_files={len(all_files)}", flush=True)
             for rel in all_files[:25]:
@@ -627,6 +647,21 @@ def run_real_shader_split(
         ooz_split.fallback = orig_ooz_fallback
         ooz_split.name = orig_ooz_name
         ooz_split.mark = orig_ooz_mark
+        if fault_fh is not None:
+            try:
+                import faulthandler
+                faulthandler.disable()
+            except Exception:
+                pass
+            try:
+                fault_fh.close()
+            except Exception:
+                pass
+            try:
+                if fault_path is not None and fault_path.is_file() and fault_path.stat().st_size == 0:
+                    fault_path.unlink()
+            except Exception:
+                pass
 
     shader_map = map_path.read_text(encoding="utf-8", errors="replace") if map_path.is_file() else ""
     shader_facts = facts_path.read_text(encoding="utf-8", errors="replace") if facts_path.is_file() else ""

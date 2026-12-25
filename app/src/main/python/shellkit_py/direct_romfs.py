@@ -56,9 +56,19 @@ class _SessionRawFile(io.RawIOBase):
 class DirectRomfsImage:
     """Implements the exact image interface expected by peanuts_packer/romfs.py."""
 
+    _ARCHIVE_EXTS = (
+        ".pak", ".utoc", ".ucas", ".arc", ".cpk", ".zip", ".bdt", ".pkz",
+        ".trpfs", ".pdat", ".mvgl", ".tiger", ".resources", ".vfs", ".sarc", ".szs",
+    )
+    _LOOSE_SHADER_EXTS = (
+        ".fxbnvn", ".nvn", ".glsl", ".shbin", ".bnsh", ".bahs", ".sharc",
+        ".sharcb", ".bfsha", ".tec", ".fpo", ".vpo", ".shader", ".cache",
+    )
+
     def __init__(self, session, root_token: str = "shellkit-romfs:root"):
         self._session = session
         self.path = root_token
+        self.fast_path_note = ""
         self.stat = SimpleNamespace(
             st_dev=1,
             st_mtime=0.0,
@@ -74,6 +84,25 @@ class DirectRomfsImage:
         self._path_to_node = {"": 0}
 
         file_paths = list(session.listFiles())
+        total_raw = len(file_paths)
+        # Fast-path huge loose-file RomFS dumps (e.g. MLB The Show 26: 86k+ files, 456 .FXBNVN shaders)
+        # so Android doesn't burn minutes and RAM brute-force reading tens of thousands of 3D models/audio.
+        if total_raw > 5000:
+            lower_paths = [(p, str(p).replace("\\", "/").strip("/").lower()) for p in file_paths]
+            has_fxbnvn = any(lp.endswith(".fxbnvn") for _, lp in lower_paths)
+            has_archives = any(lp.endswith(self._ARCHIVE_EXTS) for _, lp in lower_paths)
+            if has_fxbnvn and not has_archives:
+                filtered = [
+                    orig for orig, lp in lower_paths
+                    if lp.endswith(self._LOOSE_SHADER_EXTS) or "shader" in lp
+                ]
+                if filtered:
+                    file_paths = filtered
+                    self.fast_path_note = (
+                        f"fast-path: loose .FXBNVN shader RomFS ({len(filtered):,} shader files "
+                        f"selected out of {total_raw:,} total; skipping non-shader assets)"
+                    )
+
         for raw_path in file_paths:
             rel = str(raw_path).replace("\\", "/").strip("/")
             if not rel:

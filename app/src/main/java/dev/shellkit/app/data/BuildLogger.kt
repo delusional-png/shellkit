@@ -44,8 +44,32 @@ class BuildLogger(private val logsDir: File) {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val entry = LogEntry(ts, level, tag, clean)
         entries.add(entry)
-        currentFile?.appendText(entry.formatLine() + "\n")
+        runCatching { currentFile?.appendText(entry.formatLine() + "\n") }
         return entry
+    }
+
+    @Synchronized
+    fun recordCrash(source: String, detail: String): File {
+        logsDir.mkdirs()
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val safeSrc = source.replace(Regex("[^A-Za-z0-9._-]"), "_").take(24)
+        val crashFile = File(logsDir, "crash-$stamp-$safeSrc.log")
+        val cleanDetail = redactSensitive(detail)
+        val recentTail = if (entries.isNotEmpty()) {
+            "\n--- Last ${minOf(entries.size, 30)} build log lines ---\n" +
+                entries.takeLast(30).joinToString("\n") { it.formatLine() } + "\n"
+        } else {
+            ""
+        }
+        val payload = "[$stamp] [ERROR] [crash:$safeSrc]\n$cleanDetail\n$recentTail"
+        runCatching { crashFile.writeText(payload, Charsets.UTF_8) }
+        runCatching {
+            val active = currentFile
+            if (active != null && active.isFile) {
+                active.appendText("\n$payload")
+            }
+        }
+        return crashFile
     }
 
     @Synchronized

@@ -34,4 +34,21 @@ class BuildLoggerTest {
         assertTrue(text.contains("0100092021C80000"))
         assertTrue(logFile.exists() && logFile.length() > 0L)
     }
+
+    @Test
+    fun recordCrashWritesDedicatedCrashLogAndAppendsToActiveRun() {
+        val dir = tempFolder.newFolder("crash_logs")
+        val logger = BuildLogger(dir)
+        val runFile = logger.startNewRun("MLBTheShow26")
+        logger.log(LogLevel.INFO, "shader_split", "stage: reading files")
+
+        val crashFile = logger.recordCrash("uncaught", "OutOfMemoryError from /storage/emulated/0/test.nsp")
+        assertTrue(crashFile.exists() && crashFile.name.startsWith("crash-"))
+        val crashText = crashFile.readText(Charsets.UTF_8)
+        assertTrue(crashText.contains("OutOfMemoryError"))
+        assertTrue(crashText.contains("[LOCAL_PATH]"))
+        assertTrue(crashText.contains("stage: reading files"))
+        assertTrue(runFile.readText(Charsets.UTF_8).contains("OutOfMemoryError"))
+        assertTrue(logger.listSavedLogs().any { it.fileName == crashFile.name })
+    }
 }

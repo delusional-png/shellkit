@@ -1,6 +1,8 @@
 package dev.shellkit.app
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -376,6 +378,8 @@ class MainActivity : ComponentActivity() {
             }
         )
         buildLogger = BuildLogger(cacheTracker.dirFor(CacheCategory.BUILD_LOGS))
+        installCrashHandler()
+        checkPreviousCrashAndExitReasons()
         toolPackManager = ToolPackManager(
             packsDir = File(filesDir, "shellkit_store/tool_packs"),
             loadEnabledIds = { prefs.getStringSet("enabled_tool_packs", emptySet()) ?: emptySet() },
@@ -699,8 +703,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isExtractionOrBuildBusy(): Boolean = pipelineState.isRunning || kitExportBusy
+
     private fun checkForAppUpdate(manual: Boolean) {
         if (isCheckingUpdate) return
+        if (isExtractionOrBuildBusy()) {
+            if (manual) {
+                statusBanner = "Finish or pause the active extraction/build before updating ShellKit."
+            }
+            return
+        }
         isCheckingUpdate = true
         if (manual) statusBanner = "Checking GitHub for updates..."
         lifecycleScope.launch {
@@ -712,8 +724,10 @@ class MainActivity : ComponentActivity() {
                 onSuccess = { info ->
                     if (info != null) {
                         availableUpdate = info
-                        showUpdateDialog = true
-                        if (manual) statusBanner = "Update v${info.displayVersion} is available."
+                        if (!isExtractionOrBuildBusy()) {
+                            showUpdateDialog = true
+                            if (manual) statusBanner = "Update v${info.displayVersion} is available."
+                        }
                     } else if (manual) {
                         statusBanner = "You're on the latest version (v${BuildConfig.VERSION_NAME})."
                     }
@@ -730,6 +744,11 @@ class MainActivity : ComponentActivity() {
     private fun downloadAndInstallAppUpdate() {
         val info = availableUpdate ?: return
         if (updateDownloadProgress != null) return
+        if (isExtractionOrBuildBusy()) {
+            showUpdateDialog = false
+            statusBanner = "Finish or pause the active extraction/build before installing the update."
+            return
+        }
         val existing = downloadedUpdateApk
         if (existing != null && existing.exists() && existing.name == info.assetName && existing.length() > 1024L) {
             val launched = AppUpdater.launchApkInstaller(this, existing)
@@ -760,11 +779,16 @@ class MainActivity : ComponentActivity() {
             res.fold(
                 onSuccess = { apkFile ->
                     downloadedUpdateApk = apkFile
-                    val launched = AppUpdater.launchApkInstaller(this@MainActivity, apkFile)
-                    if (launched) {
+                    if (isExtractionOrBuildBusy()) {
                         showUpdateDialog = false
+                        statusBanner = "Update downloaded — finish or pause the active build, then tap Update to install."
                     } else {
-                        statusBanner = "Allow 'Install unknown apps' for ShellKit, then tap Download & Install again."
+                        val launched = AppUpdater.launchApkInstaller(this@MainActivity, apkFile)
+                        if (launched) {
+                            showUpdateDialog = false
+                        } else {
+                            statusBanner = "Allow 'Install unknown apps' for ShellKit, then tap Download & Install again."
+                        }
                     }
                 },
                 onFailure = { err ->
@@ -2055,5 +2079,80 @@ class MainActivity : ComponentActivity() {
         item.publicPath?.let { runCatching { File(it).delete() } }
         statusBanner = "Deleted ${item.file.name}"
         refreshKitsState()
+    }
+
+    private fun installCrashHandler() {
+        if (crashHandlerInstalled) return
+        crashHandlerInstalled = true
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val detail = buildString {
+                    appendLine("Thread: ${thread.name}")
+                    appendLine("Error: ${throwable.javaClass.name}: ${throwable.message.orEmpty()}")
+                    appendLine(throwable.stackTraceToString().take(8000))
+                }
+                buildLogger.recordCrash("uncaught", detail)
+            }
+            prev?.uncaughtException(thread, throwable)
+        }
+    }
+
+    private fun checkPreviousCrashAndExitReasons() {
+        val logsDir = cacheTracker.dirFor(CacheCategory.BUILD_LOGS)
+        val faultFile = File(logsDir, "native-fault.tmp")
+        if (faultFile.isFile && faultFile.length() > 0L) {
+            val faultText = runCatching { faultFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
+            if (faultText.isNotEmpty()) {
+                buildLogger.recordCrash("native-fault", faultText.take(8000))
+                statusBanner = "Previous run hit a native fault — saved to Build Logs."
+            }
+            runCatching { faultFile.delete() }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+                val reasons = am.getHistoricalProcessExitReasons(packageName, 0, 5)
+                val latest = reasons.firstOrNull() ?: return
+                val lastSeenTs = prefs.getLong("last_exit_reason_ts", 0L)
+                if (latest.timestamp <= lastSeenTs) return
+                prefs.edit().putLong("last_exit_reason_ts", latest.timestamp).apply()
+
+                val reasonLabel = when (latest.reason) {
+                    ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY (Out of RAM)"
+                    ApplicationExitInfo.REASON_CRASH -> "CRASH (App Exception)"
+                    ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE (Native Signal)"
+                    ApplicationExitInfo.REASON_ANR -> "ANR (Not Responding)"
+                    ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED (Killed by OS)"
+                    ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+                    else -> null
+                } ?: return
+
+                val rssMb = latest.rss / 1024L
+                val pssMb = latest.pss / 1024L
+                val report = buildString {
+                    appendLine("Android recorded an unexpected exit on the previous run:")
+                    appendLine("Reason: $reasonLabel (code=${latest.reason}, status=${latest.status})")
+                    appendLine("Memory at exit: RSS=${rssMb} MB, PSS=${pssMb} MB")
+                    if (!latest.description.isNullOrBlank()) {
+                        appendLine("Description: ${latest.description}")
+                    }
+                    runCatching {
+                        latest.traceInputStream?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()?.takeIf { it.isNotBlank() }?.let { trace ->
+                        appendLine("--- System Trace ---")
+                        appendLine(trace.take(6000))
+                    }
+                }
+                buildLogger.recordCrash("exit", report)
+                statusBanner = "Previous run closed ($reasonLabel, ~${rssMb} MB RAM) — saved to Build Logs."
+            }
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var crashHandlerInstalled = false
     }
 }

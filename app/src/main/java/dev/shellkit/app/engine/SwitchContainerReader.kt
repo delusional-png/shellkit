@@ -187,9 +187,19 @@ object SwitchContainerReader {
         private val ePsize: IntArray,
     ) {
         private val cacheLock = Any()
-        private val cacheKeys = IntArray(32) { -1 }
-        private val cacheVals = arrayOfNulls<ByteArray>(32)
+        private val cacheKeys = IntArray(8) { -1 }
+        private val cacheVals = arrayOfNulls<ByteArray>(8)
         private var cacheNext = 0
+        private var cacheBytes = 0L
+
+        private fun clearCacheLocked() {
+            for (i in cacheKeys.indices) {
+                cacheKeys[i] = -1
+                cacheVals[i] = null
+            }
+            cacheNext = 0
+            cacheBytes = 0L
+        }
 
         private fun findIdx(v: Long): Int {
             var lo = 0
@@ -209,12 +219,27 @@ object SwitchContainerReader {
             }
             val vs = (eEnd[idx] - eVirt[idx]).toInt()
             if (vs <= 0 || vs > 64 * 1024 * 1024) return null
-            val raw = underlying(ePhys[idx], ePsize[idx]) ?: return null
-            val dec = decompressLz4Block(raw, vs) ?: return null
-            synchronized(cacheLock) {
-                cacheKeys[cacheNext] = idx
-                cacheVals[cacheNext] = dec
-                cacheNext = (cacheNext + 1) and 31
+            val dec = try {
+                val raw = underlying(ePhys[idx], ePsize[idx]) ?: return null
+                decompressLz4Block(raw, vs) ?: return null
+            } catch (_: OutOfMemoryError) {
+                synchronized(cacheLock) { clearCacheLocked() }
+                System.gc()
+                val raw = underlying(ePhys[idx], ePsize[idx]) ?: return null
+                decompressLz4Block(raw, vs) ?: return null
+            }
+            if (dec.size <= 4 * 1024 * 1024) {
+                synchronized(cacheLock) {
+                    if (cacheBytes + dec.size > 16 * 1024 * 1024) {
+                        clearCacheLocked()
+                    }
+                    val prev = cacheVals[cacheNext]
+                    if (prev != null) cacheBytes -= prev.size
+                    cacheKeys[cacheNext] = idx
+                    cacheVals[cacheNext] = dec
+                    cacheBytes += dec.size
+                    cacheNext = (cacheNext + 1) and 7
+                }
             }
             return dec
         }

@@ -4593,7 +4593,7 @@ def scan_file_in(args):
         ttarch2_shaders(path, rel, args[2][1], args[2][2], args[2][3], found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if (res := shader_readers.scan(_SS, path, rel, head, args, found, trees)) is not None: return res
-    if head[:3] in (b'BIK', b'KB2') or head[:4] in (b'CRID', bytes([26, 69, 223, 163]), b'OggS', b'BKHD', b'AFS2', b'FSB5') or head[4:8] == b'ftyp': return rel, {}, set(), {}
+    if head[:3] in (b'BIK', b'KB2') or head[:4] in (b'CRID', bytes([26, 69, 223, 163]), b'OggS', b'BKHD', b'AFS2', b'FSB5', b'IFF0', b'\x89PNG', b'DDS ', b'RIFF') or head[4:8] == b'ftyp': return rel, {}, set(), {}
     # a file read whole: one of LARGE_FILE bytes or more is read by one worker at a time (LARGE_LOCK). Orbitals Deluxe Edition has a 6.4 GB IoStore container and
     # 0.1 to 0.9 GB videos; with every worker holding one, its full scan ran a 32 GB PC out of memory. Their shader markers occur in them by chance, so they are read
     large = head[:4] != ZSTD_MAGIC and LARGE_LOCK is not None and os.path.getsize(path) >= LARGE_FILE
