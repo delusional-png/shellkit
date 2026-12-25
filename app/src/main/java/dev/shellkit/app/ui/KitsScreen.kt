@@ -529,6 +529,11 @@ fun KitsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
+                        Text(
+                            text = "Heads-up: ShellKit .pnk v1 kits convert losslessly. Third-party .pnk kits or kits built for higher versions (pnk/2+ or Peanuts Native > 0.2.3) may lose extra features like custom readers, binary patches, or runtime.toml-only tweaks since 0.2.2 Build Kits only support game.tsv, shader TSVs, and profile.bin.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
                         OutlinedButton(
                             onClick = { onConvertPnkFileToBuildKit(options) },
                             enabled = !isBusy,

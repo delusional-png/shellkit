@@ -223,4 +223,53 @@ class KitExporterTest {
         assertTrue(KitExporter.verifyUnsignedBuildKit(bkRes.outputFile, expectedIndexColumns = 57).ok)
         assertTrue(KitExporter.verifyPnkV1Kit(pnkRes.outputFile).ok)
     }
+
+    @Test
+    fun convertPnkToUnsignedBuildKit_warnsOnThirdPartyAndHigherVersionPnk() {
+        val pnkFile = tmp.newFile("thirdparty-v2.pnk")
+        java.util.zip.ZipOutputStream(pnkFile.outputStream()).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(java.util.zip.ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add(
+                "kit.toml",
+                """
+                format = "pnk/2"
+                id = "peanuts/01003da010e8a002"
+                title_id = "01003DA010E8A002"
+                name = "Third Party Game"
+                version = "2.0.0"
+                authors = ["Community"]
+                source = "external-kit-repo"
+
+                [abi]
+                core_api = 3
+                min_app = "0.3.0"
+                """.trimIndent() + "\n",
+            )
+            add(
+                "profile/game.tsv",
+                """
+                title_id	01003DA010E8A002
+                program_id	01003DA010E8A002
+                name	Third Party Game
+                build	v0	1.0.0	main=38a937bb6d6c8f3d4c4dd2c6aaf61041
+                modules	main sdk
+                romfs_marker	data/test.bin
+                """.trimIndent() + "\n",
+            )
+            add("shaders/base/shader_map.tsv", "0123456789abcdef\t/data/test.bin#s0\n")
+            add("patches/custom.bin", "patchdata")
+        }
+        val outDir = tmp.newFolder("out_thirdparty")
+        val bkRes = KitExporter.convertPnkToUnsignedBuildKit(pnkFile, outDir)
+        assertTrue(KitExporter.verifyUnsignedBuildKit(bkRes.outputFile).ok)
+        val joined = bkRes.warnings.joinToString("\n")
+        assertTrue("Expected format warning, got: $joined", joined.contains("pnk/2"))
+        assertTrue("Expected min_app warning, got: $joined", joined.contains("0.3.0"))
+        assertTrue("Expected third-party warning, got: $joined", joined.contains("third-party"))
+        assertTrue("Expected skipped module warning, got: $joined", joined.contains("patches"))
+    }
 }

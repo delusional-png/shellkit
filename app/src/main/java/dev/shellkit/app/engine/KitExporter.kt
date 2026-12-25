@@ -806,6 +806,7 @@ object KitExporter {
         var hasGameTsv = false
         var totalUnpacked = 0L
         val skippedV2Modules = linkedSetOf<String>()
+        var kitTomlText: String? = null
 
         try {
             ZipFile(pnkFile).use { zf ->
@@ -816,8 +817,15 @@ object KitExporter {
                     val name = entry.name.replace('\\', '/').trimStart('/')
                     if (name.contains("..")) continue
                     val lower = name.lowercase(Locale.US)
+                    if (name == "kit.toml") {
+                        val tb = zf.getInputStream(entry).use { it.readBytes() }
+                        if (tb.size <= 1024 * 1024) {
+                            kitTomlText = tb.toString(Charsets.UTF_8)
+                        }
+                        continue
+                    }
                     val topMod = name.substringBefore('/', "")
-                    if (topMod in setOf("patches", "readers", "content", "mods", "anchors")) {
+                    if (topMod in setOf("patches", "readers", "content", "mods", "anchors", "display", "presets")) {
                         skippedV2Modules += topMod
                         continue
                     }
@@ -847,7 +855,29 @@ object KitExporter {
             }
 
             require(hasGameTsv) {
-                "No profile/game.tsv found inside ${pnkFile.name}. Only .pnk v1 archives with game.tsv can be converted."
+                "No profile/game.tsv found inside ${pnkFile.name}. Only .pnk archives with game.tsv can be converted."
+            }
+
+            if (kitTomlText != null) {
+                val fmt = Regex("""(?m)^\s*format\s*=\s*"([^"]+)"""").find(kitTomlText!!)?.groupValues?.get(1)?.trim()
+                if (!fmt.isNullOrEmpty() && !fmt.equals("pnk/1", ignoreCase = true)) {
+                    extraWarnings += "Heads-up: .pnk uses format \"$fmt\" (newer than pnk/1); newer features may not transfer to a 0.2.2 Build Kit."
+                }
+                val minApp = Regex("""(?m)^\s*min_app\s*=\s*"([^"]+)"""").find(kitTomlText!!)?.groupValues?.get(1)?.trim()
+                if (!minApp.isNullOrEmpty() && isSemverGreater(minApp, "0.2.3")) {
+                    extraWarnings += "Heads-up: .pnk targets Peanuts Native $minApp (higher than 0.2.3); newer runtime/schema features won't carry into a 0.2.2 Build Kit."
+                }
+                val coreApi = Regex("""(?m)^\s*core_api\s*=\s*(\d+)""").find(kitTomlText!!)?.groupValues?.get(1)?.toIntOrNull()
+                if (coreApi != null && coreApi > 2) {
+                    extraWarnings += "Heads-up: .pnk declares core_api = $coreApi (higher than v2); verify in-game on 0.2.2."
+                }
+                val source = Regex("""(?m)^\s*source\s*=\s*"([^"]+)"""").find(kitTomlText!!)?.groupValues?.get(1)?.trim()
+                val authors = Regex("""(?m)^\s*authors\s*=\s*\[(.*)\]""").find(kitTomlText!!)?.groupValues?.get(1)?.trim()
+                val isShellKitOrigin = (source?.contains("ShellKit", ignoreCase = true) == true) ||
+                    (authors?.contains("ShellKit", ignoreCase = true) == true)
+                if (!isShellKitOrigin) {
+                    extraWarnings += "Heads-up: third-party .pnk kit detected — only game.tsv, shader TSVs, and synthesized profile.bin carry over (any runtime.toml-only tweaks or 0.2.3+ extras are skipped)."
+                }
             }
 
             if (skippedV2Modules.isNotEmpty()) {
@@ -1420,6 +1450,21 @@ object KitExporter {
             errors += "$what is not valid UTF-8"
             ""
         }
+    }
+
+    private fun isSemverGreater(candidate: String, baseline: String): Boolean {
+        fun nums(v: String): List<Int> =
+            v.trim().removePrefix("v").removePrefix("V").substringBefore('-')
+                .split('.').map { it.toIntOrNull() ?: 0 }
+        val a = nums(candidate)
+        val b = nums(baseline)
+        val n = maxOf(a.size, b.size)
+        for (i in 0 until n) {
+            val av = a.getOrElse(i) { 0 }
+            val bv = b.getOrElse(i) { 0 }
+            if (av != bv) return av > bv
+        }
+        return false
     }
 
     private fun parseHexOrDec(raw: String): Long? {
