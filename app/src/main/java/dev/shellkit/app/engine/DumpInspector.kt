@@ -304,15 +304,40 @@ object DumpInspector {
         activeToolPacks: List<String>,
     ): SurveyResult {
         val names = mutableListOf<String>()
+        var is64Bit: Boolean? = null
         ZipInputStream(inputStream).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
-                if (!entry.isDirectory) names.add(entry.name)
+                if (!entry.isDirectory) {
+                    names.add(entry.name)
+                    val low = entry.name.lowercase(Locale.US)
+                    if (is64Bit == null && (low == "exefs/main.npdm" || low.endsWith("/exefs/main.npdm"))) {
+                        val hdr = ByteArray(0x10)
+                        var got = 0
+                        while (got < hdr.size) {
+                            val n = zis.read(hdr, got, hdr.size - got)
+                            if (n <= 0) break
+                            got += n
+                        }
+                        if (got >= 0x10 && String(hdr, 0, 4, Charsets.US_ASCII) == "META") {
+                            is64Bit = (hdr[0x0C].toInt() and 0x01) != 0
+                        }
+                    }
+                }
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
         }
-        return classifyEntries(fileName, names, activeToolPacks)
+        val base = classifyEntries(fileName, names, activeToolPacks)
+        return if (is64Bit == false) {
+            base.copy(
+                is64Bit = false,
+                supported = false,
+                unsupportedReason = "32-bit (ARM32) Nintendo Switch game detected. 32-bit games are not supported by Peanuts Native.",
+            )
+        } else {
+            base
+        }
     }
 
     fun classifyEntries(

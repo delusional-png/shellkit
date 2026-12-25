@@ -1202,8 +1202,22 @@ class MainActivity : ComponentActivity() {
                 val resolvedRomfsMarker = computedRaw.romfsMarker?.takeIf { it.isNotBlank() }
                     ?: effectiveLargestRomfs?.takeIf { it.isNotBlank() }
                     ?: allRomfs.firstOrNull()?.trimStart('/')
+                val resolvedIs64Bit = updContainerInfo?.is64Bit ?: containerInfo?.is64Bit ?: computedRaw.is64Bit
                 matchedRecipe = recipeManager.findMatch(resolvedTid, allRomfs)
                 val computed = when {
+                    !resolvedIs64Bit -> {
+                        computedRaw.copy(
+                            titleId = resolvedTid,
+                            gameName = resolvedName,
+                            gameVersion = resolvedVer,
+                            buildId = resolvedBuildId,
+                            romfsMarker = resolvedRomfsMarker,
+                            is64Bit = false,
+                            supported = false,
+                            unsupportedReason = "32-bit (ARM32) Nintendo Switch game detected. 32-bit games are not supported by Peanuts Native.",
+                            exefsModules = effectiveExefsModules,
+                        )
+                    }
                     !computedRaw.supported && matchedRecipe != null -> {
                         appendLog(LogLevel.INFO, "recipe", "Matched game recipe: ${matchedRecipe.name} (${matchedRecipe.engineFamily})")
                         computedRaw.copy(
@@ -1268,7 +1282,11 @@ class MainActivity : ComponentActivity() {
                         NotificationHelper.showResultNotification(this@MainActivity, "Title Not Supported Yet", reason)
                     }
                     storageSnapshot = cacheTracker.scan()
-                    statusBanner = "Not supported yet. Import a Recipe/Tool Pack or tap Request Support."
+                    statusBanner = if (!computed.is64Bit) {
+                        "32-bit (ARM32) games are not supported by Peanuts Native."
+                    } else {
+                        "Not supported yet. Import a Recipe/Tool Pack or tap Request Support."
+                    }
                     return QueueItemStatus.UNSUPPORTED
                 }
 

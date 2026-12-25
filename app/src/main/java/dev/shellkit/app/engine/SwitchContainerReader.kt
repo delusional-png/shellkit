@@ -26,6 +26,7 @@ data class ContainerSurveyData(
     val notes: String,
     val exefsModules: List<String> = emptyList(),
     val largestRomfsEntry: String? = null,
+    val is64Bit: Boolean? = null,
 )
 
 /**
@@ -483,6 +484,7 @@ object SwitchContainerReader {
         var nacp: NacpInfo? = null
         var iconBytes: ByteArray? = null
         var mainBuildId: String? = null
+        var is64Bit: Boolean? = null
         var exefsModules: List<String> = emptyList()
         val romfsNames = mutableListOf<String>()
         var largestRomfsName: String? = null
@@ -548,6 +550,9 @@ object SwitchContainerReader {
                     if (mainBuildId == null) {
                         mainBuildId = readMainNsoBuildId(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
                     }
+                    if (is64Bit == null) {
+                        is64Bit = readMainNpdmIs64Bit(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                    }
                     if (exefsModules.isEmpty()) {
                         exefsModules = readExefsModuleNames(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
                     }
@@ -577,6 +582,7 @@ object SwitchContainerReader {
             append("Inspected $decryptedNcaCount NCA(s)")
             if (romfsNames.isNotEmpty()) append(", ${romfsNames.size} RomFS entries")
             if (exefsModules.isNotEmpty()) append(", modules=[${exefsModules.joinToString(" ")}]")
+            if (is64Bit == false) append(", arch=ARM32")
             if (nacp != null) append(", NACP=${nacp.title}")
             if (iconBytes != null) append(", icon extracted")
         }
@@ -590,6 +596,7 @@ object SwitchContainerReader {
             notes = summary,
             exefsModules = exefsModules,
             largestRomfsEntry = largestRomfsName,
+            is64Bit = is64Bit,
         )
     }
 
@@ -1617,6 +1624,29 @@ object SwitchContainerReader {
         ) ?: return null
         if (String(nsoHdr, 0, 4, Charsets.US_ASCII) != "NSO0") return null
         return bytesToHex(nsoHdr.copyOfRange(0x40, 0x50))
+    }
+
+    private fun readMainNpdmIs64Bit(
+        channel: FileChannel,
+        exefsBase: Long,
+        exefsSectionRelOffset: Long,
+        sec: NcaSection,
+        bodyKey: ByteArray,
+    ): Boolean? {
+        val entries = readExefsEntries(channel, exefsBase, exefsSectionRelOffset, sec, bodyKey)
+        val npdm = entries.firstOrNull { it.first == "main.npdm" } ?: return null
+        val (_, relOff, size) = npdm
+        if (size < 0x10L) return null
+        val hdr = readDecryptedSection(
+            channel,
+            exefsBase + relOff,
+            exefsSectionRelOffset + relOff,
+            0x10,
+            sec,
+            bodyKey,
+        ) ?: return null
+        if (String(hdr, 0, 4, Charsets.US_ASCII) != "META") return null
+        return (hdr[0x0C].toInt() and 0x01) != 0
     }
 
     /**
