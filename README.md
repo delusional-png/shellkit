@@ -4,6 +4,7 @@
 
 ShellKit lets you extract shaders and build `.pnk` kits directly on Android from your own `.nsp` or `.xci` dumps + `prod.keys` — no PC required.
 
+> [!WARNING]
 > **Experimental & Unofficial Notice:**
 > ShellKit is an **unofficial community project** and is **not affiliated with the official Peanuts Native team or Nintendo**.
 > - It can build `.pnk` kits so you can **try games earlier on your own** before official Peanuts Native support arrives, **but it does not guarantee that any game will boot, run smoothly, or be playable**.
