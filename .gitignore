@@ -6,7 +6,6 @@ local.properties
 *.iml
 *.keystore
 *.jks
-!app/keystore/shellkit-dev.jks
 prod.keys
 title.keys
 dev.keys

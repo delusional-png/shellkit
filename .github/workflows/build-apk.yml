@@ -25,10 +25,42 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Run unit tests and assemble arm64-v8a debug APK
+      - name: Decode release keystore
+        id: keystore
+        env:
+          SHELLKIT_KEYSTORE_B64: ${{ secrets.SHELLKIT_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$SHELLKIT_KEYSTORE_B64" ]; then
+            printf '%s' "$SHELLKIT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/shellkit-release.jks"
+            echo "path=$RUNNER_TEMP/shellkit-release.jks" >> "$GITHUB_OUTPUT"
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run unit tests and assemble signed release APK
+        if: steps.keystore.outputs.has_keystore == 'true'
+        env:
+          SHELLKIT_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          SHELLKIT_KEYSTORE_PASS: ${{ secrets.SHELLKIT_KEYSTORE_PASS }}
+          SHELLKIT_KEY_ALIAS: ${{ secrets.SHELLKIT_KEY_ALIAS }}
+          SHELLKIT_KEY_PASS: ${{ secrets.SHELLKIT_KEY_PASS }}
+        run: gradle testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Run unit tests and assemble debug APK (no release secret)
+        if: steps.keystore.outputs.has_keystore != 'true'
         run: gradle testDebugUnitTest assembleDebug --no-daemon
 
-      - name: Upload APK
+      - name: Upload signed release APK
+        if: steps.keystore.outputs.has_keystore == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShellKit-release-arm64
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Upload debug APK
+        if: steps.keystore.outputs.has_keystore != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ShellKit-debug-arm64

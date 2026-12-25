@@ -6,6 +6,15 @@ plugins {
 }
 
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val ksPath = System.getenv("SHELLKIT_KEYSTORE_PATH")
+val ksPass = System.getenv("SHELLKIT_KEYSTORE_PASS")
+val ksAlias = System.getenv("SHELLKIT_KEY_ALIAS")
+val ksKeyPass = System.getenv("SHELLKIT_KEY_PASS")
+val hasReleaseKeystore = !ksPath.isNullOrBlank() &&
+    file(ksPath).exists() &&
+    !ksPass.isNullOrBlank() &&
+    !ksAlias.isNullOrBlank() &&
+    !ksKeyPass.isNullOrBlank()
 
 android {
     namespace = "dev.shellkit.app"
@@ -16,7 +25,7 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = 10 + ciRunNumber
-        versionName = "0.9.0"
+        versionName = "0.1.0-beta"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -30,22 +39,27 @@ android {
     }
 
     signingConfigs {
-        create("persistent") {
-            val ksPath = System.getenv("SHELLKIT_KEYSTORE_PATH") ?: "keystore/shellkit-dev.jks"
-            storeFile = file(ksPath)
-            storePassword = System.getenv("SHELLKIT_KEYSTORE_PASS") ?: "shellkit2026"
-            keyAlias = System.getenv("SHELLKIT_KEY_ALIAS") ?: "shellkit"
-            keyPassword = System.getenv("SHELLKIT_KEY_PASS") ?: "shellkit2026"
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(ksPath!!)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass
+            }
         }
     }
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("persistent")
+            signingConfig = signingConfigs.getByName("debug")
         }
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("persistent")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
