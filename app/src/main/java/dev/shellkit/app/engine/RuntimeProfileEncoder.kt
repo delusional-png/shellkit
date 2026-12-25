@@ -216,7 +216,7 @@ object RuntimeProfileEncoder {
         p.raw(firstStr(rawMap, "devtools"), 256)
         p.raw(firstStr(rawMap, "romfs_substitute"), 512)
 
-        p.u32(firstInt(rawMap, "mem_map_limit", 1L))
+        p.u32(firstInt(rawMap, "mem_map_limit", 0L))
         p.u32(firstInt(rawMap, "present_display", 0L))
         p.u32(firstInt(rawMap, "core_preempt", 0L))
         p.u32(firstInt(rawMap, "alloc_big_align", 0L))

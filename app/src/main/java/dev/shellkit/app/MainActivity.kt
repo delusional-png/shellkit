@@ -22,6 +22,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
+import dev.shellkit.app.data.AppUpdateInfo
+import dev.shellkit.app.data.AppUpdater
 import dev.shellkit.app.data.BuildHistoryEntry
 import dev.shellkit.app.data.BuildHistoryStore
 import dev.shellkit.app.data.BuildLogger
@@ -144,6 +146,12 @@ class MainActivity : ComponentActivity() {
     private var kitExportBusy by mutableStateOf(false)
     private var lastKitResultMessage by mutableStateOf<String?>(null)
     private var kitVerifyReport by mutableStateOf<KitVerifyReport?>(null)
+    private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
+    private var showUpdateDialog by mutableStateOf(false)
+    private var isCheckingUpdate by mutableStateOf(false)
+    private var updateDownloadProgress by mutableStateOf<Float?>(null)
+    private var updateDownloadLabel by mutableStateOf<String?>(null)
+    private var downloadedUpdateApk: File? = null
 
     private val prefs by lazy { getSharedPreferences("shellkit_prefs", Context.MODE_PRIVATE) }
 
@@ -394,6 +402,7 @@ class MainActivity : ComponentActivity() {
         pendingCheckpoint = checkpointStore.load()
 
         requestNotificationPermissionIfNeeded()
+        checkForAppUpdate(manual = false)
 
         setContent {
             ShellKitTheme {
@@ -671,8 +680,97 @@ class MainActivity : ComponentActivity() {
                     },
                     onDeleteKit = { item -> deleteExportedKit(item) },
                     onDismissKitVerifyReport = { kitVerifyReport = null },
+                    availableUpdate = availableUpdate,
+                    showUpdateDialog = showUpdateDialog,
+                    isCheckingUpdate = isCheckingUpdate,
+                    updateDownloadProgress = updateDownloadProgress,
+                    updateDownloadLabel = updateDownloadLabel,
+                    onCheckForUpdate = {
+                        if (availableUpdate != null && !isCheckingUpdate) {
+                            showUpdateDialog = true
+                        } else {
+                            checkForAppUpdate(manual = true)
+                        }
+                    },
+                    onDownloadAndInstallUpdate = { downloadAndInstallAppUpdate() },
+                    onDismissUpdateDialog = { showUpdateDialog = false },
                 )
             }
+        }
+    }
+
+    private fun checkForAppUpdate(manual: Boolean) {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        if (manual) statusBanner = "Checking GitHub for updates..."
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
+            }
+            isCheckingUpdate = false
+            res.fold(
+                onSuccess = { info ->
+                    if (info != null) {
+                        availableUpdate = info
+                        showUpdateDialog = true
+                        if (manual) statusBanner = "Update v${info.displayVersion} is available."
+                    } else if (manual) {
+                        statusBanner = "You're on the latest version (v${BuildConfig.VERSION_NAME})."
+                    }
+                },
+                onFailure = { err ->
+                    if (manual) {
+                        statusBanner = "Update check failed: ${err.message ?: "network error"}"
+                    }
+                },
+            )
+        }
+    }
+
+    private fun downloadAndInstallAppUpdate() {
+        val info = availableUpdate ?: return
+        if (updateDownloadProgress != null) return
+        val existing = downloadedUpdateApk
+        if (existing != null && existing.exists() && existing.name == info.assetName && existing.length() > 1024L) {
+            val launched = AppUpdater.launchApkInstaller(this, existing)
+            if (!launched) {
+                statusBanner = "Allow 'Install unknown apps' for ShellKit, then tap Download & Install again."
+            }
+            return
+        }
+        updateDownloadProgress = 0f
+        updateDownloadLabel = "Starting download..."
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                AppUpdater.downloadUpdateApk(this@MainActivity, info) { done, total ->
+                    val pct = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                    val label = if (total > 0L) {
+                        "Downloading... ${formatBytes(done)} / ${formatBytes(total)}"
+                    } else {
+                        "Downloading... ${formatBytes(done)}"
+                    }
+                    runOnUiThread {
+                        updateDownloadProgress = pct
+                        updateDownloadLabel = label
+                    }
+                }
+            }
+            updateDownloadProgress = null
+            updateDownloadLabel = null
+            res.fold(
+                onSuccess = { apkFile ->
+                    downloadedUpdateApk = apkFile
+                    val launched = AppUpdater.launchApkInstaller(this@MainActivity, apkFile)
+                    if (launched) {
+                        showUpdateDialog = false
+                    } else {
+                        statusBanner = "Allow 'Install unknown apps' for ShellKit, then tap Download & Install again."
+                    }
+                },
+                onFailure = { err ->
+                    statusBanner = "Update download failed: ${err.message ?: "error"}"
+                },
+            )
         }
     }
 

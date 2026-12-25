@@ -42,7 +42,11 @@ import androidx.compose.material.icons.rounded.Queue
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -78,6 +82,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.shellkit.app.data.AppUpdateInfo
 import dev.shellkit.app.data.BuildHistoryEntry
 import dev.shellkit.app.data.SavedBuildLog
 import dev.shellkit.app.data.CacheCategory
@@ -239,6 +244,14 @@ fun ShellKitApp(
     onShareKit: (ExportedKitItem) -> Unit = {},
     onDeleteKit: (ExportedKitItem) -> Unit = {},
     onDismissKitVerifyReport: () -> Unit = {},
+    availableUpdate: AppUpdateInfo? = null,
+    showUpdateDialog: Boolean = false,
+    isCheckingUpdate: Boolean = false,
+    updateDownloadProgress: Float? = null,
+    updateDownloadLabel: String? = null,
+    onCheckForUpdate: () -> Unit = {},
+    onDownloadAndInstallUpdate: () -> Unit = {},
+    onDismissUpdateDialog: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
@@ -271,6 +284,16 @@ fun ShellKitApp(
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = onCheckForUpdate,
+                            enabled = !isCheckingUpdate,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "Check for app updates",
+                                tint = if (availableUpdate != null) shellKitSuccessColor else cs.primary,
+                            )
+                        }
                         if (hasLogs) {
                             IconButton(onClick = onShareLogs) {
                                 Icon(
@@ -452,6 +475,72 @@ fun ShellKitApp(
 
         if (showTour) {
             GuidedTourOverlay(onFinish = onFinishTour)
+        }
+
+        if (showUpdateDialog && availableUpdate != null) {
+            val downloading = updateDownloadProgress != null
+            AlertDialog(
+                onDismissRequest = { if (!downloading) onDismissUpdateDialog() },
+                containerColor = cs.surface,
+                title = {
+                    Text(
+                        text = "Update Available (${availableUpdate.displayVersion})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Installed: v${BuildConfig.VERSION_NAME}  →  New: v${availableUpdate.displayVersion}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.primary,
+                        )
+                        if (availableUpdate.releaseNotes.isNotBlank()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                Text(
+                                    text = availableUpdate.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (downloading) {
+                            val pct = (updateDownloadProgress ?: 0f).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { pct },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = updateDownloadLabel ?: "Downloading update...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = onDownloadAndInstallUpdate,
+                        enabled = !downloading,
+                    ) {
+                        Text(if (downloading) "Downloading..." else "Download & Install")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = onDismissUpdateDialog,
+                        enabled = !downloading,
+                    ) {
+                        Text("Later")
+                    }
+                },
+            )
         }
     }
 }

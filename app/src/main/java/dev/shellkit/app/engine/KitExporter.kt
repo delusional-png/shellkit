@@ -910,14 +910,28 @@ object KitExporter {
         }
         val enginePreset = "${engineFamily}_v1"
 
-        val memReserve = firstLong("mem_reserve", 4294967296L)
-        val memAlias = firstLong("mem_alias", 268435456L)
-        val sysResource = firstLong("sys_resource", 268435456L)
+        val isUe = engineFamily == "ue4" || engineFamily == "ue5"
+        val isUnity = engineFamily.startsWith("unity")
+        var memReserve = firstLong("mem_reserve", if (isUe) 0x1028000000L else if (isUnity) 0x140000000L else 0x100000000L)
+        var memAlias = firstLong("mem_alias", if (isUe) 0x1000000000L else if (isUnity) 0x118000000L else 0x10000000L)
+        var sysResource = firstLong("sys_resource", if (isUe) 0x5000000L else if (isUnity) 0x1000000L else 0x2000000L)
+        var addressSpaceBits = firstLong("address_space", if (isUe) 39L else 36L)
+        // Auto-upgrade legacy tiny 256 MB alias profiles for Unreal/Unity so existing extracted profiles boot cleanly
+        if (isUe && memAlias <= 0x10000000L) {
+            memReserve = 0x1028000000L
+            memAlias = 0x1000000000L
+            if (sysResource == 0L || sysResource == 0x10000000L) sysResource = 0x5000000L
+            addressSpaceBits = 39L
+        } else if (isUnity && memAlias <= 0x10000000L) {
+            memReserve = 0x140000000L
+            memAlias = 0x118000000L
+            if (sysResource == 0x10000000L) sysResource = 0x1000000L
+        }
         val appPool = firstLong("app_pool", 3444572160L)
         val memStack = firstLong("mem_stack", 268435456L)
         val memUsed = firstLong("mem_used", 67108864L)
         val stdallocCap = firstLong("stdalloc_cap", 0L)
-        val memMapLimit = firstBool("mem_map_limit", true)
+        val memMapLimit = firstBool("mem_map_limit", false)
         val fpsLimit = firstLong("fps_limit", 0L)
         val fpsTarget = firstLong("fps_target", 0L)
         val fpsHold = firstBool("fps_hold", true)
@@ -944,7 +958,7 @@ object KitExporter {
             append("app_pool = $appPool\n")
             append("mem_stack = $memStack\n")
             append("mem_used = $memUsed\n")
-            append("address_space_bits = 36\n")
+            append("address_space_bits = $addressSpaceBits\n")
             append("stdalloc_cap = $stdallocCap\n")
             append("mem_map_limit = $memMapLimit\n")
             append("\n[pacing]\n")

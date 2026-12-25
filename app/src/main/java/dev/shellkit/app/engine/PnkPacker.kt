@@ -478,10 +478,31 @@ object PnkPacker {
                 }
                 append("modules\t$modulesLine\n")
                 append("romfs_marker\t$marker\n")
-                append("mem_reserve\t0x100000000\n")
-                append("mem_alias\t0x10000000\n")
-                append("mem_stack\t0x10000000\n")
-                append("app_pool\t0xCD500000\n")
+                when (engine) {
+                    "ue4", "ue5" -> {
+                        append("mem_reserve\t0x1028000000\n")
+                        append("mem_alias\t0x1000000000\n")
+                        append("mem_stack\t0x10000000\n")
+                        append("app_pool\t0xCD500000\n")
+                        append("sys_resource\t0x5000000\n")
+                        append("address_space\t39\n")
+                    }
+                    "unity" -> {
+                        append("mem_reserve\t0x140000000\n")
+                        append("mem_alias\t0x118000000\n")
+                        append("mem_stack\t0x10000000\n")
+                        append("app_pool\t0xCD500000\n")
+                        append("sys_resource\t0x1000000\n")
+                        append("address_space\t36\n")
+                    }
+                    else -> {
+                        append("mem_reserve\t0x100000000\n")
+                        append("mem_alias\t0x10000000\n")
+                        append("mem_stack\t0x10000000\n")
+                        append("app_pool\t0xCD500000\n")
+                        append("sys_resource\t0x2000000\n")
+                    }
+                }
                 append("shader_groups\t$shaderGroups\n")
                 append("shader_note\t$cleanName shaders ($engine)\n")
             }
@@ -577,16 +598,33 @@ object PnkPacker {
                 append("family = \"$runtimeFamily\"\n")
                 append("preset = \"$preset\"\n\n")
 
+                val memReserveVal = when (engine) {
+                    "ue4", "ue5" -> 0x1028000000L
+                    "unity" -> 0x140000000L
+                    else -> 0x100000000L
+                }
+                val memAliasVal = when (engine) {
+                    "ue4", "ue5" -> 0x1000000000L
+                    "unity" -> 0x118000000L
+                    else -> 0x10000000L
+                }
+                val sysResourceVal = when (engine) {
+                    "ue4", "ue5" -> 0x5000000L
+                    "unity" -> 0x1000000L
+                    else -> 0x2000000L
+                }
+                val asBitsVal = if (engine == "ue4" || engine == "ue5") 39 else 36
+
                 append("[memory]\n")
-                append("mem_reserve = 4294967296\n")
-                append("mem_alias = 268435456\n")
-                append("sys_resource = 268435456\n")
+                append("mem_reserve = $memReserveVal\n")
+                append("mem_alias = $memAliasVal\n")
+                append("sys_resource = $sysResourceVal\n")
                 append("app_pool = 3444572160\n")
                 append("mem_stack = 268435456\n")
                 append("mem_used = 67108864\n")
-                append("address_space_bits = 36\n")
+                append("address_space_bits = $asBitsVal\n")
                 append("stdalloc_cap = 0\n")
-                append("mem_map_limit = true\n\n")
+                append("mem_map_limit = false\n\n")
 
                 append("[pacing]\n")
                 append("fps_limit = 0\n")
