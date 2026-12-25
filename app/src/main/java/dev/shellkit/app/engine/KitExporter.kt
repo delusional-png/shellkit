@@ -15,6 +15,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.TreeMap
 import java.util.zip.CRC32
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -578,7 +579,7 @@ object KitExporter {
             append("source = \"$sourceLabel\"\n")
             append("\n[abi]\n")
             append("core_api = 2\n")
-            append("min_app = \"0.3.0\"\n")
+            append("min_app = \"0.2.3\"\n")
             append("profile_schema = 8\n")
             append("shader_chain = 2\n")
             append("\n[game]\n")
@@ -626,16 +627,7 @@ object KitExporter {
 
         val kitTomlBytes = kitToml.toByteArray(Charsets.UTF_8)
 
-        val pnkBytes = ByteArrayOutputStream().use { baos ->
-            ZipOutputStream(baos).use { zos ->
-                // CRITICAL pnk/1 rule: kit.toml MUST be entry #0 at byte offset 0, STORED uncompressed (method 0)
-                writeStoredEntry(zos, "kit.toml", kitTomlBytes)
-                for ((path, bytes) in payloadEntries) {
-                    writeDeflatedEntry(zos, path, bytes)
-                }
-            }
-            baos.toByteArray()
-        }
+        val pnkBytes = writeCanonicalPnkZip(kitTomlBytes, payloadEntries)
 
         val safeVer = kitVersion.replace(Regex("[^A-Za-z0-9._-]"), "_")
         outputDir.mkdirs()
@@ -1125,6 +1117,132 @@ object KitExporter {
         val valid = setOf("nintendo", "ue4", "ue5", "unity", "custom", "unknown")
         val cand = override.trim().lowercase(Locale.US)
         return if (cand in valid) cand else if (detected in valid) detected else "unknown"
+    }
+
+    /**
+     * Writes a strict canonical ZIP container matching `pnk-format-1.0.0/src/container.rs`:
+     * - `kit.toml` is entry #0 at byte offset 0, STORED (method 0)
+     * - payload entries are DEFLATED (method 8) with precomputed CRC32 + sizes in the local header
+     * - flags = 0x0800 (UTF-8 only; bit 3 data-descriptor 0x0008 is NEVER set)
+     * - zero extra fields, zero entry comments, zero archive comment, contiguous offsets
+     */
+    private fun writeCanonicalPnkZip(
+        kitTomlBytes: ByteArray,
+        payloadEntries: Map<String, ByteArray>,
+    ): ByteArray {
+        data class CdRecord(
+            val nameBytes: ByteArray,
+            val method: Int,
+            val crc32: Int,
+            val compSize: Int,
+            val uncompSize: Int,
+            val localOffset: Int,
+        )
+
+        val dosTime = 0x0000
+        val dosDate = 0x5821 // 2024-01-01 00:00:00
+        val flags = 0x0800   // UTF-8 filename only (pnk-format forbids bit 3 / 0x0008)
+        val verNeeded = 20
+        val verMadeBy = 20
+
+        val out = ByteArrayOutputStream()
+        val cdRecords = ArrayList<CdRecord>(payloadEntries.size + 1)
+
+        fun writeLe16(buf: ByteArrayOutputStream, v: Int) {
+            buf.write(v and 0xFF)
+            buf.write((v ushr 8) and 0xFF)
+        }
+
+        fun writeLe32(buf: ByteArrayOutputStream, v: Int) {
+            buf.write(v and 0xFF)
+            buf.write((v ushr 8) and 0xFF)
+            buf.write((v ushr 16) and 0xFF)
+            buf.write((v ushr 24) and 0xFF)
+        }
+
+        fun deflateRaw(raw: ByteArray): ByteArray {
+            val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true)
+            try {
+                deflater.setInput(raw)
+                deflater.finish()
+                val compressed = ByteArrayOutputStream(raw.size)
+                val tmp = ByteArray(8192)
+                while (!deflater.finished()) {
+                    val n = deflater.deflate(tmp)
+                    if (n > 0) compressed.write(tmp, 0, n)
+                    else if (deflater.needsInput()) break
+                }
+                return compressed.toByteArray()
+            } finally {
+                deflater.end()
+            }
+        }
+
+        fun writeEntry(name: String, raw: ByteArray, deflate: Boolean) {
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            val crc = CRC32().apply { update(raw) }.value.toInt()
+            val body = if (deflate) deflateRaw(raw) else raw
+            val method = if (deflate) 8 else 0
+            val localOffset = out.size()
+
+            // Local file header (30 bytes + name)
+            writeLe32(out, 0x04034B50)
+            writeLe16(out, verNeeded)
+            writeLe16(out, flags)
+            writeLe16(out, method)
+            writeLe16(out, dosTime)
+            writeLe16(out, dosDate)
+            writeLe32(out, crc)
+            writeLe32(out, body.size)
+            writeLe32(out, raw.size)
+            writeLe16(out, nameBytes.size)
+            writeLe16(out, 0) // extra length = 0
+            out.write(nameBytes)
+            out.write(body)
+
+            cdRecords.add(CdRecord(nameBytes, method, crc, body.size, raw.size, localOffset))
+        }
+
+        writeEntry("kit.toml", kitTomlBytes, deflate = false)
+        for ((path, bytes) in payloadEntries) {
+            writeEntry(path, bytes, deflate = true)
+        }
+
+        val cdOffset = out.size()
+        for (rec in cdRecords) {
+            // Central directory file header (46 bytes + name)
+            writeLe32(out, 0x02014B50)
+            writeLe16(out, verMadeBy)
+            writeLe16(out, verNeeded)
+            writeLe16(out, flags)
+            writeLe16(out, rec.method)
+            writeLe16(out, dosTime)
+            writeLe16(out, dosDate)
+            writeLe32(out, rec.crc32)
+            writeLe32(out, rec.compSize)
+            writeLe32(out, rec.uncompSize)
+            writeLe16(out, rec.nameBytes.size)
+            writeLe16(out, 0) // extra length = 0
+            writeLe16(out, 0) // comment length = 0
+            writeLe16(out, 0) // disk number start = 0
+            writeLe16(out, 0) // internal attrs = 0
+            writeLe32(out, 0) // external attrs = 0
+            writeLe32(out, rec.localOffset)
+            out.write(rec.nameBytes)
+        }
+        val cdSize = out.size() - cdOffset
+
+        // End of central directory record (22 bytes, comment length = 0)
+        writeLe32(out, 0x06054B50)
+        writeLe16(out, 0) // disk number
+        writeLe16(out, 0) // start disk
+        writeLe16(out, cdRecords.size)
+        writeLe16(out, cdRecords.size)
+        writeLe32(out, cdSize)
+        writeLe32(out, cdOffset)
+        writeLe16(out, 0) // comment length = 0
+
+        return out.toByteArray()
     }
 
     private fun writeStoredEntry(zos: ZipOutputStream, name: String, data: ByteArray) {

@@ -7,7 +7,7 @@ import java.util.Locale
 
 enum class ProfileBinTarget(val label: String, val schemaVersion: Long) {
     PEANUTS_0_2_2_1("0.2.2.1 (stable)", 1548651394L),
-    PEANUTS_DEV("dev (latest)", 2564921149L),
+    PEANUTS_DEV("0.2.3 / dev", 2564921149L),
 }
 
 /**

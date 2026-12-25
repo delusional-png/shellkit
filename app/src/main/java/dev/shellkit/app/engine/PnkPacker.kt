@@ -507,7 +507,7 @@ object PnkPacker {
 
         sb.append("[abi]\n")
         sb.append("core_api = 2\n")
-        sb.append("min_app = \"0.3.0\"\n")
+        sb.append("min_app = \"0.2.3\"\n")
         sb.append("profile_schema = 8\n")
         sb.append("shader_chain = 2\n")
         sb.append("engine_baseline = 4\n\n")
