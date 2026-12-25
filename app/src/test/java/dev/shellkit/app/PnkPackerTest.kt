@@ -64,7 +64,8 @@ class PnkPackerTest {
                 val runtimeEntry = zf.getEntry("profile/runtime.toml")
                 assertTrue(runtimeEntry != null)
                 val runtimeText = zf.getInputStream(runtimeEntry).bufferedReader(Charsets.UTF_8).readText()
-                assertTrue(runtimeText.contains("mem_reserve = 4294967296"))
+                assertTrue(runtimeText.contains("mem_reserve = 69390565376"))
+                assertTrue(runtimeText.contains("address_space_bits = 39"))
                 assertTrue(runtimeText.contains("[pacing]"))
                 assertTrue(runtimeText.contains("[metadata]"))
 
