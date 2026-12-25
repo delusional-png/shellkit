@@ -32,6 +32,8 @@ class BuildLoggerTest {
         assertTrue(text.contains("[REDACTED_KEY]"))
         assertTrue(text.contains("[LOCAL_PATH]"))
         assertTrue(text.contains("0100092021C80000"))
+        assertTrue(text.contains("App: ShellKit"))
+        assertTrue(text.contains("Device:"))
         assertTrue(logFile.exists() && logFile.length() > 0L)
     }
 
@@ -45,6 +47,8 @@ class BuildLoggerTest {
         val crashFile = logger.recordCrash("uncaught", "OutOfMemoryError from /storage/emulated/0/test.nsp")
         assertTrue(crashFile.exists() && crashFile.name.startsWith("crash-"))
         val crashText = crashFile.readText(Charsets.UTF_8)
+        assertTrue(crashText.contains("App: ShellKit"))
+        assertTrue(crashText.contains("Device:"))
         assertTrue(crashText.contains("OutOfMemoryError"))
         assertTrue(crashText.contains("[LOCAL_PATH]"))
         assertTrue(crashText.contains("stage: reading files"))

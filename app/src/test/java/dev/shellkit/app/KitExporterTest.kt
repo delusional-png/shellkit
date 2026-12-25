@@ -194,4 +194,33 @@ class KitExporterTest {
             assertEquals("5aacb2dee16070c4b9ca9efe977d3df1e3e11ce8f1f657767010ca42a6a54752", sha)
         }
     }
+
+    @Test
+    fun convertPnkToUnsignedBuildKit_preservesPnkAndProducesValidBuildKit() {
+        val dir = tmp.newFolder("01003DA010E8A001")
+        File(dir, "game.tsv").writeText(
+            """
+            title_id	01003DA010E8A001
+            program_id	01003DA010E8A001
+            name	Convert Test
+            build	v0	1.0.0	main=38a937bb6d6c8f3d4c4dd2c6aaf61041
+            modules	main sdk
+            romfs_marker	data/test.bin
+            """.trimIndent() + "\n",
+            Charsets.UTF_8,
+        )
+        File(dir, "shader_map.tsv").writeText("0123456789abcdef\t/data/test.bin#s0\n", Charsets.UTF_8)
+        val outDir = tmp.newFolder("out_convert")
+        val pnkRes = KitExporter.exportPnkV1Kit(dir, outDir)
+        assertTrue(KitExporter.verifyPnkV1Kit(pnkRes.outputFile).ok)
+
+        val bkRes = KitExporter.convertPnkToUnsignedBuildKit(
+            pnkFile = pnkRes.outputFile,
+            outputDir = outDir,
+            options = KitExportOptions(indexColumnCount = 57),
+        )
+        assertTrue(bkRes.outputFile.name.endsWith("-unsigned.zip"))
+        assertTrue(KitExporter.verifyUnsignedBuildKit(bkRes.outputFile, expectedIndexColumns = 57).ok)
+        assertTrue(KitExporter.verifyPnkV1Kit(pnkRes.outputFile).ok)
+    }
 }

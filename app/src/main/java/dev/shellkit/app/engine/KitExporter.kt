@@ -783,6 +783,93 @@ object KitExporter {
 
     // ---- Internal helpers ----
 
+
+    /**
+     * Converts a `.pnk` v1 kit into an official Peanuts Native Unsigned Build Kit (`kit-<TID>-unsigned.zip`)
+     * without modifying the original `.pnk` file. Useful for Peanuts Native 0.2.2 builds that only accept
+     * unsigned Build Kits.
+     */
+    fun convertPnkToUnsignedBuildKit(
+        pnkFile: File,
+        outputDir: File,
+        publicCopyDir: File? = null,
+        options: KitExportOptions = KitExportOptions(),
+    ): KitExportResult {
+        require(pnkFile.isFile) { "Missing .pnk file: ${pnkFile.absolutePath}" }
+        require(pnkFile.length() in 1L..MAX_KIT_BYTES) {
+            "Invalid .pnk file size (${pnkFile.length()} bytes)."
+        }
+
+        val stageDir = File(outputDir, ".pnk_convert_${System.currentTimeMillis()}_${pnkFile.name.hashCode().and(0xFFFF)}")
+        stageDir.mkdirs()
+        val extraWarnings = mutableListOf<String>()
+        var hasGameTsv = false
+        var totalUnpacked = 0L
+        val skippedV2Modules = linkedSetOf<String>()
+
+        try {
+            ZipFile(pnkFile).use { zf ->
+                val entries = zf.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    val name = entry.name.replace('\\', '/').trimStart('/')
+                    if (name.contains("..")) continue
+                    val lower = name.lowercase(Locale.US)
+                    val topMod = name.substringBefore('/', "")
+                    if (topMod in setOf("patches", "readers", "content", "mods", "anchors")) {
+                        skippedV2Modules += topMod
+                        continue
+                    }
+
+                    val targetName: String? = when {
+                        name == "profile/game.tsv" || name == "game.tsv" -> "game.tsv"
+                        name == "profile/smoke.tsv" || name == "smoke.tsv" -> "smoke.tsv"
+                        name.startsWith("shaders/") && lower.endsWith(".tsv") -> {
+                            val base = name.substringAfterLast('/')
+                            if (base.isNotEmpty() && !base.contains("..")) base else null
+                        }
+                        else -> null
+                    }
+                    if (targetName == null) continue
+
+                    val bytes = zf.getInputStream(entry).use { it.readBytes() }
+                    totalUnpacked += bytes.size.toLong()
+                    require(totalUnpacked <= MAX_UNPACKED_BYTES) {
+                        ".pnk archive exceeds safe unpack limit."
+                    }
+                    val dest = File(stageDir, targetName)
+                    if (!dest.exists() || name == "profile/game.tsv") {
+                        dest.writeBytes(bytes)
+                    }
+                    if (targetName == "game.tsv") hasGameTsv = true
+                }
+            }
+
+            require(hasGameTsv) {
+                "No profile/game.tsv found inside ${pnkFile.name}. Only .pnk v1 archives with game.tsv can be converted."
+            }
+
+            if (skippedV2Modules.isNotEmpty()) {
+                extraWarnings += "Skipped 0.2.3-only .pnk module(s) not supported by 0.2.2 Build Kits: ${skippedV2Modules.joinToString(", ")}."
+            }
+
+            val res = exportUnsignedBuildKit(
+                profileDir = stageDir,
+                outputDir = outputDir,
+                publicCopyDir = publicCopyDir,
+                options = options,
+            )
+            return if (extraWarnings.isEmpty()) {
+                res
+            } else {
+                res.copy(warnings = res.warnings + extraWarnings)
+            }
+        } finally {
+            stageDir.deleteRecursively()
+        }
+    }
+
     private fun parseGameTsv(bytes: ByteArray): ParsedGameTsv {
         val text = String(bytes, Charsets.UTF_8).replace("\r\n", "\n").replace("\r", "\n")
         val rawMap = LinkedHashMap<String, MutableList<List<String>>>()

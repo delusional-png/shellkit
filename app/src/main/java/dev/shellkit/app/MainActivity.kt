@@ -215,6 +215,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var pendingConvertPnkOptions: KitExportOptions = KitExportOptions()
+
+    private val pickPnkForBuildKitLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val doc = DocumentFile.fromSingleUri(this, uri)
+            val name = (doc?.name ?: "picked.pnk").replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val tmpDir = File(cacheDir, "pnk_convert_in").apply { mkdirs() }
+            val tmpFile = File(tmpDir, "${System.currentTimeMillis()}_$name")
+            lifecycleScope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            tmpFile.outputStream().use { out -> input.copyTo(out) }
+                        } ?: error("Could not read selected .pnk file.")
+                    }
+                }
+                copied.onSuccess {
+                    convertPnkFileToBuildKit(tmpFile, pendingConvertPnkOptions, deleteSourceAfter = true)
+                }.onFailure { err ->
+                    tmpFile.delete()
+                    lastKitResultMessage = "Failed to read .pnk: ${err.message ?: err.javaClass.simpleName}"
+                    statusBanner = lastKitResultMessage
+                }
+            }
+        }
+    }
+
     private val pickToolPackLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -680,6 +709,13 @@ class MainActivity : ComponentActivity() {
                     onExportBuildKit = { prof, opts -> exportKitFromProfile(prof, opts, KitFormat.BUILD_KIT) },
                     onExportPnkKit = { prof, opts -> exportKitFromProfile(prof, opts, KitFormat.PNK_V1) },
                     onExportBothKits = { prof, opts -> exportBothKitsFromProfile(prof, opts) },
+                    onConvertPnkFileToBuildKit = { opts ->
+                        pendingConvertPnkOptions = opts
+                        pickPnkForBuildKitLauncher.launch(arrayOf("*/*"))
+                    },
+                    onConvertExportedPnkToBuildKit = { item, opts ->
+                        convertPnkFileToBuildKit(item.file, opts, deleteSourceAfter = false)
+                    },
                     onVerifyKit = { item -> verifyExportedKit(item) },
                     onShareKit = { item ->
                         shareExportedFile(item.file, "Share ${item.format.label}")
@@ -2111,6 +2147,47 @@ class MainActivity : ComponentActivity() {
                 refreshKitsState()
             }.onFailure { err ->
                 lastKitResultMessage = "Export failed: ${err.message ?: err.javaClass.simpleName}"
+                statusBanner = lastKitResultMessage
+            }
+        }
+    }
+
+    private fun convertPnkFileToBuildKit(
+        pnkFile: File,
+        options: KitExportOptions,
+        deleteSourceAfter: Boolean = false,
+    ) {
+        if (kitExportBusy) {
+            if (deleteSourceAfter) pnkFile.delete()
+            return
+        }
+        kitExportBusy = true
+        lastKitResultMessage = "Converting ${pnkFile.name} to Build Kit (.zip)..."
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    runCatching {
+                        val pubRoot = resolvePublicKitsRoot()
+                        KitExporter.convertPnkToUnsignedBuildKit(
+                            pnkFile = pnkFile,
+                            outputDir = exportedKitsStoreDir(),
+                            publicCopyDir = pubRoot?.let { File(it, "build-kits") },
+                            options = options,
+                        )
+                    }
+                } finally {
+                    if (deleteSourceAfter) pnkFile.delete()
+                }
+            }
+            kitExportBusy = false
+            result.onSuccess { res ->
+                val loc = res.publicCopyPath ?: res.outputFile.absolutePath
+                val warnSuffix = if (res.warnings.isNotEmpty()) "\nNote: ${res.warnings.joinToString(" ")}" else ""
+                lastKitResultMessage = "Converted ${pnkFile.name} -> ${res.outputFile.name}\nSaved: $loc\nSHA-256: ${res.sha256.take(16)}...$warnSuffix"
+                statusBanner = "Converted to ${res.outputFile.name}"
+                refreshKitsState()
+            }.onFailure { err ->
+                lastKitResultMessage = "Conversion failed: ${err.message ?: err.javaClass.simpleName}"
                 statusBanner = lastKitResultMessage
             }
         }

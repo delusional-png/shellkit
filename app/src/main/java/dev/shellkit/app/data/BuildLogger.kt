@@ -1,5 +1,7 @@
 package dev.shellkit.app.data
 
+import android.os.Build
+import dev.shellkit.app.BuildConfig
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -35,6 +37,7 @@ class BuildLogger(private val logsDir: File) {
         val file = File(logsDir, "run-$stamp-$safeLabel.log")
         currentFile = file
         log(LogLevel.INFO, "pipeline", "Started run: $runLabel")
+        log(LogLevel.INFO, "env", environmentSummary())
         return file
     }
 
@@ -61,7 +64,7 @@ class BuildLogger(private val logsDir: File) {
         } else {
             ""
         }
-        val payload = "[$stamp] [ERROR] [crash:$safeSrc]\n$cleanDetail\n$recentTail"
+        val payload = "[$stamp] [ERROR] [crash:$safeSrc]\n${environmentSummary()}\n$cleanDetail\n$recentTail"
         runCatching { crashFile.writeText(payload, Charsets.UTF_8) }
         runCatching {
             val active = currentFile
@@ -163,6 +166,31 @@ class BuildLogger(private val logsDir: File) {
         private val HEX_KEY_ASSIGN = Regex("(?i)([a-z0-9_]+key[a-z0-9_]*\\s*=\\s*)[0-9a-f]{16,64}")
         private val LONG_HEX_SECRET = Regex("(?i)\\b[0-9a-f]{32,64}\\b")
         private val LOCAL_STORAGE_PATH = Regex("/storage/emulated/\\d+/[^\\s\"']+")
+
+        fun environmentSummary(): String {
+            val edition = if (BuildConfig.PNK_ONLY) "PNK-Only" else "Full"
+            val appPart = "ShellKit $edition ${BuildConfig.VERSION_NAME} (code=${BuildConfig.VERSION_CODE}, ${BuildConfig.APPLICATION_ID})"
+            val devicePart = runCatching {
+                val sdk = Build.VERSION.SDK_INT
+                if (sdk <= 0) {
+                    "JVM/test"
+                } else {
+                    val mfg = Build.MANUFACTURER?.trim().orEmpty()
+                    val model = Build.MODEL?.trim().orEmpty()
+                    val deviceName = when {
+                        mfg.isNotEmpty() && model.isNotEmpty() && model.startsWith(mfg, ignoreCase = true) -> model
+                        mfg.isNotEmpty() && model.isNotEmpty() -> "$mfg $model"
+                        model.isNotEmpty() -> model
+                        mfg.isNotEmpty() -> mfg
+                        else -> "Android device"
+                    }
+                    val release = Build.VERSION.RELEASE?.trim().orEmpty().ifEmpty { "?" }
+                    val abi = Build.SUPPORTED_ABIS?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "unknown"
+                    "$deviceName (Android $release, API $sdk, $abi)"
+                }
+            }.getOrDefault("unknown")
+            return "App: $appPart | Device: $devicePart"
+        }
 
         fun redactSensitive(input: String): String {
             var out = HEX_KEY_ASSIGN.replace(input) { match ->

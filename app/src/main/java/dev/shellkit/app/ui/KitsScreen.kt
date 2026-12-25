@@ -73,6 +73,8 @@ fun KitsScreen(
     onExportBuildKit: (DiscoveredProfile, KitExportOptions) -> Unit,
     onExportPnkKit: (DiscoveredProfile, KitExportOptions) -> Unit,
     onExportBoth: (DiscoveredProfile, KitExportOptions) -> Unit,
+    onConvertPnkFileToBuildKit: (KitExportOptions) -> Unit = {},
+    onConvertExportedPnkToBuildKit: (ExportedKitItem, KitExportOptions) -> Unit = { _, _ -> },
     onVerifyKit: (ExportedKitItem) -> Unit,
     onShareKit: (ExportedKitItem) -> Unit,
     onDeleteKit: (ExportedKitItem) -> Unit,
@@ -503,6 +505,45 @@ fun KitsScreen(
             }
         }
 
+        // 2b. Full-only: Convert any .pnk v1 file into a 0.2.2/dev Unsigned Build Kit (.zip)
+        if (!BuildConfig.PNK_ONLY) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surface,
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Convert .pnk to Build Kit (.zip)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Text(
+                            text = "For Peanuts Native 0.2.2 (no .pnk support yet): pick any .pnk file to generate an unsigned Build Kit using your selected target (${profileBinTarget.label}) without changing the .pnk.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = { onConvertPnkFileToBuildKit(options) },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Pick .pnk File to Convert", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
         // 3. Exported kits list
         val visibleKits = if (BuildConfig.PNK_ONLY) {
             exportedKits.filter { it.format == KitFormat.PNK_V1 }
@@ -613,6 +654,18 @@ fun KitsScreen(
                                     contentDescription = "Delete kit",
                                     tint = errorAccent,
                                 )
+                            }
+                        }
+                        if (!BuildConfig.PNK_ONLY && item.format == KitFormat.PNK_V1) {
+                            OutlinedButton(
+                                onClick = { onConvertExportedPnkToBuildKit(item, options) },
+                                enabled = !isBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Convert to Build Kit (.zip)", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
