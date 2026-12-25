@@ -49,33 +49,58 @@ private data class TourSlide(
     val body: String,
 )
 
-private val TOUR_SLIDES = listOf(
-    TourSlide(
-        icon = Icons.Rounded.Key,
-        title = "1. Private Key Vault",
-        body = "Import your Switch prod.keys once. It stays locked inside private app storage and is never copied into exported profiles, logs, or reports.",
-    ),
-    TourSlide(
-        icon = Icons.Rounded.Memory,
-        title = "2. Fast Zero-Copy Profile Extraction",
-        body = "Pick a Base .nsp or .xci (plus an optional Update) and choose Safe (J=1), Balanced (J=2), or Fast (J=4). ShellKit verifies integrity and extracts dm/games/<TID>/ shaders directly without unpacking the ROM.",
-    ),
-    TourSlide(
-        icon = Icons.Rounded.VerifiedUser,
-        title = "3. Push in Termux or Share .zip",
-        body = "When extraction finishes, tap Push in Termux to push dm/games/<TID>/ straight to your Peanuts Native fork (no Ubuntu needed) for CI APK builds or PRs, or share the .zip to a PC.",
-    ),
-    TourSlide(
-        icon = Icons.Rounded.History,
-        title = "4. Upstream Search & Playtest Tools",
-        body = "Use the Tools tab to search igawa6/peanuts-native profiles and PRs, load an existing game.tsv to update a game, analyze playtest .log files, zip .keys, or inspect profile zips.",
-    ),
-    TourSlide(
-        icon = Icons.Rounded.Extension,
-        title = "5. Shaders & AI Fix Prompt",
-        body = "If a game fails or uses an unsupported format, tap Copy AI Fix Prompt to generate a drop-in Fix .zip with any AI, then import it in Shaders -> Add Shader Fix without rebuilding ShellKit.",
-    ),
-)
+private val TOUR_SLIDES = if (dev.shellkit.app.BuildConfig.PNK_ONLY) {
+    listOf(
+        TourSlide(
+            icon = Icons.Rounded.Key,
+            title = "1. Private Key Vault",
+            body = "Import your Switch prod.keys once. It stays locked inside private app storage and is never copied into exported .pnk kits or logs.",
+        ),
+        TourSlide(
+            icon = Icons.Rounded.Memory,
+            title = "2. Fast Zero-Copy Shader Extraction",
+            body = "Pick a Base .nsp or .xci (plus an optional Update) and choose Safe (J=1), Balanced (J=2), or Fast (J=4). ShellKit extracts shaders directly without unpacking the ROM.",
+        ),
+        TourSlide(
+            icon = Icons.Rounded.VerifiedUser,
+            title = "3. Export .pnk v1 Kits",
+            body = "Open the PNK tab to package any extracted profile into a verified .pnk v1 kit, saved in Download/ShellKit_Kits/pnk/.",
+        ),
+        TourSlide(
+            icon = Icons.Rounded.Extension,
+            title = "4. Shaders & Drop-In Fixes",
+            body = "If a game uses an unsupported shader container, import a drop-in Shader Fix in the Shaders tab without rebuilding ShellKit.",
+        ),
+    )
+} else {
+    listOf(
+        TourSlide(
+            icon = Icons.Rounded.Key,
+            title = "1. Private Key Vault",
+            body = "Import your Switch prod.keys once. It stays locked inside private app storage and is never copied into exported profiles, logs, or reports.",
+        ),
+        TourSlide(
+            icon = Icons.Rounded.Memory,
+            title = "2. Fast Zero-Copy Profile Extraction",
+            body = "Pick a Base .nsp or .xci (plus an optional Update) and choose Safe (J=1), Balanced (J=2), or Fast (J=4). ShellKit verifies integrity and extracts dm/games/<TID>/ shaders directly without unpacking the ROM.",
+        ),
+        TourSlide(
+            icon = Icons.Rounded.VerifiedUser,
+            title = "3. Push in Termux or Share .zip",
+            body = "When extraction finishes, tap Push in Termux to push dm/games/<TID>/ straight to your Peanuts Native fork (no Ubuntu needed) for CI APK builds or PRs, or share the .zip to a PC.",
+        ),
+        TourSlide(
+            icon = Icons.Rounded.History,
+            title = "4. Upstream Search & Playtest Tools",
+            body = "Use the Tools tab to search igawa6/peanuts-native profiles and PRs, load an existing game.tsv to update a game, analyze playtest .log files, zip .keys, or inspect profile zips.",
+        ),
+        TourSlide(
+            icon = Icons.Rounded.Extension,
+            title = "5. Shaders & AI Fix Prompt",
+            body = "If a game fails or uses an unsupported format, tap Copy AI Fix Prompt to generate a drop-in Fix .zip with any AI, then import it in Shaders -> Add Shader Fix without rebuilding ShellKit.",
+        ),
+    )
+}
 
 @Composable
 fun GuidedTourOverlay(

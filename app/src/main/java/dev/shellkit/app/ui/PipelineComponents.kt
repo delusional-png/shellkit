@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.shellkit.app.BuildConfig
 import dev.shellkit.app.data.PipelineRunState
 import dev.shellkit.app.data.PipelineStepState
 import dev.shellkit.app.data.StepStatus
@@ -199,21 +200,34 @@ private fun CompletedKitCard(
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onSurface,
                     )
-                    Text(
-                        text = "1. Push in Termux: copies dm/games/${titleId ?: "<TID>"}/ to your Peanuts Native fork and pushes a branch to GitHub (triggers CI APK build or PR).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "2. Or Share .zip: send the profile to a PC or attach it to a GitHub PR.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "3. Install the updated Peanuts Native APK and build the game normally.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
+                    if (BuildConfig.PNK_ONLY) {
+                        Text(
+                            text = "1. Open the PNK tab to package this extracted profile into a .pnk v1 kit.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "2. Or tap Share .zip to export the extracted profile folder.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = "1. Push in Termux: copies dm/games/${titleId ?: "<TID>"}/ to your Peanuts Native fork and pushes a branch to GitHub (triggers CI APK build or PR).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "2. Or Share .zip: send the profile to a PC or attach it to a GitHub PR.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "3. Install the updated Peanuts Native APK and build the game normally.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -221,18 +235,20 @@ private fun CompletedKitCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
-                    onClick = onPushInTermux,
-                    modifier = Modifier.weight(1.15f).height(44.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = cs.primary,
-                        contentColor = cs.onPrimary,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Push in Termux", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (!BuildConfig.PNK_ONLY) {
+                    Button(
+                        onClick = onPushInTermux,
+                        modifier = Modifier.weight(1.15f).height(44.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Push in Termux", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                 }
                 OutlinedButton(
                     onClick = onShare,

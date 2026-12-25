@@ -97,6 +97,7 @@ import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.engine.DumpInspector
 import dev.shellkit.app.engine.PnkInspectionReport
 import dev.shellkit.app.engine.DiscoveredProfile
+import dev.shellkit.app.BuildConfig
 import dev.shellkit.app.engine.ExportedKitItem
 import dev.shellkit.app.engine.KitExportOptions
 import dev.shellkit.app.engine.KitVerifyReport
@@ -262,7 +263,7 @@ fun ShellKitApp(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "ShellKit",
+                                text = if (BuildConfig.PNK_ONLY) "ShellKit PNK" else "ShellKit",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -283,13 +284,19 @@ fun ShellKitApp(
             },
             bottomBar = {
                 if (!isWide) {
+                    val visibleTabs = if (BuildConfig.PNK_ONLY) {
+                        AppTab.entries.filter { it != AppTab.TOOLS }
+                    } else {
+                        AppTab.entries
+                    }
                     NavigationBar(containerColor = cs.surface) {
-                        AppTab.entries.forEach { tab ->
+                        visibleTabs.forEach { tab ->
+                            val tabLabel = if (BuildConfig.PNK_ONLY && tab == AppTab.KITS) "PNK" else tab.label
                             NavigationBarItem(
                                 selected = selectedTab == tab,
                                 onClick = { selectedTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                icon = { Icon(tab.icon, contentDescription = tabLabel) },
+                                label = { Text(tabLabel, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -302,14 +309,20 @@ fun ShellKitApp(
                     .padding(innerPadding)
             ) {
                 if (isWide) {
+                    val visibleTabs = if (BuildConfig.PNK_ONLY) {
+                        AppTab.entries.filter { it != AppTab.TOOLS }
+                    } else {
+                        AppTab.entries
+                    }
                     NavigationRail(containerColor = cs.surface) {
                         Spacer(Modifier.height(12.dp))
-                        AppTab.entries.forEach { tab ->
+                        visibleTabs.forEach { tab ->
+                            val tabLabel = if (BuildConfig.PNK_ONLY && tab == AppTab.KITS) "PNK" else tab.label
                             NavigationRailItem(
                                 selected = selectedTab == tab,
                                 onClick = { selectedTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                icon = { Icon(tab.icon, contentDescription = tabLabel) },
+                                label = { Text(tabLabel, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -1129,59 +1142,61 @@ private fun StorageScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Terminal, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Termux Git Fork Repo",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSurface,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Used by one-click Push in Termux to push dm/games/<TID>/ to your fork without Ubuntu.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = forkRepo,
-                        onValueChange = onForkRepoChange,
-                        singleLine = true,
-                        label = { Text("owner/repo") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+        if (!BuildConfig.PNK_ONLY) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Terminal, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                "Auto-trigger Peanuts Test APK build",
-                                style = MaterialTheme.typography.labelLarge,
+                                "Termux Git Fork Repo",
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.onSurface,
                             )
-                            Text(
-                                "Runs build-test-apk.yml on apk-builder right after Termux pushes your branch.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Used by one-click Push in Termux to push dm/games/<TID>/ to your fork without Ubuntu.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = forkRepo,
+                            onValueChange = onForkRepoChange,
+                            singleLine = true,
+                            label = { Text("owner/repo") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Auto-trigger Peanuts Test APK build",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                )
+                                Text(
+                                    "Runs build-test-apk.yml on apk-builder right after Termux pushes your branch.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = autoBuildTestApk,
+                                onCheckedChange = onToggleAutoBuildTestApk,
                             )
                         }
-                        Switch(
-                            checked = autoBuildTestApk,
-                            onCheckedChange = onToggleAutoBuildTestApk,
-                        )
                     }
                 }
             }

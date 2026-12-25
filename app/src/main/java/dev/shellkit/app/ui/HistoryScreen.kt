@@ -46,6 +46,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.shellkit.app.BuildConfig
 import dev.shellkit.app.data.BuildHistoryEntry
 import dev.shellkit.app.data.SavedBuildLog
 import dev.shellkit.app.data.formatBytes
@@ -124,7 +125,11 @@ fun HistoryScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Every verified game profile you extract will appear here with its Switch cover icon, Termux push, Share, and Delete controls.",
+                                text = if (BuildConfig.PNK_ONLY) {
+                                    "Every verified game profile you extract will appear here with its Switch cover icon, Share, and Delete controls."
+                                } else {
+                                    "Every verified game profile you extract will appear here with its Switch cover icon, Termux push, Share, and Delete controls."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )

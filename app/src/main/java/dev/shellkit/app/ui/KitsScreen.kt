@@ -51,10 +51,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.shellkit.app.BuildConfig
 import dev.shellkit.app.data.formatBytes
 import dev.shellkit.app.engine.DiscoveredProfile
 import dev.shellkit.app.engine.ExportedKitItem
 import dev.shellkit.app.engine.KitExportOptions
+import dev.shellkit.app.engine.KitFormat
 import dev.shellkit.app.engine.ProfileBinTarget
 import dev.shellkit.app.engine.KitVerifyReport
 import dev.shellkit.app.ui.theme.shellKitErrorAccent
@@ -114,14 +116,18 @@ fun KitsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Build Kits & .pnk Kits",
+                        text = if (BuildConfig.PNK_ONLY) ".pnk Kits" else "Build Kits & .pnk Kits",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onSurface,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Package any extracted profile for Peanuts Native (Build Kit .zip) or Mistel / core-v2 (.pnk v1).",
+                        text = if (BuildConfig.PNK_ONLY) {
+                            "Package any extracted profile into a .pnk v1 kit."
+                        } else {
+                            "Package any extracted profile for Peanuts Native (Build Kit .zip) or Mistel / core-v2 (.pnk v1)."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -366,35 +372,37 @@ fun KitsScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Text(
-                                text = "Build Kit index width (match your Peanuts Native build)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onSurfaceVariant,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = indexColumnCount == 57,
-                                    onClick = { indexColumnCount = 57 },
-                                    label = { Text("57 cols (dev)") },
+                            if (!BuildConfig.PNK_ONLY) {
+                                Text(
+                                    text = "Build Kit index width (match your Peanuts Native build)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant,
                                 )
-                                FilterChip(
-                                    selected = indexColumnCount == 54,
-                                    onClick = { indexColumnCount = 54 },
-                                    label = { Text("54 cols (0.2.x)") },
-                                )
-                            }
-                            Text(
-                                text = "Embedded profile.bin schema (for new games)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onSurfaceVariant,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ProfileBinTarget.values().forEach { tgt ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilterChip(
-                                        selected = profileBinTarget == tgt,
-                                        onClick = { profileBinTarget = tgt },
-                                        label = { Text(tgt.label) },
+                                        selected = indexColumnCount == 57,
+                                        onClick = { indexColumnCount = 57 },
+                                        label = { Text("57 cols (dev)") },
                                     )
+                                    FilterChip(
+                                        selected = indexColumnCount == 54,
+                                        onClick = { indexColumnCount = 54 },
+                                        label = { Text("54 cols (0.2.x)") },
+                                    )
+                                }
+                                Text(
+                                    text = "Embedded profile.bin schema (for new games)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ProfileBinTarget.values().forEach { tgt ->
+                                        FilterChip(
+                                            selected = profileBinTarget == tgt,
+                                            onClick = { profileBinTarget = tgt },
+                                            label = { Text(tgt.label) },
+                                        )
+                                    }
                                 }
                             }
                             Text(
@@ -418,72 +426,99 @@ fun KitsScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                        if (BuildConfig.PNK_ONLY) {
                             Button(
-                                onClick = { onExportBuildKit(selectedProfile, options) },
+                                onClick = { onExportPnkKit(selectedProfile, options) },
                                 enabled = !isBusy,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = cs.primary,
                                     contentColor = cs.onPrimary,
                                 ),
                                 shape = RoundedCornerShape(10.dp),
                             ) {
-                                Text(
-                                    "Build Kit (.zip)",
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Export .pnk Kit (v1)", fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                text = "Exported .pnk v1 kits are saved in Download/ShellKit_Kits/pnk/ and ready to verify or share.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = { onExportBuildKit(selectedProfile, options) },
+                                    enabled = !isBusy,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.primary,
+                                        contentColor = cs.onPrimary,
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(
+                                        "Build Kit (.zip)",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onExportPnkKit(selectedProfile, options) },
+                                    enabled = !isBusy,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(
+                                        ".pnk Kit (v1)",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             OutlinedButton(
-                                onClick = { onExportPnkKit(selectedProfile, options) },
+                                onClick = { onExportBoth(selectedProfile, options) },
                                 enabled = !isBusy,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
                             ) {
-                                Text(
-                                    ".pnk Kit (v1)",
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Export Both (Build Kit + .pnk v1)", fontWeight = FontWeight.SemiBold)
                             }
+                            Text(
+                                text = "How to import Build Kit in Peanuts Native: Settings › App › Build kits › turn on Allow unsigned build kits › tap Use a kit file… and pick kit-<TID>-unsigned.zip from Download/ShellKit_Kits/build-kits/.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
                         }
-                        OutlinedButton(
-                            onClick = { onExportBoth(selectedProfile, options) },
-                            enabled = !isBusy,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Export Both (Build Kit + .pnk v1)", fontWeight = FontWeight.SemiBold)
-                        }
-                        Text(
-                            text = "How to import Build Kit in Peanuts Native: Settings › App › Build kits › turn on Allow unsigned build kits › tap Use a kit file… and pick kit-<TID>-unsigned.zip from Download/ShellKit_Kits/build-kits/.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
                     }
                 }
             }
         }
 
         // 3. Exported kits list
+        val visibleKits = if (BuildConfig.PNK_ONLY) {
+            exportedKits.filter { it.format == KitFormat.PNK_V1 }
+        } else {
+            exportedKits
+        }
         item {
             Text(
-                text = "Exported Kits (${exportedKits.size})",
+                text = if (BuildConfig.PNK_ONLY) "Exported .pnk Kits (${visibleKits.size})" else "Exported Kits (${visibleKits.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = cs.onSurface,
             )
         }
 
-        if (exportedKits.isEmpty()) {
+        if (visibleKits.isEmpty()) {
             item {
                 Surface(
                     color = cs.surface,
@@ -492,7 +527,11 @@ fun KitsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "No kits exported yet. Select a profile above and export a Build Kit (.zip) or .pnk Kit.",
+                        text = if (BuildConfig.PNK_ONLY) {
+                            "No .pnk kits exported yet. Select a profile above and export a .pnk Kit."
+                        } else {
+                            "No kits exported yet. Select a profile above and export a Build Kit (.zip) or .pnk Kit."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
@@ -500,7 +539,7 @@ fun KitsScreen(
                 }
             }
         } else {
-            items(exportedKits, key = { it.file.absolutePath }) { item ->
+            items(visibleKits, key = { it.file.absolutePath }) { item ->
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = cs.surface,

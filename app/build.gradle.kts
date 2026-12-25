@@ -25,10 +25,25 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = 10 + ciRunNumber
-        versionName = "0.1.0-beta"
+        versionName = "0.1.1-beta"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            buildConfigField("boolean", "PNK_ONLY", "false")
+            resValue("string", "app_name", "ShellKit")
+        }
+        create("pnk") {
+            dimension = "edition"
+            applicationIdSuffix = ".pnk"
+            buildConfigField("boolean", "PNK_ONLY", "true")
+            resValue("string", "app_name", "ShellKit PNK")
         }
     }
 
@@ -76,6 +91,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
