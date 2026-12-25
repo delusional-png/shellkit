@@ -87,8 +87,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          FULL_APK="ShellKit-${TAG}-arm64.apk"
-          PNK_APK="ShellKit-PNK-${TAG}-arm64.apk"
+          FULL_APK="ShellKit-Full-${TAG}-arm64.apk"
+          PNK_APK="ShellKit-PNK-Only-${TAG}-arm64.apk"
           cp app/build/outputs/apk/full/release/app-full-release.apk "$FULL_APK"
           cp app/build/outputs/apk/pnk/release/app-pnk-release.apk "$PNK_APK"
           PRE=""
