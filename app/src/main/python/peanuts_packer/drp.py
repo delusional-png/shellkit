@@ -120,3 +120,92 @@ def entries(d, label, oodle):
         if zlib.crc32(raw) & M32 != cseed: bad(f'{name}: its decoded data hashes {zlib.crc32(raw) & M32:08x}, its chunk seed is {cseed:08x}')
         yield name, raw
         at += total
+
+
+# Bandai Namco version-4 DRP archives (e.g. Pokkén Tournament DX: NX/shader/effect.drp, NX/shader/shader.drp, NX/font/font.drp).
+# On-disk layout and big-endian XOR word stream documented by TooTallNate's MIT-licensed DRP reader
+# (https://github.com/TooTallNate/switch-tools/blob/main/packages/drp/src/index.ts).
+V4_HEADER_SIZE = 0x60
+V4_SHADER_TYPES = {(0x1000, 0x02), (0x1000, 0x18)}
+
+
+def _signed32(value):
+    return ((value + 0x80000000) & M32) - 0x80000000
+
+
+def decode_v4(data):
+    """Decode whole big-endian words of a Bandai Namco v4 DRP archive, leaving the seed word at +0x1c in place."""
+    seed, = struct.unpack_from('>i', data, 0x1c)
+    state = []
+    for _ in range(4):
+        seed = _signed32(seed * 0x41c64e6d + 0x3039)
+        state.append(seed)
+    a, b, c, d = state
+    carry = 0
+    result = bytearray(data)
+    for index, (word,) in enumerate(struct.iter_unpack('>I', data)):
+        t = _signed32(d ^ (d << 11))
+        a, b, c, d = a ^ (a >> 19) ^ t ^ (t >> 8), a, b, c
+        if index != 7:
+            struct.pack_into('>I', result, index * 4, word ^ (a & 0x7fffffff) ^ carry)
+        carry = (a << 13) & 0x80000000
+    return result
+
+
+def is_v4_header(prefix):
+    """Return (is_v4, has_shader_lead) for a 0xc0-byte prefix of a .drp file."""
+    if len(prefix) != 2 * V4_HEADER_SIZE:
+        return False, False
+    seed, = struct.unpack_from('>I', prefix, 0x1c)
+    if (seed >> 14) & 0xf != 4:
+        return False, False
+    header = decode_v4(prefix)
+    count, = struct.unpack_from('>H', header, 0x16)
+    if any(header[4:0x14]) or not count:
+        return False, False
+    first_type = struct.unpack_from('>HH', header, V4_HEADER_SIZE + 0x40)
+    return True, first_type in V4_SHADER_TYPES
+
+
+def shader_members(file):
+    """Yield (name, NSNX data) from Bandai Namco v4 DRP archives led by a shader entry."""
+    prefix = file.read(2 * V4_HEADER_SIZE)
+    is_v4, has_shader = is_v4_header(prefix)
+    if not is_v4 or not has_shader:
+        return
+
+    file.seek(0)
+    encoded = file.read()
+    if len(encoded) % 4:
+        raise ValueError('unaligned DRP archive')
+    data = decode_v4(encoded)
+    count, = struct.unpack_from('>H', data, 0x16)
+    offset = V4_HEADER_SIZE
+    for _ in range(count):
+        if offset + V4_HEADER_SIZE > len(data):
+            raise ValueError('truncated DRP entry')
+        name = bytes(data[offset:offset + 0x40]).split(b'\0', 1)[0].decode('latin-1')
+        category, kind, size, flags, parts = struct.unpack_from('>HHIHH', data, offset + 0x40)
+        end = offset + size
+        if size < V4_HEADER_SIZE or end > len(data):
+            raise ValueError(f'{name}: invalid DRP entry size')
+        if (category, kind) in V4_SHADER_TYPES:
+            payload = offset + V4_HEADER_SIZE
+            part_size, = struct.unpack_from('>I', data, offset + 0x50)
+            if parts != 1 or not 4 < part_size <= end - payload:
+                raise ValueError(f'{name}: invalid DRP shader part')
+            raw_size, = struct.unpack_from('>I', data, payload)
+            raw = data[payload + 4:payload + part_size]
+            if flags == 1:
+                inflater = zlib.decompressobj()
+                raw = inflater.decompress(raw, raw_size + 1)
+                if not inflater.eof or len(raw) != raw_size:
+                    raise ValueError(f'{name}: invalid DRP shader inflated size')
+            elif flags == 0 and raw_size <= len(raw):
+                raw = raw[:raw_size]
+            else:
+                raise ValueError(f'{name}: invalid DRP shader storage')
+            if raw[:4] != b'NSNX':
+                raise ValueError(f'{name}: missing NSNX shader archive')
+            yield name, raw
+        offset = end

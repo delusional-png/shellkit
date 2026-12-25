@@ -550,6 +550,7 @@ object ShaderFormatPreflight {
         Triple("Unity (assets / bundles)", "unity", { p -> p.endsWith(".assets") || p.endsWith(".bundle") || p.endsWith(".ress") || p.contains("globalgamemanagers") || p.contains("sharedassets") || p.contains("unity default resources") }),
         Triple("Nintendo NVN / BNSH / SARC", "bnsh / sarc", { p -> p.endsWith(".bnsh") || p.endsWith(".bfsha") || p.endsWith(".sarc") || p.endsWith(".szs") || p.endsWith(".bfres") || p.endsWith(".zs") }),
         Triple("Crystal Dynamics (.tiger)", "ssr_tiger", { p -> p.endsWith(".tiger") }),
+        Triple("Bandai Namco (.drp)", "ssr_drp", { p -> p.endsWith(".drp") }),
         Triple("CRI Middleware (.cpk)", "ssr_cpk", { p -> p.endsWith(".cpk") }),
         Triple("Telltale (.ttarch2)", "ttarch2", { p -> p.endsWith(".ttarch2") }),
         Triple("Yacht Club (.yc)", "ycd", { p -> p.endsWith(".yc") }),
