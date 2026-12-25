@@ -110,8 +110,17 @@ jobs:
           esac
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            if [ -s RELEASE_NOTES.md ]; then
+              gh release edit "$TAG" --notes-file RELEASE_NOTES.md
+            fi
           else
-            gh release create "$TAG" "${ASSETS[@]}" $PRE \
-              --title "ShellKit ${TAG}" \
-              --generate-notes
+            if [ -s RELEASE_NOTES.md ]; then
+              gh release create "$TAG" "${ASSETS[@]}" $PRE \
+                --title "ShellKit ${TAG}" \
+                --notes-file RELEASE_NOTES.md
+            else
+              gh release create "$TAG" "${ASSETS[@]}" $PRE \
+                --title "ShellKit ${TAG}" \
+                --generate-notes
+            fi
           fi

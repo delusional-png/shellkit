@@ -25,15 +25,17 @@ data class AppUpdateInfo(
 )
 
 object AppUpdater {
-    private const val RELEASES_API = "https://api.github.com/repos/delusional-png/shellkit/releases?per_page=15"
+    private const val RELEASES_API = "https://api.github.com/repos/delusional-png/shellkit/releases?per_page=30"
 
     fun checkForUpdate(currentVersionName: String = BuildConfig.VERSION_NAME): Result<AppUpdateInfo?> {
         return runCatching {
             val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 15_000
+                useCaches = false
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("User-Agent", "ShellKit-Android/$currentVersionName")
             }
             val code = conn.responseCode
@@ -108,20 +110,41 @@ object AppUpdater {
             val finalFile = File(dir, update.assetName)
             if (tmpFile.exists()) tmpFile.delete()
 
-            val conn = (URL(update.downloadUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "ShellKit-Android/${BuildConfig.VERSION_NAME}")
+            var currentUrl = update.downloadUrl
+            var conn: HttpURLConnection? = null
+            var redirects = 0
+            while (redirects < 5) {
+                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    useCaches = false
+                    instanceFollowRedirects = false
+                    setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("User-Agent", "ShellKit-Android/${BuildConfig.VERSION_NAME}")
+                }
+                val code = c.responseCode
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    val location = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (location.isNullOrBlank()) {
+                        throw IllegalStateException("Download redirect missing Location header")
+                    }
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    redirects++
+                    continue
+                }
+                conn = c
+                break
             }
-            val code = conn.responseCode
+            val activeConn = conn ?: throw IllegalStateException("Too many redirects while downloading APK")
+            val code = activeConn.responseCode
             if (code !in 200..299) {
-                conn.disconnect()
+                activeConn.disconnect()
                 throw IllegalStateException("Download failed (HTTP $code)")
             }
-            val total = conn.contentLengthLong.takeIf { it > 0L } ?: update.assetSizeBytes
+            val total = activeConn.contentLengthLong.takeIf { it > 0L } ?: update.assetSizeBytes
             var downloaded = 0L
-            conn.inputStream.use { input ->
+            activeConn.inputStream.use { input ->
                 FileOutputStream(tmpFile).use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
@@ -133,10 +156,10 @@ object AppUpdater {
                     }
                 }
             }
-            conn.disconnect()
-            if (downloaded < 1024L) {
+            activeConn.disconnect()
+            if (downloaded < 1024L || (update.assetSizeBytes > 0L && downloaded < update.assetSizeBytes)) {
                 tmpFile.delete()
-                throw IllegalStateException("Downloaded APK is too small or incomplete.")
+                throw IllegalStateException("Downloaded APK is incomplete ($downloaded bytes). Please retry.")
             }
             if (finalFile.exists()) finalFile.delete()
             if (!tmpFile.renameTo(finalFile)) {
@@ -176,15 +199,30 @@ object AppUpdater {
     }
 
     private fun normalizeVersionLabel(raw: String): String {
-        return raw.trim().removePrefix("v").removePrefix("V").removeSuffix("-pnk")
+        return raw.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .replace(Regex("-pnk$", RegexOption.IGNORE_CASE), "")
     }
 
-    private fun parseVersionParts(raw: String): Pair<List<Int>, Boolean> {
+    private fun parseVersionParts(raw: String): Pair<List<Int>, String?> {
         val clean = normalizeVersionLabel(raw)
-        val isPre = clean.contains('-')
-        val core = clean.substringBefore('-')
+        val dashIdx = clean.indexOf('-')
+        val core = if (dashIdx >= 0) clean.substring(0, dashIdx) else clean
+        val pre = if (dashIdx >= 0) clean.substring(dashIdx + 1).lowercase().ifBlank { null } else null
         val nums = core.split('.').map { it.toIntOrNull() ?: 0 }
-        return Pair(nums, isPre)
+        return Pair(nums, pre)
+    }
+
+    private fun preReleaseRank(pre: String): Pair<Int, Int> {
+        val stage = when {
+            pre.startsWith("rc") -> 3
+            pre.startsWith("beta") -> 2
+            pre.startsWith("alpha") -> 1
+            else -> 0
+        }
+        val trailingNum = Regex("(\\d+)$").find(pre)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        return Pair(stage, trailingNum)
     }
 
     internal fun isNewerVersion(candidate: String, current: String): Boolean {
@@ -196,7 +234,16 @@ object AppUpdater {
             val b = currNums.getOrElse(i) { 0 }
             if (a != b) return a > b
         }
-        // Same major.minor.patch: stable beats pre-release
-        return !candPre && currPre
+        // Same major.minor.patch: stable beats pre-release; newer pre-release beats older
+        if (candPre == null && currPre != null) return true
+        if (candPre != null && currPre == null) return false
+        if (candPre != null && currPre != null && candPre != currPre) {
+            val (cStage, cNum) = preReleaseRank(candPre)
+            val (uStage, uNum) = preReleaseRank(currPre)
+            if (cStage != uStage) return cStage > uStage
+            if (cNum != uNum) return cNum > uNum
+            return candPre > currPre
+        }
+        return false
     }
 }

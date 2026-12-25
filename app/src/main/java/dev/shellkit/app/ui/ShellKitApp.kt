@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -245,11 +248,14 @@ fun ShellKitApp(
     onDeleteKit: (ExportedKitItem) -> Unit = {},
     onDismissKitVerifyReport: () -> Unit = {},
     availableUpdate: AppUpdateInfo? = null,
+    showUpdateBanner: Boolean = false,
     showUpdateDialog: Boolean = false,
     isCheckingUpdate: Boolean = false,
     updateDownloadProgress: Float? = null,
     updateDownloadLabel: String? = null,
     onCheckForUpdate: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
     onDownloadAndInstallUpdate: () -> Unit = {},
     onDismissUpdateDialog: () -> Unit = {},
 ) {
@@ -358,8 +364,71 @@ fun ShellKitApp(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (selectedTab) {
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    if (showUpdateBanner && availableUpdate != null) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenUpdateDialog),
+                            color = cs.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = shellKitSuccessColor(),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Update available · v${availableUpdate.displayVersion}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "Tap to see what's new & install",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    text = "Update",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.primary,
+                                )
+                                IconButton(
+                                    onClick = onDismissUpdateBanner,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss update notice",
+                                        tint = cs.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when (selectedTab) {
                         AppTab.BUILD -> BuildScreen(
                             isWide = isWide,
                             keyStatus = keyStatus,
@@ -469,6 +538,7 @@ fun ShellKitApp(
                             onToggleAutoBuildTestApk = onToggleAutoBuildTestApk,
                         )
                     }
+                    }
                 }
             }
         }
@@ -496,18 +566,37 @@ fun ShellKitApp(
                             style = MaterialTheme.typography.labelMedium,
                             color = cs.primary,
                         )
-                        if (availableUpdate.releaseNotes.isNotBlank()) {
+                        val changelogLines = remember(availableUpdate.releaseNotes) {
+                            formatReleaseNotes(availableUpdate.releaseNotes)
+                        }
+                        if (changelogLines.isNotEmpty()) {
+                            if (!changelogLines.first().first) {
+                                Text(
+                                    text = "What's New",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                )
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(160.dp)
+                                    .heightIn(min = 48.dp, max = 220.dp)
                                     .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Text(
-                                    text = availableUpdate.releaseNotes,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant,
-                                )
+                                changelogLines.forEach { (isHeading, lineText) ->
+                                    Text(
+                                        text = lineText,
+                                        style = if (isHeading) {
+                                            MaterialTheme.typography.labelMedium
+                                        } else {
+                                            MaterialTheme.typography.bodySmall
+                                        },
+                                        fontWeight = if (isHeading) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isHeading) cs.onSurface else cs.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                         if (downloading) {
@@ -1438,4 +1527,33 @@ private fun CategoryRow(usage: CategoryUsage, onClear: () -> Unit) {
             }
         }
     }
+}
+
+private fun formatReleaseNotes(raw: String): List<Pair<Boolean, String>> {
+    if (raw.isBlank()) return emptyList()
+    val result = mutableListOf<Pair<Boolean, String>>()
+    raw.lineSequence().forEach { line ->
+        val trimmed = line.trim()
+        if (trimmed.isEmpty()) return@forEach
+        if (trimmed.startsWith("**Full Changelog**", ignoreCase = true) ||
+            trimmed.startsWith("Full Changelog:", ignoreCase = true)
+        ) {
+            return@forEach
+        }
+        val isHeading = trimmed.startsWith("#")
+        var cleaned = trimmed
+            .replace(Regex("^#+\\s*"), "")
+            .replace(Regex("^>\\s*"), "")
+            .replace("**", "")
+            .replace("__", "")
+            .replace("`", "")
+            .trim()
+        if (!isHeading && (cleaned.startsWith("- ") || cleaned.startsWith("* "))) {
+            cleaned = "• " + cleaned.drop(2).trim()
+        }
+        if (cleaned.isNotEmpty()) {
+            result += Pair(isHeading, cleaned)
+        }
+    }
+    return result
 }

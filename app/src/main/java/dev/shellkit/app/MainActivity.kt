@@ -150,10 +150,12 @@ class MainActivity : ComponentActivity() {
     private var kitVerifyReport by mutableStateOf<KitVerifyReport?>(null)
     private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
     private var showUpdateDialog by mutableStateOf(false)
+    private var updateBannerDismissed by mutableStateOf(false)
     private var isCheckingUpdate by mutableStateOf(false)
     private var updateDownloadProgress by mutableStateOf<Float?>(null)
     private var updateDownloadLabel by mutableStateOf<String?>(null)
     private var downloadedUpdateApk: File? = null
+    private var lastUpdateCheckElapsedMs: Long = 0L
 
     private val prefs by lazy { getSharedPreferences("shellkit_prefs", Context.MODE_PRIVATE) }
 
@@ -685,21 +687,34 @@ class MainActivity : ComponentActivity() {
                     onDeleteKit = { item -> deleteExportedKit(item) },
                     onDismissKitVerifyReport = { kitVerifyReport = null },
                     availableUpdate = availableUpdate,
+                    showUpdateBanner = availableUpdate != null && !updateBannerDismissed,
                     showUpdateDialog = showUpdateDialog,
                     isCheckingUpdate = isCheckingUpdate,
                     updateDownloadProgress = updateDownloadProgress,
                     updateDownloadLabel = updateDownloadLabel,
-                    onCheckForUpdate = {
-                        if (availableUpdate != null && !isCheckingUpdate) {
+                    onCheckForUpdate = { checkForAppUpdate(manual = true) },
+                    onOpenUpdateDialog = {
+                        if (availableUpdate != null && !isExtractionOrBuildBusy()) {
                             showUpdateDialog = true
-                        } else {
-                            checkForAppUpdate(manual = true)
+                            // Silently refresh in background so the dialog always shows the newest release.
+                            checkForAppUpdate(manual = false)
+                        } else if (isExtractionOrBuildBusy()) {
+                            statusBanner = "Finish or pause the active extraction/build before updating ShellKit."
                         }
                     },
+                    onDismissUpdateBanner = { dismissUpdateBannerForCurrentVersion() },
                     onDownloadAndInstallUpdate = { downloadAndInstallAppUpdate() },
                     onDismissUpdateDialog = { showUpdateDialog = false },
                 )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val elapsed = android.os.SystemClock.elapsedRealtime() - lastUpdateCheckElapsedMs
+        if (lastUpdateCheckElapsedMs > 0L && elapsed >= 15L * 60L * 1000L && !isExtractionOrBuildBusy()) {
+            checkForAppUpdate(manual = false)
         }
     }
 
@@ -720,16 +735,33 @@ class MainActivity : ComponentActivity() {
                 AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
             }
             isCheckingUpdate = false
+            lastUpdateCheckElapsedMs = android.os.SystemClock.elapsedRealtime()
             res.fold(
                 onSuccess = { info ->
                     if (info != null) {
-                        availableUpdate = info
-                        if (!isExtractionOrBuildBusy()) {
-                            showUpdateDialog = true
-                            if (manual) statusBanner = "Update v${info.displayVersion} is available."
+                        if (downloadedUpdateApk?.name != info.assetName) {
+                            downloadedUpdateApk = null
                         }
-                    } else if (manual) {
-                        statusBanner = "You're on the latest version (v${BuildConfig.VERSION_NAME})."
+                        availableUpdate = info
+                        if (manual) {
+                            prefs.edit().remove("dismissed_update_banner_tag").apply()
+                            updateBannerDismissed = false
+                            if (!isExtractionOrBuildBusy()) {
+                                showUpdateDialog = true
+                                statusBanner = "Update v${info.displayVersion} is available."
+                            }
+                        } else {
+                            // Never pop up a dialog automatically; show a quiet banner instead.
+                            updateBannerDismissed =
+                                prefs.getString("dismissed_update_banner_tag", null) == info.tagName
+                        }
+                    } else {
+                        availableUpdate = null
+                        downloadedUpdateApk = null
+                        updateBannerDismissed = false
+                        if (manual) {
+                            statusBanner = "You're on the latest version (v${BuildConfig.VERSION_NAME})."
+                        }
                     }
                 },
                 onFailure = { err ->
@@ -741,6 +773,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun dismissUpdateBannerForCurrentVersion() {
+        val info = availableUpdate ?: return
+        prefs.edit().putString("dismissed_update_banner_tag", info.tagName).apply()
+        updateBannerDismissed = true
+    }
+
     private fun downloadAndInstallAppUpdate() {
         val info = availableUpdate ?: return
         if (updateDownloadProgress != null) return
@@ -749,8 +787,10 @@ class MainActivity : ComponentActivity() {
             statusBanner = "Finish or pause the active extraction/build before installing the update."
             return
         }
-        val existing = downloadedUpdateApk
-        if (existing != null && existing.exists() && existing.name == info.assetName && existing.length() > 1024L) {
+        val existing = downloadedUpdateApk ?: File(File(cacheDir, "app_updates"), info.assetName)
+        val sizeMatches = info.assetSizeBytes <= 0L || existing.length() == info.assetSizeBytes
+        if (existing.exists() && existing.name == info.assetName && existing.length() > 1024L && sizeMatches) {
+            downloadedUpdateApk = existing
             val launched = AppUpdater.launchApkInstaller(this, existing)
             if (!launched) {
                 statusBanner = "Allow 'Install unknown apps' for ShellKit, then tap Download & Install again."
