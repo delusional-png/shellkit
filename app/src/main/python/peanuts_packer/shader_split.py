@@ -4596,9 +4596,19 @@ def scan_file_in(args):
     if head[:3] in (b'BIK', b'KB2') or head[:4] in (b'CRID', bytes([26, 69, 223, 163]), b'OggS', b'BKHD', b'AFS2', b'FSB5', b'IFF0', b'\x89PNG', b'DDS ', b'RIFF') or head[4:8] == b'ftyp': return rel, {}, set(), {}
     # a file read whole: one of LARGE_FILE bytes or more is read by one worker at a time (LARGE_LOCK). Orbitals Deluxe Edition has a 6.4 GB IoStore container and
     # 0.1 to 0.9 GB videos; with every worker holding one, its full scan ran a 32 GB PC out of memory. Their shader markers occur in them by chance, so they are read
-    large = head[:4] != ZSTD_MAGIC and LARGE_LOCK is not None and os.path.getsize(path) >= LARGE_FILE
+    file_size = os.path.getsize(path)
+    # Android safety cap: never call f.read() whole on a >512 MiB non-UnityFS raw file (e.g. Tales of Berseria Remastered's 4.12 GB TLFILE.TLDAT),
+    # which triggers an immediate native SIGABRT / OOM crash in the embedded Python runtime. UnityFS bundles stream via iter_bundle_files() and bypass this cap.
+    max_whole_bytes = int(os.environ.get('SHELLKIT_MAX_WHOLE_FILE_BYTES', str(512 * 1024 * 1024)))
+    if head[:8] != b'UnityFS\0' and file_size > max_whole_bytes:
+        print(f'split: skipping oversized raw file {rel} ({file_size / (1024 * 1024):.1f} MiB > {max_whole_bytes / (1024 * 1024):.0f} MiB whole-read cap)', flush=True)
+        return rel, {}, set(), {}
+    large = head[:4] != ZSTD_MAGIC and LARGE_LOCK is not None and file_size >= LARGE_FILE
     if large and LARGE_LOCK is not None: LARGE_LOCK.acquire()   # PEANUTS(upstream-candidate): large already implies the lock exists
     try: return scan_whole(path, rel, head, found, trees)
+    except MemoryError:
+        print(f'split: skipping {rel} ({file_size / (1024 * 1024):.1f} MiB): out of memory reading whole file', flush=True)
+        return rel, {}, set(), {}
     finally:
         if large and LARGE_LOCK is not None: LARGE_LOCK.release()   # PEANUTS(upstream-candidate): large already implies the lock exists
 

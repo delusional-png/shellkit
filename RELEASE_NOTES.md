@@ -1,4 +1,3 @@
 ### What's New
-- **Non-intrusive update banner:** Replaced automatic update popups with a quiet **Update available** banner at the top of the screen that you can tap whenever you're ready (or dismiss until a newer version drops).
-- **Always fetches the latest release:** Tapping the top-bar update icon now always checks GitHub fresh (bypassing HTTP cache), compares up to 30 recent releases including pre-release suffixes, and verifies the full APK size before installing.
-- **Readable changelog:** Tapping the update banner or icon opens a clean **What's New** dialog with formatted release notes instead of raw markdown.
+- **Fixed native crash (`SIGABRT`) on multi-GB raw game data files:** Games that ship multi-gigabyte raw asset archives (such as *Tales of Berseria Remastered*'s 4.1 GB `TLFILE.TLDAT`) no longer crash the app when scanning for shaders.
+- **Safer Android memory handling:** Added a 512 MiB whole-file read cap and out-of-memory guard for unregistered raw blobs while keeping streaming `UnityFS` bundle extraction untouched.
