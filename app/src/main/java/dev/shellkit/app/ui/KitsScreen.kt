@@ -255,7 +255,7 @@ fun KitsScreen(
                     }
                     if (profiles.isEmpty()) {
                         Text(
-                            text = "No extracted profiles found in Download/ShellKit_Profiles/ yet. Run an extraction in the Extract tab first, then tap Refresh.",
+                            text = "No extracted profiles found yet. Run an extraction in the Extract tab (earlier extractions from History also appear here automatically).",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )

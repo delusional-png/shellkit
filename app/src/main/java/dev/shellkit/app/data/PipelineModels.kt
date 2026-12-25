@@ -1,12 +1,17 @@
 package dev.shellkit.app.data
 
+import dev.shellkit.app.BuildConfig
+
 enum class StepId(val title: String, val subtitle: String) {
     VERIFY_INTEGRITY("Verify Dump Integrity", "Zero-write container & NCA header verification"),
     PREPARE_NUP("Prepare Zero-Copy RomFS", "Stream .nsp/.xci directly without unpacking RomFS"),
     SURVEY_HEADS("Survey ExeFS & Build IDs", "Read NACP, build IDs, modules, and upstream profile"),
     SHADER_SPLIT("Extract Shaders In Place", "Native arm64 shader_split + Oodle/LZ4 extraction"),
     PACK_PNK("Validate Game Profile", "Verify dm/games/<TID> TSVs & zero-game-data guard"),
-    FINALIZE("Export Profile & .zip", "Save dm/games/<TID> folder + PR-ready .zip archive"),
+    FINALIZE(
+        if (BuildConfig.PNK_ONLY) "Finalize Profile" else "Export Profile & .zip",
+        if (BuildConfig.PNK_ONLY) "Save extracted profile for .pnk export & clean temp cache" else "Save dm/games/<TID> folder + PR-ready .zip archive",
+    ),
 }
 
 enum class StepStatus {

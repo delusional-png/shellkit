@@ -58,6 +58,7 @@ import java.io.File
 fun HistoryScreen(
     entries: List<BuildHistoryEntry>,
     onSharePnk: (String) -> Unit,
+    onExportPnk: (BuildHistoryEntry) -> Unit = {},
     onDeleteEntry: (BuildHistoryEntry) -> Unit,
     onPushInTermux: (BuildHistoryEntry) -> Unit = {},
     savedLogs: List<SavedBuildLog> = emptyList(),
@@ -229,13 +230,24 @@ fun HistoryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            FilledTonalButton(
-                                onClick = { onSharePnk(entry.fileName) },
-                                shape = RoundedCornerShape(10.dp),
-                            ) {
-                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Share .zip")
+                            if (BuildConfig.PNK_ONLY) {
+                                FilledTonalButton(
+                                    onClick = { onExportPnk(entry) },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Save / Export .pnk")
+                                }
+                            } else {
+                                FilledTonalButton(
+                                    onClick = { onSharePnk(entry.fileName) },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Share .zip")
+                                }
                             }
                             IconButton(onClick = { onDeleteEntry(entry) }) {
                                 Icon(

@@ -185,6 +185,7 @@ fun ShellKitApp(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
+    onSaveCompletedPnk: (String) -> Unit = {},
     onOpenInPeanutsNative: (String) -> Unit = {},
     onReportGameIssue: () -> Unit = {},
     onCopyIssueTemplate: () -> Unit = {},
@@ -294,7 +295,10 @@ fun ShellKitApp(
                             val tabLabel = if (BuildConfig.PNK_ONLY && tab == AppTab.KITS) "PNK" else tab.label
                             NavigationBarItem(
                                 selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
+                                onClick = {
+                                    selectedTab = tab
+                                    if (tab == AppTab.KITS) onRefreshKits()
+                                },
                                 icon = { Icon(tab.icon, contentDescription = tabLabel) },
                                 label = { Text(tabLabel, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             )
@@ -320,7 +324,10 @@ fun ShellKitApp(
                             val tabLabel = if (BuildConfig.PNK_ONLY && tab == AppTab.KITS) "PNK" else tab.label
                             NavigationRailItem(
                                 selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
+                                onClick = {
+                                    selectedTab = tab
+                                    if (tab == AppTab.KITS) onRefreshKits()
+                                },
                                 icon = { Icon(tab.icon, contentDescription = tabLabel) },
                                 label = { Text(tabLabel, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             )
@@ -360,6 +367,7 @@ fun ShellKitApp(
                             onRequestSupport = onRequestSupport,
                             onCopyReport = onCopyReport,
                             onShareCompletedPnk = onShareCompletedPnk,
+                            onSaveCompletedPnk = onSaveCompletedPnk,
                             onOpenInPeanutsNative = onOpenInPeanutsNative,
                             onReportGameIssue = onReportGameIssue,
                             workerCount = workerCount,
@@ -374,6 +382,7 @@ fun ShellKitApp(
                         AppTab.HISTORY -> HistoryScreen(
                             entries = historyEntries,
                             onSharePnk = onShareCompletedPnk,
+                            onExportPnk = { entry -> onSaveCompletedPnk(entry.titleId) },
                             onDeleteEntry = onDeleteHistoryEntry,
                             onPushInTermux = onPushHistoryInTermux,
                             savedLogs = savedBuildLogs,
@@ -478,6 +487,7 @@ private fun BuildScreen(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
+    onSaveCompletedPnk: (String) -> Unit = {},
     onOpenInPeanutsNative: (String) -> Unit = {},
     onReportGameIssue: () -> Unit = {},
     workerCount: Int = 2,
@@ -835,6 +845,7 @@ private fun BuildScreen(
                 onRequestSupport = onRequestSupport,
                 onCopyReport = onCopyReport,
                 onShareCompletedPnk = onShareCompletedPnk,
+                onSaveCompletedPnk = onSaveCompletedPnk,
                 onOpenInPeanutsNative = onOpenInPeanutsNative,
                 onOpenHistory = onOpenHistory,
                 onPickNextGame = onPickBaseDump,

@@ -89,6 +89,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.util.zip.ZipInputStream
 
 class MainActivity : ComponentActivity() {
 
@@ -530,6 +531,7 @@ class MainActivity : ComponentActivity() {
                         copyToClipboard("ShellKit Support Report", SupportReporter.buildSanitizedBody(report))
                     },
                     onShareCompletedPnk = { fileName -> shareExportedPnk(fileName) },
+                    onSaveCompletedPnk = { tid -> exportAndSavePnkByTitleId(tid, shareAfter = true) },
                     onOpenInPeanutsNative = { fileName -> openInPeanutsNative(fileName) },
                     onReportGameIssue = { openGameIssueReport() },
                     onCopyIssueTemplate = { copyGameIssueTemplate() },
@@ -1316,6 +1318,7 @@ class MainActivity : ComponentActivity() {
             val safeVer = effectiveVer.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val pnkFileName = "${resolvedTitleId}-${safeVer}-profile.zip"
             val pnkFile = File(outDir, pnkFileName)
+            val privateDir = privateProfileDir(resolvedTitleId)
             val flatProfileDir = resolvePublicProfileDir(resolvedTitleId)
 
             val extraFiles = linkedMapOf<String, ByteArray>()
@@ -1350,10 +1353,18 @@ class MainActivity : ComponentActivity() {
                     updateDisplayVersion = updateDisplayVersion,
                     updateBuildId = updateBuildId,
                 )
-                val packed = PnkPacker.packProfileZip(spec, pnkFile, flatProfileDir)
+                val packed = PnkPacker.packProfileZip(spec, pnkFile, privateDir)
                 if (packed.isFailure) {
                     null to (packed.exceptionOrNull()?.message ?: "Profile export failed.")
                 } else {
+                    if (flatProfileDir.absolutePath != privateDir.absolutePath) {
+                        runCatching {
+                            flatProfileDir.mkdirs()
+                            privateDir.listFiles()?.filter { it.isFile }?.forEach { src ->
+                                src.copyTo(File(flatProfileDir, src.name), overwrite = true)
+                            }
+                        }
+                    }
                     PnkPacker.verifyProfileZip(pnkFile) to null
                 }
             }
@@ -1432,6 +1443,7 @@ class MainActivity : ComponentActivity() {
                 completedExportDir = flatProfileDir.absolutePath,
             )
             storageSnapshot = cacheTracker.scan()
+            refreshKitsState()
             if (!suppressNotification) {
                 NotificationHelper.showResultNotification(
                     this@MainActivity,
@@ -1595,6 +1607,11 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
+    private fun privateProfileDir(titleId: String): File {
+        val tid = titleId.trim().uppercase().ifEmpty { "UNKNOWN" }
+        return File(filesDir, "profiles/$tid").apply { mkdirs() }
+    }
+
     private fun resolvePublicProfileDir(titleId: String): File {
         val tid = titleId.trim().uppercase().ifEmpty { "UNKNOWN" }
         val publicDownloads = runCatching {
@@ -1609,6 +1626,45 @@ class MainActivity : ComponentActivity() {
             candidate
         } else {
             File(filesDir, "profiles/$tid").apply { mkdirs() }
+        }
+    }
+
+    /**
+     * Hydrates any previously extracted `*-profile.zip` archives from History (`EXPORTED_PNK`)
+     * into app-private `filesDir/profiles/<TID>/` so both older History extractions and newly
+     * extracted profiles always show up in the PNK tab regardless of Android Scoped Storage.
+     */
+    private fun hydrateProfilesFromHistoryZips() {
+        val zipDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
+        if (!zipDir.isDirectory) return
+        val zips = zipDir.listFiles()?.filter { it.isFile && it.name.endsWith(".zip", ignoreCase = true) } ?: return
+        val tidRegex = Regex("^games/([0-9A-Fa-f]{16})/(.+)$")
+        for (zipFile in zips.sortedBy { it.lastModified() }) {
+            runCatching {
+                ZipInputStream(FileInputStream(zipFile)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory) {
+                            val norm = entry.name.replace('\\', '/').trimStart('/')
+                            val m = tidRegex.matchEntire(norm)
+                            if (m != null) {
+                                val tid = m.groupValues[1].uppercase()
+                                val relName = m.groupValues[2]
+                                if (!relName.contains("..") && !relName.contains('/')) {
+                                    val targetDir = File(filesDir, "profiles/$tid")
+                                    val targetFile = File(targetDir, relName)
+                                    if (!targetFile.isFile || targetFile.length() == 0L) {
+                                        targetDir.mkdirs()
+                                        targetFile.writeBytes(zis.readBytes())
+                                    }
+                                }
+                            }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            }
         }
     }
 
@@ -1674,17 +1730,64 @@ class MainActivity : ComponentActivity() {
     private fun refreshKitsState() {
         lifecycleScope.launch {
             val (profiles, kits) = withContext(Dispatchers.IO) {
+                hydrateProfilesFromHistoryZips()
                 val roots = mutableListOf<File>()
+                roots += File(filesDir, "profiles")
                 runCatching {
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 }.getOrNull()?.let { roots += File(it, "ShellKit_Profiles") }
-                roots += File(filesDir, "profiles")
                 val foundProfiles = KitExporter.discoverProfiles(roots)
                 val foundKits = KitExporter.listExportedKits(exportedKitsStoreDir(), resolvePublicKitsRoot())
                 foundProfiles to foundKits
             }
             discoveredProfiles = profiles
             exportedKits = kits
+        }
+    }
+
+    private fun exportAndSavePnkByTitleId(titleId: String, shareAfter: Boolean = true) {
+        if (kitExportBusy) return
+        val tid = titleId.trim().uppercase()
+        kitExportBusy = true
+        statusBanner = "Packaging .pnk kit for $tid..."
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    hydrateProfilesFromHistoryZips()
+                    val roots = mutableListOf<File>()
+                    roots += File(filesDir, "profiles")
+                    runCatching {
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    }.getOrNull()?.let { roots += File(it, "ShellKit_Profiles") }
+                    val profile = KitExporter.discoverProfiles(roots)
+                        .firstOrNull { it.titleId.equals(tid, ignoreCase = true) }
+                        ?: error("Extracted profile not found for $tid.")
+                    val pubRoot = resolvePublicKitsRoot()
+                    val pubSub = pubRoot?.let { File(it, "pnk-kits") }
+                    KitExporter.exportPnkV1Kit(
+                        profileDir = File(profile.dirPath),
+                        outputDir = exportedKitsStoreDir(),
+                        publicCopyDir = pubSub,
+                        options = KitExportOptions(),
+                    )
+                }
+            }
+            kitExportBusy = false
+            result.onSuccess { res ->
+                val loc = res.publicCopyPath ?: res.outputFile.absolutePath
+                lastKitResultMessage = "${res.summary}\nSaved: $loc\nSHA-256: ${res.sha256.take(16)}..."
+                statusBanner = "Saved ${res.outputFile.name}"
+                Toast.makeText(this@MainActivity, "Saved ${res.outputFile.name}", Toast.LENGTH_SHORT).show()
+                refreshKitsState()
+                if (shareAfter) {
+                    shareExportedFile(res.outputFile, "Save / Share .pnk Kit")
+                }
+            }.onFailure { err ->
+                val msg = "Failed to export .pnk: ${err.message ?: err.javaClass.simpleName}"
+                lastKitResultMessage = msg
+                statusBanner = msg
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            }
         }
     }
 

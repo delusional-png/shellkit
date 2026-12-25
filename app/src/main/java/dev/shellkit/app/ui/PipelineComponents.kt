@@ -73,6 +73,7 @@ fun AnimatedPipelineDeck(
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
     onShareCompletedPnk: (String) -> Unit,
+    onSaveCompletedPnk: (String) -> Unit = {},
     onOpenInPeanutsNative: (String) -> Unit = {},
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
@@ -91,14 +92,15 @@ fun AnimatedPipelineDeck(
             exit = fadeOut() + shrinkVertically(),
         ) {
             state.completedPnkName?.let { profileName ->
+                val resolvedTid = state.completedTitleId ?: profileName.substringBefore("-")
                 CompletedKitCard(
                     fileName = profileName,
                     titleId = state.completedTitleId,
                     exportDir = state.completedExportDir,
                     onShare = { onShareCompletedPnk(profileName) },
+                    onSavePnk = { onSaveCompletedPnk(resolvedTid) },
                     onPushInTermux = {
-                        val tid = state.completedTitleId ?: profileName.substringBefore("-")
-                        onPushInTermux(tid, state.completedExportDir)
+                        onPushInTermux(resolvedTid, state.completedExportDir)
                     },
                     onOpenHistory = onOpenHistory,
                     onPickNextGame = onPickNextGame,
@@ -147,6 +149,7 @@ private fun CompletedKitCard(
     titleId: String?,
     exportDir: String?,
     onShare: () -> Unit,
+    onSavePnk: () -> Unit = {},
     onPushInTermux: () -> Unit,
     onOpenHistory: () -> Unit,
     onPickNextGame: () -> Unit,
@@ -179,7 +182,13 @@ private fun CompletedKitCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (!exportDir.isNullOrBlank()) "$fileName saved. Flat TSVs exported to $exportDir" else "$fileName saved to History.",
+                text = if (BuildConfig.PNK_ONLY) {
+                    "Profile ready for ${titleId ?: fileName.substringBefore("-")}. Tap Save / Export .pnk below, or manage all new & earlier profiles in the PNK tab."
+                } else if (!exportDir.isNullOrBlank()) {
+                    "$fileName saved. Flat TSVs exported to $exportDir"
+                } else {
+                    "$fileName saved to History."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
@@ -202,12 +211,12 @@ private fun CompletedKitCard(
                     )
                     if (BuildConfig.PNK_ONLY) {
                         Text(
-                            text = "1. Open the PNK tab to package this extracted profile into a .pnk v1 kit.",
+                            text = "1. Tap Save / Export .pnk below to generate and save your .pnk v1 kit.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
                         Text(
-                            text = "2. Or tap Share .zip to export the extracted profile folder.",
+                            text = "2. Open the PNK tab anytime to view and export this or any earlier extracted profile.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
@@ -235,7 +244,21 @@ private fun CompletedKitCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!BuildConfig.PNK_ONLY) {
+                if (BuildConfig.PNK_ONLY) {
+                    Button(
+                        onClick = onSavePnk,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save / Export .pnk", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                } else {
                     Button(
                         onClick = onPushInTermux,
                         modifier = Modifier.weight(1.15f).height(44.dp),
@@ -249,15 +272,15 @@ private fun CompletedKitCard(
                         Spacer(Modifier.width(6.dp))
                         Text("Push in Termux", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
-                }
-                OutlinedButton(
-                    onClick = onShare,
-                    modifier = Modifier.weight(0.85f).height(44.dp),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Share .zip", maxLines = 1)
+                    OutlinedButton(
+                        onClick = onShare,
+                        modifier = Modifier.weight(0.85f).height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Share .zip", maxLines = 1)
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -285,15 +308,17 @@ private fun CompletedKitCard(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onReportGameIssue,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Game glitches or won't boot? Report Issue on GitHub")
+            if (!BuildConfig.PNK_ONLY) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onReportGameIssue,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Game glitches or won't boot? Report Issue on GitHub")
+                }
             }
         }
     }
