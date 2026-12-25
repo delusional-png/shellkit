@@ -557,7 +557,7 @@ object ShaderFormatPreflight {
         Triple("Godot (.pck)", "ssr_godot", { p -> p.endsWith(".pck") }),
         Triple("GameMaker (data.win)", "ssr_gamemaker", { p -> p.endsWith("data.win") || p.endsWith("game.unx") }),
         Triple("FNA / MonoGame (.xnb)", "ssr_xnb", { p -> p.endsWith(".xnb") }),
-        Triple("Raw NVN / GLSLC / SPIR-V", "nvn / spv", { p -> p.endsWith(".spv") || p.endsWith(".nvn") || p.endsWith(".shbin") || p.endsWith(".glsl") }),
+        Triple("Raw NVN / GLSLC / SPIR-V", "nvn / spv", { p -> p.endsWith(".spv") || p.endsWith(".nvn") || p.endsWith(".fxbnvn") || p.endsWith(".shbin") || p.endsWith(".glsl") }),
     )
 
     fun check(romfsEntries: List<String>, engineFamily: String): FormatPreflightResult {

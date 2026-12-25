@@ -1029,7 +1029,7 @@ class MainActivity : ComponentActivity() {
                         appendLog(
                             LogLevel.INFO,
                             "crypto",
-                            "Update inspected: ${selectedUpdate.displayName} (tag=$updateVersionTag, ver=$updateDisplayVersion, main=${updateBuildId ?: "unknown"}, romfs=${updInfo.romfsEntries.size})",
+                            "Update inspected: ${selectedUpdate.displayName} (tag=$updateVersionTag, ver=$updateDisplayVersion, main=${updateBuildId ?: "unknown"}, romfs=${updInfo.romfsEntries.size})${if (updInfo.romfsEntries.isEmpty() && updInfo.notes.isNotBlank()) " — ${updInfo.notes}" else ""}",
                         )
                     } else {
                         appendLog(LogLevel.WARN, "crypto", "Could not inspect Update file ${selectedUpdate.displayName}; building Base profile only.")

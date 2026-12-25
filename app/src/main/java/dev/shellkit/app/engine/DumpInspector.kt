@@ -343,7 +343,11 @@ object DumpInspector {
             val l = it.lowercase(Locale.US)
             l.endsWith(".spv") || l.endsWith(".shbin") || l.endsWith(".bnsh") ||
                 l.endsWith(".bfsha") || l.endsWith(".sarc") || l.endsWith(".szs") ||
-                l.endsWith(".bfres") || l.endsWith(".zs")
+                l.endsWith(".bfres") || l.endsWith(".zs") || l.endsWith(".fxbnvn") ||
+                l.endsWith(".nvn") || l.endsWith(".glsl") || l.endsWith(".shb") ||
+                l.endsWith(".cpk") || l.endsWith(".arc") || l.endsWith(".pck") ||
+                l.endsWith(".xnb") || l.endsWith(".yc") || l.endsWith(".nushdb") ||
+                l.endsWith("data.win") || l.endsWith("game.unx")
         }
 
         val engine: String
