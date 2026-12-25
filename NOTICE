@@ -22,11 +22,6 @@ ShellKit bundles and integrates components from the following open-source projec
    License: Apache License 2.0.
    Used for: Android application UI and system integration.
 
-5. Termux (https://github.com/termux/termux-app)
-   License: GNU General Public License v3.0 (GPL-3.0).
-   Note: Termux is NOT bundled inside ShellKit. ShellKit optionally invokes the user's
-   installed Termux app via Android's `com.termux.RUN_COMMAND` intent API.
-
 Note on Distribution:
 Because ShellKit includes GPL-3.0 Python modules derived from Peanuts Native, any public
 redistribution of ShellKit binaries or source must comply with GPL-3.0 and retain this

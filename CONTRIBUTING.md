@@ -59,5 +59,6 @@ You don't need to recompile the Android APK to test a new reader:
 
 ## Reporting an Unsupported Game or Bug
 If you don't code, you can still help expand shader support:
-1. When extraction fails in ShellKit, tap **Copy AI Fix Prompt** to generate a Fix `.zip` with an AI and test it right away, **or**
-2. Tap **Report Issue** in the **Tools** tab (or on the error card) to open a pre-filled issue at `https://github.com/delusional-png/shellkit/issues/new` with your sanitized log.
+1. **Report here (`delusional-png/shellkit`)** for unsupported shader formats, extraction errors, or `.pnk` building bugs:
+   - Tap **Report Issue on GitHub** or **Request Support** in the app to open a pre-filled issue at `https://github.com/delusional-png/shellkit/issues/new` with your sanitized build log (or tap **Copy AI Fix Prompt** to test a Fix `.zip` right away).
+2. **Wait for official Peanuts Native** if your `.pnk` built cleanly but the game crashes or glitches in-game due to a missing engine, graphics, or runtime fix inside the Peanuts Native app itself.

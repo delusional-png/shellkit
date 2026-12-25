@@ -1,57 +1,67 @@
 # ShellKit
 
-Standalone Android (`arm64-v8a`) Switch Profile & Shader Extractor for [Peanuts Native](https://github.com/igawa6/peanuts-native).
+**Experimental, unofficial** standalone Android (`arm64-v8a`) Switch `.pnk` kit & shader extractor for [Peanuts Native](https://github.com/igawa6/peanuts-native).
 
-ShellKit lets you extract shaders and generate PR-ready `dm/games/<TID>/` game profiles directly on Android from your own `.nsp` or `.xci` dumps + `prod.keys`—without needing a PC or Termux + Ubuntu (`proot-distro`).
+ShellKit lets you extract shaders and build `.pnk` kits directly on Android from your own `.nsp` or `.xci` dumps + `prod.keys` — no PC required.
 
-> **Disclaimer:** ShellKit contains no encryption keys, firmware, or copyrighted game files and never downloads any. Bring your own `prod.keys` and legally dumped Switch 1 games. Not affiliated with Nintendo.
+> **Experimental & Unofficial Notice:**
+> ShellKit is an **unofficial community project** and is **not affiliated with the official Peanuts Native team or Nintendo**.
+> - It can build `.pnk` kits so you can **try games earlier on your own** before official Peanuts Native support arrives, **but it does not guarantee that any game will boot, run smoothly, or be playable**.
+> - **Expect bugs:** you may hit errors while building a `.pnk`, while building/preparing the game, or in-game crashes and visual glitches.
+> - **What to report where:**
+>   - **Report here (`delusional-png/shellkit`):** shader format support, extraction errors, or `.pnk` building bugs (use **Report Issue on GitHub** / **Request Support** in the app).
+>   - **Wait for official Peanuts Native:** if a game crashes or glitches because it needs a specific engine, graphics, audio, or runtime code change inside the Peanuts Native app itself, ShellKit cannot fix that — you will need to wait for an official Peanuts Native update.
+> - **No copyrighted files:** ShellKit contains no encryption keys, firmware, or game files and never downloads any. Bring your own `prod.keys` and legally dumped Switch 1 games.
+
+---
+
+## Editions
+- **ShellKit PNK (`dev.shellkit.app.pnk`):** Streamlined edition focused on extracting games and building/exporting `.pnk` kits directly on your device.
+- **ShellKit Full (`dev.shellkit.app`):** Includes full `dm/games/<TID>/` profile export and extra profile/log inspection tools.
 
 ---
 
 ## Features
 
-### 1. Fast Zero-Copy Profile & Shader Extraction
-- **Streaming RomFS Extraction:** Reads encrypted Program NCA RomFS & ExeFS directly in place from `.nsp` and `.xci` dumps (plus optional Update dumps) without unpacking the full ROM to storage.
-- **Dump Integrity Verification:** Validates `.nsp` (PFS0 NCA SHA-256) and `.xci` (`HEAD`) before extraction so corrupt dumps are caught immediately.
-- **Selectable Extraction Speed (Workers):** Choose **Safe (`J=1`)**, **Balanced (`J=2`)**, or **Fast (`J=4`)** worker threads backed by native `arm64-v8a` Oodle & Yaz0 decompression (`libunoodle.so`), parallel `ThreadLocal` AES-CTR decryption, and Bink 1/2 + media magic fast-skips.
-- **Complete Peanuts Native Profile Output:** Generates all standard `dm/games/<TID>/` tables:
-  - `game.tsv` (automatically preserves existing upstream flags when updating a supported game)
-  - `shader_map.tsv`
-  - `shader_facts.tsv`
-  - `shader_pairs.tsv`
-  - `pso_pairs.tsv`
-  - `shader_files.tsv` (enables fast targeted splits on-device in Peanuts Native)
-- **Dual Export:** Saves flat TSVs to `/storage/emulated/0/Download/ShellKit_Profiles/<TID>/` and packs a verified `<TID>-<ver>-profile.zip` in History.
-- **Low-Storage Cache Tracker:** Tracks temporary scratch space in real time and auto-cleans after export (exported profiles, `prod.keys`, and custom shader fixes are never deleted by Clear Cache).
+### 1. Direct `.pnk` v1 Kit Building & Export
+- Extracts shaders and packs verified `<TID>-<ver>.pnk` kits (canonical ZIP layout, `min_app = 0.2.3`) with automatic Unreal/Unity/Switch memory layout detection, ready to import into Peanuts Native.
+- Save or export `.pnk` files directly from the main screen or Build History.
 
-### 2. One-Click Termux Git / PR Handoff
-- Tap **Push in Termux** on any finished profile to send a command to Termux (`com.termux.RUN_COMMAND`, with automatic clipboard fallback) that copies `dm/games/<TID>/` into your Peanuts Native fork (configurable in **Storage → Termux Git Fork Repo**) on branch `new-game-<tid>` and pushes it to GitHub—no Ubuntu required.
+### 2. Zero-Copy Streaming NSP / XCI & Update Extraction
+- **Streaming RomFS & ExeFS:** Reads encrypted Program NCAs directly in place from `.nsp` and `.xci` dumps — including **BKTR updates**, **sparse base NCAs**, and **LZ4-compressed RomFS** — without unpacking the full ROM to storage.
+- **Low-RAM Optimizations & Fast-Paths:** Bounded 16 MiB LZ4 RomFS block cache, 16 MiB worker split chunks, selectable worker count (**Safe `J=1`**, **Balanced `J=2`**, **Fast `J=4`**), native `arm64-v8a` Oodle & Yaz0 decompression (`libunoodle.so`), parallel `ThreadLocal` AES-CTR decryption, loose `.FXBNVN` / GLSLC RomFS fast-path for huge games, and instant header skips for non-shader media (`Bink 1/2`, `PNG`, `DDS`, `WAV`, `IFF0`).
+- **Optional Dump Integrity Verification:** Optional pre-extract `.nsp` (PFS0 NCA SHA-256) and `.xci` (`HEAD`) check in Settings (can be toggled off for repacked/modified-header dumps or faster runs on trusted dumps).
+- **Low-Storage Cache Tracker:** Tracks temporary scratch space in real time and auto-cleans after export (exported kits/profiles, `prod.keys`, and custom shader fixes are never deleted by Clear Cache).
 
-### 3. Built-in NativeForge Tools (Tools Tab)
-- **Upstream Profile & PR Search:** Search `igawa6/peanuts-native` (`dev` branch) for existing game profiles or open PRs, and load an existing `game.tsv` to update a game while preserving upstream flags.
-- **Playtest Log Analyzer & PR Summary:** Parse Peanuts Native `.log` files for FPS, peak RAM, audio underruns, memory leaks, and crashes, and copy a formatted `## Checked` Markdown PR summary.
-- **Prewarm `.keys` Inspector & Zipper:** Validate `vk_pipelines.keys` (`NXVKPW2` header & key count) and zip it for GitHub PR attachment.
-- **Profile Inspector (`.zip`):** Inspect any extracted profile `.zip` for shader counts, pairs, compute facts, `shader_files.tsv`, and `game.tsv`.
-- **AI Fix Prompt & Issue Reporting:** One-tap **Copy AI Fix Prompt** packages sanitized logs + ShellKit's exact override `.zip` spec so you can generate a drop-in shader fix with any AI, or report unsupported formats/bugs directly on GitHub.
+### 3. In-App Updater (No Manual GitHub Downloads)
+- Checks GitHub Releases directly inside ShellKit so you can download and install updates in-app without manually visiting GitHub every time.
+- **Active-Build Guard:** Automatically prevents updates from running while an extraction or `.pnk` build is active so your progress is never interrupted.
 
-### 4. Extensible Shader Container Readers (Shaders Tab)
-- Bundles **49** container readers (`peanuts_packer/formats/ssr_*.py`) and **44** core packer modules (`uepak.py` with Pak v5/v12 & UE5 IoStore support, `nso_syms.py`, `shader_split.py`, etc.), including first-class **Nintendo NVN / SARC / Yaz0 (`.szs`, `.sarc`, `.bfres`, `.bfsha`, `.zs`)** extraction accelerated by native C Yaz0 decompression in `libunoodle.so`.
+### 4. Built-In Crash, Native Fault & OOM Diagnostics
+- Automatically records unexpected app crashes, Python/native faults, and Android OS low-memory / kill exit reasons (`ApplicationExitInfo`) directly into Build Logs so failures are easy to share and diagnose.
+- One-tap **Report Issue on GitHub** and **Request Support** buttons package sanitized logs (never including keys or personal file paths).
+
+### 5. Extensible Shader Container Readers (Shaders Tab)
+- Bundles **49** container readers (`peanuts_packer/formats/ssr_*.py`) and **44** core packer modules (`uepak.py` with Pak v5/v12 & UE5 IoStore support, `nso_syms.py`, `shader_split.py`, etc.), including **Nintendo NVN / SARC / Yaz0 (`.szs`, `.sarc`, `.bfres`, `.bfsha`, `.zs`)** accelerated by native C Yaz0 decompression in `libunoodle.so`.
 - Drop in a custom `.py` file or `.zip` fix via **Shaders → Add Shader Fix** to add or patch shader container readers immediately without rebuilding the APK.
 
-### 5. Build Kits Exporter (Kits Tab)
-- Export and self-verify both official Peanuts Native **Unsigned Build Kits** (`kit-<TID>-unsigned.zip`) and **`.pnk` v1 Kits** (`<TID>-<ver>.pnk`) directly from any extracted profile.
+### 6. Full Profile & Inspector Tools (Full Edition)
+- Generates complete `dm/games/<TID>/` profile tables (`game.tsv`, `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `shader_files.tsv`) and exports `<TID>-<ver>-profile.zip` or unsigned build kits (`kit-<TID>-unsigned.zip`).
+- Includes upstream profile/PR search, Peanuts Native playtest log analyzer, prewarm `vk_pipelines.keys` inspector/zipper, and profile `.zip` inspector.
 
 ---
 
-## Workflow: After Your Profile Is Ready
-1. **Push in Termux** (one click) to push `dm/games/<TID>/` to your Peanuts Native fork (`new-game-<tid>`), triggering a GitHub Actions APK build or letting you open a PR to `igawa6/peanuts-native`.
-2. **Or Share `.zip`** to move `<TID>-<ver>-profile.zip` to a PC or attach it to a GitHub PR.
-3. Install the updated Peanuts Native APK and build the game normally—your extracted shaders are now included.
+## Quick Workflow
+1. Load your `prod.keys` once in ShellKit.
+2. Select your base `.nsp` / `.xci` dump (and optional update dump).
+3. Build and export your `<TID>-<ver>.pnk` kit.
+4. Import the `.pnk` into Peanuts Native and test the game.
+5. When a new ShellKit version comes out, update directly inside the app — no need to re-download manually from GitHub.
 
 ---
 
 ## Building from Source
-GitHub Actions builds the signed `arm64-v8a` APK automatically via `.github/workflows/build-apk.yml`.
+GitHub Actions builds signed `arm64-v8a` APKs automatically via `.github/workflows/build-apk.yml`.
 - **Android UI & Streaming Reader:** Kotlin + Jetpack Compose + Material 3 (`app/src/main/java/dev/shellkit/app/`)
 - **Embedded Python Runtime:** Chaquopy Python 3.12 (`app/src/main/python/`)
 - **Native Oodle & Yaz0 Decoder:** `libunoodle.so` (`arm64-v8a`)
@@ -64,4 +74,3 @@ See [NOTICE](NOTICE) for full license attribution.
 - **Banana Native / nx2android** — MIT: foundational Switch native shader tooling acknowledged upstream in Peanuts Native's `NOTICE`.
 - **[Chaquopy](https://github.com/chaquo/chaquopy)** — MIT: embedded Python 3.12 runtime for Android.
 - **Jetpack Compose & Material 3 (AndroidX)** — Apache-2.0: Android UI framework.
-- **[Termux](https://github.com/termux/termux-app)** — GPL-3.0: optional external `com.termux.RUN_COMMAND` intent handoff (not bundled in ShellKit).
