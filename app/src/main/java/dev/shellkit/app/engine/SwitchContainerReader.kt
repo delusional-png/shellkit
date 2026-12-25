@@ -1033,7 +1033,8 @@ object SwitchContainerReader {
                 titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
             } else {
                 decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
-            } ?: run {
+            }
+            if (bodyKey == null) {
                 diagNotes.add("updKey=missing(rights=$hasRightsId,gen=$keyGen)")
                 continue
             }

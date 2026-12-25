@@ -291,7 +291,7 @@ fun ShellKitApp(
                             Icon(
                                 imageVector = Icons.Rounded.SystemUpdate,
                                 contentDescription = "Check for app updates",
-                                tint = if (availableUpdate != null) shellKitSuccessColor else cs.primary,
+                                tint = if (availableUpdate != null) shellKitSuccessColor() else cs.primary,
                             )
                         }
                         if (hasLogs) {
