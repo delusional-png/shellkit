@@ -96,8 +96,8 @@ private val TOUR_SLIDES = if (dev.shellkit.app.BuildConfig.PNK_ONLY) {
         ),
         TourSlide(
             icon = Icons.Rounded.Extension,
-            title = "5. Shaders & AI Fix Prompt",
-            body = "If a game fails or uses an unsupported format, tap Copy AI Fix Prompt to generate a drop-in Fix .zip with any AI, then import it in Shaders -> Add Shader Fix without rebuilding ShellKit.",
+            title = "5. Custom Shader Packs",
+            body = "You can import custom shader support packs in the Shaders tab to add extra archive readers without rebuilding ShellKit.",
         ),
     )
 }

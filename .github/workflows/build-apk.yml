@@ -42,8 +42,17 @@ jobs:
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Run unit tests and assemble signed release APKs (PNK-only fast path)
+        if: steps.keystore.outputs.has_keystore == 'true' && endsWith(github.ref_name, '-pnk')
+        env:
+          SHELLKIT_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          SHELLKIT_KEYSTORE_PASS: ${{ secrets.SHELLKIT_KEYSTORE_PASS }}
+          SHELLKIT_KEY_ALIAS: ${{ secrets.SHELLKIT_KEY_ALIAS }}
+          SHELLKIT_KEY_PASS: ${{ secrets.SHELLKIT_KEY_PASS }}
+        run: gradle testPnkDebugUnitTest assemblePnkRelease --no-daemon
+
       - name: Run unit tests and assemble signed release APKs (Full + PNK)
-        if: steps.keystore.outputs.has_keystore == 'true'
+        if: steps.keystore.outputs.has_keystore == 'true' && !endsWith(github.ref_name, '-pnk')
         env:
           SHELLKIT_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           SHELLKIT_KEYSTORE_PASS: ${{ secrets.SHELLKIT_KEYSTORE_PASS }}
@@ -56,7 +65,7 @@ jobs:
         run: gradle testFullDebugUnitTest assembleFullDebug assemblePnkDebug --no-daemon
 
       - name: Upload signed Full release APK
-        if: steps.keystore.outputs.has_keystore == 'true'
+        if: steps.keystore.outputs.has_keystore == 'true' && !endsWith(github.ref_name, '-pnk')
         uses: actions/upload-artifact@v4
         with:
           name: ShellKit-release-arm64
@@ -81,24 +90,28 @@ jobs:
             app/build/outputs/apk/pnk/debug/app-pnk-debug.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release on tag (Full + PNK)
+      - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v') && steps.keystore.outputs.has_keystore == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          FULL_APK="ShellKit-Full-${TAG}-arm64.apk"
           PNK_APK="ShellKit-PNK-Only-${TAG}-arm64.apk"
-          cp app/build/outputs/apk/full/release/app-full-release.apk "$FULL_APK"
           cp app/build/outputs/apk/pnk/release/app-pnk-release.apk "$PNK_APK"
+          ASSETS=("$PNK_APK")
+          if [ -f app/build/outputs/apk/full/release/app-full-release.apk ]; then
+            FULL_APK="ShellKit-Full-${TAG}-arm64.apk"
+            cp app/build/outputs/apk/full/release/app-full-release.apk "$FULL_APK"
+            ASSETS=("$FULL_APK" "$PNK_APK")
+          fi
           PRE=""
           case "$TAG" in
             *-alpha*|*-beta*|*-rc*|*-pre*) PRE="--prerelease" ;;
           esac
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$FULL_APK" "$PNK_APK" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" "$FULL_APK" "$PNK_APK" $PRE \
+            gh release create "$TAG" "${ASSETS[@]}" $PRE \
               --title "ShellKit ${TAG}" \
               --generate-notes
           fi

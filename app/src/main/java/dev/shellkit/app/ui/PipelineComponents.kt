@@ -308,17 +308,15 @@ private fun CompletedKitCard(
                 }
             }
 
-            if (!BuildConfig.PNK_ONLY) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onReportGameIssue,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Game glitches or won't boot? Report Issue on GitHub")
-                }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onReportGameIssue,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Game glitches or won't boot? Report Issue on GitHub")
             }
         }
     }
@@ -386,7 +384,7 @@ private fun FailureLogPromptCard(
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Share Error Log", fontWeight = FontWeight.SemiBold)
+                    Text("Share Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = onCopyLogs,
@@ -397,7 +395,7 @@ private fun FailureLogPromptCard(
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Copy Log", fontWeight = FontWeight.SemiBold)
+                    Text("Copy Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -593,24 +591,25 @@ private fun UnsupportedTitleCard(
                 color = onErrSurface.copy(alpha = 0.9f),
             )
             Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onRequestSupport,
+                enabled = allowed,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = errAccent,
+                    contentColor = Color.White,
+                ),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Request Support", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            }
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
-                    onClick = onRequestSupport,
-                    enabled = allowed,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = errAccent,
-                        contentColor = Color.White,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Request Support", fontWeight = FontWeight.SemiBold)
-                }
                 OutlinedButton(
                     onClick = onShareLogs,
                     modifier = Modifier.weight(1f).height(44.dp),
@@ -620,34 +619,20 @@ private fun UnsupportedTitleCard(
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Share Log", fontWeight = FontWeight.SemiBold)
+                    Text("Share Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = onCopyReport,
                     enabled = allowed,
-                    modifier = Modifier.height(44.dp),
+                    modifier = Modifier.weight(1f).height(44.dp),
                     border = BorderStroke(1.dp, errAccent.copy(alpha = 0.7f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
                     shape = RoundedCornerShape(10.dp),
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Copy")
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = onCopyAiFixPrompt,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Copy AI Fix Prompt (Make Fix .zip)", fontWeight = FontWeight.SemiBold)
             }
         }
     }

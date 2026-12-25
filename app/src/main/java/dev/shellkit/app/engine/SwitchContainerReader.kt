@@ -43,6 +43,7 @@ class RomfsSession internal constructor(
     private val fileIndex: Map<String, Pair<Long, Long>>,
     val exefsModules: List<String>,
     val mainNsoPath: String,
+    private val customRomfsReader: ((Long, Int) -> ByteArray?)? = null,
 ) {
     private val lock = Any()
     private val bodyKeySpec: SecretKeySpec? =
@@ -63,6 +64,11 @@ class RomfsSession internal constructor(
         if (offset >= fileSize) return ByteArray(0)
         val clamped = minOf(length.toLong(), fileSize - offset).toInt()
         if (clamped <= 0) return ByteArray(0)
+
+        val custom = customRomfsReader
+        if (custom != null) {
+            return custom(dataRelOff + offset, clamped)
+        }
 
         val fileAbsOffset = romfsBase + dataRelOff + offset
         val sectionRel = romfsSectionRelOffset + dataRelOff + offset
@@ -98,7 +104,135 @@ object SwitchContainerReader {
         val pfs0Size: Long,
         val romfsOffset: Long,
         val romfsSize: Long,
+        val hasBktr: Boolean = false,
+        val bktrRelocOffset: Long = 0L,
+        val bktrRelocSize: Long = 0L,
+        val bktrSubsecOffset: Long = 0L,
+        val bktrSubsecSize: Long = 0L,
+        val bktrSubsecEntries: Int = 0,
     )
+
+    private data class BaseRomfsHandle(
+        val channel: FileChannel,
+        val ncaAbsOffset: Long,
+        val sec: NcaSection,
+        val bodyKey: ByteArray,
+    ) {
+        private val lock = Any()
+        private val keySpec: SecretKeySpec? =
+            if (sec.cryptoType != 1 && bodyKey.size == 16) SecretKeySpec(bodyKey, "AES") else null
+
+        fun readSection(sectionRelOffset: Long, length: Int): ByteArray? {
+            if (length <= 0) return ByteArray(0)
+            val fileOff = ncaAbsOffset + sec.mediaStartOffset + sectionRelOffset
+            val raw = synchronized(lock) { readBytesAtInternal(channel, fileOff, length) } ?: return null
+            if (sec.cryptoType == 1) return raw
+            val absInNca = sec.mediaStartOffset + sectionRelOffset
+            return aesCtrDecryptInternal(raw, bodyKey, sec.sectionCtr, absInNca, keySpec)
+        }
+    }
+
+    /**
+     * Zero-copy, thread-safe BKTR (AES-CTR-Ex, cryptoType == 4) section reader for Switch update NCAs.
+     * Supports both standard updates over a base RomFS and sparse-base updates (e.g. MLB The Show 26).
+     */
+    private class BktrSectionReader(
+        private val updateChannel: FileChannel,
+        private val updateNcaAbsOffset: Long,
+        private val sec: NcaSection,
+        private val bodyKey: ByteArray,
+        private val baseHandle: BaseRomfsHandle?,
+        private val relocVirt: LongArray,
+        private val relocEnd: LongArray,
+        private val relocPhys: LongArray,
+        private val relocIsPatch: BooleanArray,
+        private val subOff: LongArray,
+        private val subEnd: LongArray,
+        private val subCtrVal: IntArray,
+    ) {
+        private val lock = Any()
+        private val keySpec = SecretKeySpec(bodyKey, "AES")
+
+        private fun findRelocIdx(v: Long): Int {
+            var lo = 0
+            var hi = relocVirt.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (relocVirt[mid] <= v) lo = mid + 1 else hi = mid
+            }
+            return lo - 1
+        }
+
+        private fun findSubIdx(p: Long): Int {
+            var lo = 0
+            var hi = subOff.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (subOff[mid] <= p) lo = mid + 1 else hi = mid
+            }
+            return lo - 1
+        }
+
+        private fun decryptPatchRun(physOff: Long, length: Int, ctrVal: Int): ByteArray? {
+            val fileOff = updateNcaAbsOffset + sec.mediaStartOffset + physOff
+            val raw = synchronized(lock) { readBytesAtInternal(updateChannel, fileOff, length) } ?: return null
+            val ctr = sec.sectionCtr.copyOf()
+            ctr[0] = (ctrVal and 0xFF).toByte()
+            ctr[1] = ((ctrVal ushr 8) and 0xFF).toByte()
+            ctr[2] = ((ctrVal ushr 16) and 0xFF).toByte()
+            ctr[3] = ((ctrVal ushr 24) and 0xFF).toByte()
+            val absInNca = sec.mediaStartOffset + physOff
+            return aesCtrDecryptInternal(raw, bodyKey, ctr, absInNca, keySpec)
+        }
+
+        fun readVirtual(sectionRelOffset: Long, length: Int): ByteArray? {
+            if (length <= 0) return ByteArray(0)
+            // Fast path: entire read inside a single relocation and single subsection (99.9% of reads)
+            val firstIdx = findRelocIdx(sectionRelOffset)
+            if (firstIdx < 0 || sectionRelOffset >= relocEnd[firstIdx]) return null
+            if (sectionRelOffset + length <= relocEnd[firstIdx]) {
+                val phys = relocPhys[firstIdx] + (sectionRelOffset - relocVirt[firstIdx])
+                if (!relocIsPatch[firstIdx]) {
+                    return baseHandle?.readSection(phys, length)
+                }
+                val sIdx = findSubIdx(phys)
+                if (sIdx >= 0 && phys + length <= subEnd[sIdx]) {
+                    return decryptPatchRun(phys, length, subCtrVal[sIdx])
+                }
+            }
+
+            // Multi-chunk path across relocation or subsection boundaries
+            val out = ByteArray(length)
+            var outPos = 0
+            var curOff = sectionRelOffset
+            var rem = length
+            while (rem > 0) {
+                val rIdx = findRelocIdx(curOff)
+                if (rIdx < 0 || curOff >= relocEnd[rIdx]) return null
+                val k = minOf(rem.toLong(), relocEnd[rIdx] - curOff).toInt()
+                val phys = relocPhys[rIdx] + (curOff - relocVirt[rIdx])
+                if (!relocIsPatch[rIdx]) {
+                    val chunk = baseHandle?.readSection(phys, k) ?: return null
+                    System.arraycopy(chunk, 0, out, outPos, k)
+                } else {
+                    var done = 0
+                    while (done < k) {
+                        val pCur = phys + done
+                        val sIdx = findSubIdx(pCur)
+                        if (sIdx < 0 || pCur >= subEnd[sIdx]) return null
+                        val m = minOf((k - done).toLong(), subEnd[sIdx] - pCur).toInt()
+                        val chunk = decryptPatchRun(pCur, m, subCtrVal[sIdx]) ?: return null
+                        System.arraycopy(chunk, 0, out, outPos + done, m)
+                        done += m
+                    }
+                }
+                outPos += k
+                curOff += k
+                rem -= k
+            }
+            return out
+        }
+    }
 
     fun inspectContainer(
         channel: FileChannel,
@@ -339,6 +473,380 @@ object SwitchContainerReader {
         return null
     }
 
+    /**
+     * Locates the Base Program NCA's plain RomFS section (if any). Returns null for sparse bases
+     * (e.g. MLB The Show 26, Batman: Arkham Knight) where 100% of RomFS lives in the Update BKTR.
+     */
+    private fun findBaseProgramRomfs(
+        channel: FileChannel,
+        format: DumpFormat,
+        keys: Map<String, ByteArray>,
+    ): BaseRomfsHandle? {
+        val headerKey = keys["header_key"] ?: return null
+        if (headerKey.size != 32) return null
+        val entries = when (format) {
+            DumpFormat.XCI_HEAD -> readXciSecureEntries(channel)
+            DumpFormat.NSP_PFS0 -> readPfs0Entries(channel, 0L)
+            else -> emptyList()
+        }
+        if (entries.isEmpty()) return null
+        val titleKeys = parseTitleKeysFromTickets(channel, entries, keys)
+        for (entry in entries) {
+            if (!entry.name.lowercase(Locale.US).endsWith(".nca") || entry.size < 0xC00L) continue
+            val encHeader = readBytesAtInternal(channel, entry.absoluteOffset, 0xC00) ?: continue
+            val decHeader = decryptNcaHeaderXts(encHeader, headerKey) ?: continue
+            val magic = String(decHeader, 0x200, 4, Charsets.US_ASCII)
+            if (magic != "NCA3" && magic != "NCA2") continue
+            if ((decHeader[0x205].toInt() and 0xFF) != 0) continue // Program NCA
+            val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
+            val cryptoType1 = decHeader[0x206].toInt() and 0xFF
+            val cryptoType2 = decHeader[0x220].toInt() and 0xFF
+            val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
+            val rightsId = decHeader.copyOfRange(0x230, 0x240)
+            val hasRightsId = rightsId.any { it.toInt() != 0 }
+            val bodyKey = if (hasRightsId) {
+                titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
+            } else {
+                decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
+            } ?: continue
+            for (sec in parseNcaSections(decHeader)) {
+                if ((sec.cryptoType == 3 || sec.cryptoType == 1) && sec.fsType == 0 && sec.romfsSize > 0L) {
+                    return BaseRomfsHandle(channel, entry.absoluteOffset, sec, bodyKey.copyOf())
+                }
+            }
+        }
+        return null
+    }
+
+    private fun buildBktrReader(
+        updateChannel: FileChannel,
+        updateNcaAbsOffset: Long,
+        sec: NcaSection,
+        bodyKey: ByteArray,
+        baseHandle: BaseRomfsHandle?,
+    ): BktrSectionReader? {
+        if (!sec.hasBktr || sec.cryptoType != 4) return null
+        val secSize = sec.mediaEndOffset - sec.mediaStartOffset
+        val rOff = sec.bktrRelocOffset
+        val rSize = sec.bktrRelocSize
+        val sOff = sec.bktrSubsecOffset
+        val sSize = sec.bktrSubsecSize
+        val baseOnly = (rOff == 0L && sSize == 0L && sec.bktrSubsecEntries == 0)
+        if (rSize < 0x4000L || rSize > 64L * 1024L * 1024L) return null
+        if (!baseOnly && (sSize < 0x4000L || sSize > 64L * 1024L * 1024L)) return null
+        if (rOff + rSize != sOff || sOff + sSize > secSize) return null
+
+        val secBase = updateNcaAbsOffset + sec.mediaStartOffset
+        val rb = readDecryptedSection(updateChannel, secBase + rOff, rOff, rSize.toInt(), sec, bodyKey) ?: return null
+        val sb = if (sSize > 0L) {
+            readDecryptedSection(updateChannel, secBase + sOff, sOff, sSize.toInt(), sec, bodyKey) ?: return null
+        } else null
+
+        val rbb = ByteBuffer.wrap(rb).order(ByteOrder.LITTLE_ENDIAN)
+        val nbReloc = rbb.getInt(4)
+        val totalSize = rbb.getLong(8)
+        if (nbReloc <= 0 || 0x4000L * (nbReloc.toLong() + 1L) > rSize) return null
+
+        data class TmpReloc(val virt: Long, var end: Long, val phys: Long, val isPatch: Boolean)
+        val relocs = ArrayList<TmpReloc>(nbReloc * 16)
+        for (i in 0 until nbReloc) {
+            val bkOff = 0x4000 * (i + 1)
+            val ne = rbb.getInt(bkOff + 4)
+            val vEnd = rbb.getLong(bkOff + 8)
+            if (ne < 0 || ne > (0x3FF0 / 0x14)) return null
+            for (j in 0 until ne) {
+                val eOff = bkOff + 0x10 + 0x14 * j
+                val virt = rbb.getLong(eOff)
+                val phys = rbb.getLong(eOff + 8)
+                val isPatch = rbb.getInt(eOff + 16) != 0
+                val end = if (j + 1 < ne) rbb.getLong(eOff + 0x14) else vEnd
+                relocs.add(TmpReloc(virt, end, phys, isPatch))
+            }
+        }
+        if (relocs.isEmpty()) return null
+        relocs.sortBy { it.virt }
+        for (i in 0 until relocs.size - 1) {
+            if (relocs[i].end > relocs[i + 1].virt) relocs[i].end = relocs[i + 1].virt
+        }
+        relocs[relocs.size - 1].end = totalSize
+
+        if (baseOnly) {
+            if (baseHandle == null || relocs.any { it.isPatch }) return null
+            return BktrSectionReader(
+                updateChannel = updateChannel,
+                updateNcaAbsOffset = updateNcaAbsOffset,
+                sec = sec,
+                bodyKey = bodyKey.copyOf(),
+                baseHandle = baseHandle,
+                relocVirt = LongArray(relocs.size) { relocs[it].virt },
+                relocEnd = LongArray(relocs.size) { relocs[it].end },
+                relocPhys = LongArray(relocs.size) { relocs[it].phys },
+                relocIsPatch = BooleanArray(relocs.size) { relocs[it].isPatch },
+                subOff = LongArray(0),
+                subEnd = LongArray(0),
+                subCtrVal = IntArray(0),
+            )
+        }
+
+        if (baseHandle == null && relocs.any { !it.isPatch && it.end > it.virt }) {
+            // Update references base RomFS bytes, but base has no RomFS section
+            return null
+        }
+
+        val sbb = ByteBuffer.wrap(sb!!).order(ByteOrder.LITTLE_ENDIAN)
+        val nbSub = sbb.getInt(4)
+        val dataEnd = sbb.getLong(8)
+        if (nbSub <= 0 || 0x4000L * (nbSub.toLong() + 1L) > sSize) return null
+        if (dataEnd != rOff && dataEnd != sOff) return null
+
+        data class TmpSub(val off: Long, var end: Long, val ctrVal: Int)
+        val subs = ArrayList<TmpSub>(nbSub * 16 + 1)
+        for (i in 0 until nbSub) {
+            val bkOff = 0x4000 * (i + 1)
+            val ne = sbb.getInt(bkOff + 4)
+            if (ne < 0 || ne > 0x3FF) return null
+            for (j in 0 until ne) {
+                val eOff = bkOff + 0x10 + 0x10 * j
+                val off = sbb.getLong(eOff)
+                val ctrVal = sbb.getInt(eOff + 0x0C)
+                subs.add(TmpSub(off, 0L, ctrVal))
+            }
+        }
+        val sectionCtrLow = ByteBuffer.wrap(sec.sectionCtr).order(ByteOrder.LITTLE_ENDIAN).getInt(0)
+        subs.add(TmpSub(dataEnd, secSize, sectionCtrLow))
+        subs.sortBy { it.off }
+        for (i in 0 until subs.size - 1) {
+            subs[i].end = subs[i + 1].off
+        }
+
+        return BktrSectionReader(
+            updateChannel = updateChannel,
+            updateNcaAbsOffset = updateNcaAbsOffset,
+            sec = sec,
+            bodyKey = bodyKey.copyOf(),
+            baseHandle = baseHandle,
+            relocVirt = LongArray(relocs.size) { relocs[it].virt },
+            relocEnd = LongArray(relocs.size) { relocs[it].end },
+            relocPhys = LongArray(relocs.size) { relocs[it].phys },
+            relocIsPatch = BooleanArray(relocs.size) { relocs[it].isPatch },
+            subOff = LongArray(subs.size) { subs[it].off },
+            subEnd = LongArray(subs.size) { subs[it].end },
+            subCtrVal = IntArray(subs.size) { subs[it].ctrVal },
+        )
+    }
+
+    /**
+     * Inspects an Update NSP/XCI overlaid on an optional Base NSP/XCI, supporting both
+     * BKTR (AES-CTR-Ex, cryptoType == 4) and plain RomFS sections.
+     */
+    fun inspectUpdateContainer(
+        baseChannel: FileChannel?,
+        baseFormat: DumpFormat?,
+        updateChannel: FileChannel,
+        updateFormat: DumpFormat,
+        keys: Map<String, ByteArray>,
+    ): ContainerSurveyData {
+        val plain = inspectContainer(updateChannel, updateFormat, keys)
+        if (plain.romfsEntries.isNotEmpty()) return plain
+
+        val headerKey = keys["header_key"] ?: return plain
+        if (headerKey.size != 32) return plain
+        val entries = when (updateFormat) {
+            DumpFormat.XCI_HEAD -> readXciSecureEntries(updateChannel)
+            DumpFormat.NSP_PFS0 -> readPfs0Entries(updateChannel, 0L)
+            else -> emptyList()
+        }
+        if (entries.isEmpty()) return plain
+        val baseHandle = if (baseChannel != null && baseFormat != null) {
+            findBaseProgramRomfs(baseChannel, baseFormat, keys)
+        } else null
+        val titleKeys = parseTitleKeysFromTickets(updateChannel, entries, keys)
+
+        val romfsNames = mutableListOf<String>()
+        var largestName: String? = null
+        var largestSize = -1L
+
+        for (entry in entries) {
+            if (!entry.name.lowercase(Locale.US).endsWith(".nca") || entry.size < 0xC00L) continue
+            val encHeader = readBytesAtInternal(updateChannel, entry.absoluteOffset, 0xC00) ?: continue
+            val decHeader = decryptNcaHeaderXts(encHeader, headerKey) ?: continue
+            val magic = String(decHeader, 0x200, 4, Charsets.US_ASCII)
+            if (magic != "NCA3" && magic != "NCA2") continue
+            if ((decHeader[0x205].toInt() and 0xFF) != 0) continue
+
+            val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
+            val cryptoType1 = decHeader[0x206].toInt() and 0xFF
+            val cryptoType2 = decHeader[0x220].toInt() and 0xFF
+            val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
+            val rightsId = decHeader.copyOfRange(0x230, 0x240)
+            val hasRightsId = rightsId.any { it.toInt() != 0 }
+            val bodyKey = if (hasRightsId) {
+                titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
+            } else {
+                decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
+            } ?: continue
+
+            for (sec in parseNcaSections(decHeader)) {
+                if (sec.cryptoType == 4 && sec.hasBktr && sec.fsType == 0 && sec.romfsSize > 0L) {
+                    val bktr = buildBktrReader(updateChannel, entry.absoluteOffset, sec, bodyKey, baseHandle) ?: continue
+                    val files = readRomfsFileTreeFromReader(
+                        reader = { relOff, len -> bktr.readVirtual(sec.romfsOffset + relOff, len) },
+                        maxFiles = 2048,
+                    )
+                    files.forEach { (name, _, size) ->
+                        romfsNames.add(name)
+                        if (size > largestSize) {
+                            largestSize = size
+                            largestName = name.trimStart('/')
+                        }
+                    }
+                    if (romfsNames.isNotEmpty()) break
+                }
+            }
+            if (romfsNames.isNotEmpty()) break
+        }
+
+        return if (romfsNames.isNotEmpty()) {
+            plain.copy(
+                romfsEntries = romfsNames,
+                largestRomfsEntry = largestName ?: plain.largestRomfsEntry,
+                notes = "${plain.notes}, ${romfsNames.size} patched BKTR RomFS entries",
+            )
+        } else {
+            plain
+        }
+    }
+
+    /**
+     * Opens a zero-copy RomfsSession supporting an optional Update NSP/XCI (including BKTR
+     * patches and sparse-base games like MLB The Show 26). Falls back cleanly to Base when
+     * no Update RomFS is present.
+     */
+    fun openProgramRomfsSessionWithUpdate(
+        baseChannel: FileChannel,
+        baseFormat: DumpFormat,
+        updateChannel: FileChannel?,
+        updateFormat: DumpFormat?,
+        keys: Map<String, ByteArray>,
+        exefsMainOut: File,
+    ): RomfsSession? {
+        if (updateChannel == null || updateFormat == null) {
+            return openProgramRomfsSession(baseChannel, baseFormat, keys, exefsMainOut)
+        }
+        val headerKey = keys["header_key"] ?: return openProgramRomfsSession(baseChannel, baseFormat, keys, exefsMainOut)
+        if (headerKey.size != 32) return openProgramRomfsSession(baseChannel, baseFormat, keys, exefsMainOut)
+
+        val entries = when (updateFormat) {
+            DumpFormat.XCI_HEAD -> readXciSecureEntries(updateChannel)
+            DumpFormat.NSP_PFS0 -> readPfs0Entries(updateChannel, 0L)
+            else -> emptyList()
+        }
+        val baseHandle = findBaseProgramRomfs(baseChannel, baseFormat, keys)
+        val titleKeys = parseTitleKeysFromTickets(updateChannel, entries, keys)
+
+        for (entry in entries) {
+            if (!entry.name.lowercase(Locale.US).endsWith(".nca") || entry.size < 0xC00L) continue
+            val encHeader = readBytesAtInternal(updateChannel, entry.absoluteOffset, 0xC00) ?: continue
+            val decHeader = decryptNcaHeaderXts(encHeader, headerKey) ?: continue
+            val magic = String(decHeader, 0x200, 4, Charsets.US_ASCII)
+            if (magic != "NCA3" && magic != "NCA2") continue
+            if ((decHeader[0x205].toInt() and 0xFF) != 0) continue
+
+            val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
+            val cryptoType1 = decHeader[0x206].toInt() and 0xFF
+            val cryptoType2 = decHeader[0x220].toInt() and 0xFF
+            val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
+            val rightsId = decHeader.copyOfRange(0x230, 0x240)
+            val hasRightsId = rightsId.any { it.toInt() != 0 }
+            val bodyKey = if (hasRightsId) {
+                titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
+            } else {
+                decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
+            } ?: continue
+
+            val sections = parseNcaSections(decHeader)
+            var exefsModules: List<String> = emptyList()
+            var mainExtracted = false
+            var bktrSec: NcaSection? = null
+            var plainRomfsSec: NcaSection? = null
+            var plainRomfsBase = 0L
+
+            for (sec in sections) {
+                val secBase = entry.absoluteOffset + sec.mediaStartOffset
+                if ((sec.cryptoType == 3 || sec.cryptoType == 1) && sec.fsType == 1 && sec.pfs0Size > 0L && !mainExtracted) {
+                    val exefsBase = secBase + sec.pfs0Offset
+                    if (extractExefsMain(updateChannel, exefsBase, sec.pfs0Offset, sec, bodyKey, exefsMainOut)) {
+                        mainExtracted = true
+                        exefsModules = readExefsModuleNames(updateChannel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                    }
+                } else if (sec.cryptoType == 4 && sec.hasBktr && sec.fsType == 0 && sec.romfsSize > 0L && bktrSec == null) {
+                    bktrSec = sec
+                } else if ((sec.cryptoType == 3 || sec.cryptoType == 1) && sec.fsType == 0 && sec.romfsSize > 0L && plainRomfsSec == null) {
+                    plainRomfsSec = sec
+                    plainRomfsBase = secBase + sec.romfsOffset
+                }
+            }
+
+            if (bktrSec != null && mainExtracted) {
+                val bktr = buildBktrReader(updateChannel, entry.absoluteOffset, bktrSec, bodyKey, baseHandle)
+                if (bktr != null) {
+                    val romfsOff = bktrSec.romfsOffset
+                    val readerFn: (Long, Int) -> ByteArray? = { relOff, len ->
+                        bktr.readVirtual(romfsOff + relOff, len)
+                    }
+                    val allFiles = readRomfsFileTreeFromReader(readerFn, maxFiles = 200_000)
+                    if (allFiles.isNotEmpty()) {
+                        val index = HashMap<String, Pair<Long, Long>>(allFiles.size)
+                        for ((path, relOff, size) in allFiles) {
+                            index[path.replace('\\', '/').trimStart('/')] = Pair(relOff, size)
+                        }
+                        return RomfsSession(
+                            channel = updateChannel,
+                            romfsBase = 0L,
+                            romfsSectionRelOffset = romfsOff,
+                            mediaStartOffset = bktrSec.mediaStartOffset,
+                            cryptoType = bktrSec.cryptoType,
+                            sectionCtr = bktrSec.sectionCtr.copyOf(),
+                            bodyKey = bodyKey.copyOf(),
+                            fileIndex = index,
+                            exefsModules = exefsModules,
+                            mainNsoPath = exefsMainOut.absolutePath,
+                            customRomfsReader = readerFn,
+                        )
+                    }
+                }
+            } else if (plainRomfsSec != null && mainExtracted) {
+                val allFiles = readRomfsFileTree(
+                    channel = updateChannel,
+                    romfsBase = plainRomfsBase,
+                    romfsSectionRelOffset = plainRomfsSec.romfsOffset,
+                    sec = plainRomfsSec,
+                    bodyKey = bodyKey,
+                    maxFiles = 200_000,
+                )
+                if (allFiles.isNotEmpty()) {
+                    val index = HashMap<String, Pair<Long, Long>>(allFiles.size)
+                    for ((path, relOff, size) in allFiles) {
+                        index[path.replace('\\', '/').trimStart('/')] = Pair(relOff, size)
+                    }
+                    return RomfsSession(
+                        channel = updateChannel,
+                        romfsBase = plainRomfsBase,
+                        romfsSectionRelOffset = plainRomfsSec.romfsOffset,
+                        mediaStartOffset = plainRomfsSec.mediaStartOffset,
+                        cryptoType = plainRomfsSec.cryptoType,
+                        sectionCtr = plainRomfsSec.sectionCtr.copyOf(),
+                        bodyKey = bodyKey.copyOf(),
+                        fileIndex = index,
+                        exefsModules = exefsModules,
+                        mainNsoPath = exefsMainOut.absolutePath,
+                    )
+                }
+            }
+        }
+        return openProgramRomfsSession(baseChannel, baseFormat, keys, exefsMainOut)
+    }
+
     fun parseNacp(bytes: ByteArray): NacpInfo? {
         if (bytes.size < 0x3070) return null
         var title = ""
@@ -500,6 +1008,24 @@ object SwitchContainerReader {
                 }
             }
 
+            var hasBktr = false
+            var bktrRelocOffset = 0L
+            var bktrRelocSize = 0L
+            var bktrSubsecOffset = 0L
+            var bktrSubsecSize = 0L
+            var bktrSubsecEntries = 0
+            if (cryptoType == 4 &&
+                String(decHeader, fsOff + 0x110, 4, Charsets.US_ASCII) == "BKTR" &&
+                String(decHeader, fsOff + 0x130, 4, Charsets.US_ASCII) == "BKTR"
+            ) {
+                hasBktr = true
+                bktrRelocOffset = bb.getLong(fsOff + 0x100)
+                bktrRelocSize = bb.getLong(fsOff + 0x108)
+                bktrSubsecOffset = bb.getLong(fsOff + 0x120)
+                bktrSubsecSize = bb.getLong(fsOff + 0x128)
+                bktrSubsecEntries = bb.getInt(fsOff + 0x138)
+            }
+
             out.add(
                 NcaSection(
                     mediaStartOffset = startBlk * 0x200L,
@@ -511,6 +1037,12 @@ object SwitchContainerReader {
                     pfs0Size = pfs0Size,
                     romfsOffset = romfsOffset,
                     romfsSize = romfsSize,
+                    hasBktr = hasBktr,
+                    bktrRelocOffset = bktrRelocOffset,
+                    bktrRelocSize = bktrRelocSize,
+                    bktrSubsecOffset = bktrSubsecOffset,
+                    bktrSubsecSize = bktrSubsecSize,
+                    bktrSubsecEntries = bktrSubsecEntries,
                 )
             )
         }
@@ -646,7 +1178,19 @@ object SwitchContainerReader {
         bodyKey: ByteArray,
         maxFiles: Int,
     ): List<Triple<String, Long, Long>> {
-        val hdr = readDecryptedSection(channel, romfsBase, romfsSectionRelOffset, 0x50, sec, bodyKey) ?: return emptyList()
+        return readRomfsFileTreeFromReader(
+            reader = { relOff, len ->
+                readDecryptedSection(channel, romfsBase + relOff, romfsSectionRelOffset + relOff, len, sec, bodyKey)
+            },
+            maxFiles = maxFiles,
+        )
+    }
+
+    private fun readRomfsFileTreeFromReader(
+        reader: (Long, Int) -> ByteArray?,
+        maxFiles: Int,
+    ): List<Triple<String, Long, Long>> {
+        val hdr = reader(0L, 0x50) ?: return emptyList()
         val bb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
         val hdrLen = bb.getLong(0x00)
         if (hdrLen != 0x50L) return emptyList()
@@ -660,16 +1204,9 @@ object SwitchContainerReader {
         if (dirMetaSize < 0L || dirMetaSize > 32L * 1024L * 1024L) return emptyList()
 
         val dirBytes = if (dirMetaSize >= 24L) {
-            readDecryptedSection(channel, romfsBase + dirMetaOff, romfsSectionRelOffset + dirMetaOff, dirMetaSize.toInt(), sec, bodyKey)
+            reader(dirMetaOff, dirMetaSize.toInt())
         } else null
-        val fileBytes = readDecryptedSection(
-            channel,
-            romfsBase + fileMetaOff,
-            romfsSectionRelOffset + fileMetaOff,
-            fileMetaSize.toInt(),
-            sec,
-            bodyKey,
-        ) ?: return emptyList()
+        val fileBytes = reader(fileMetaOff, fileMetaSize.toInt()) ?: return emptyList()
 
         val out = mutableListOf<Triple<String, Long, Long>>()
         if (dirBytes != null && dirBytes.size >= 24) {

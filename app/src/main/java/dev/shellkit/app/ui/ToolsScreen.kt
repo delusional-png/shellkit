@@ -439,15 +439,6 @@ fun ToolsScreen(
                         Text("Share Logs")
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onCopyAiFixPrompt,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy AI Fix Prompt (Make Fix .zip)")
-                }
             }
         }
     }

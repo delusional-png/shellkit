@@ -976,6 +976,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val selectedUpdate = updateDump
+                var updContainerInfo: ContainerSurveyData? = null
                 if (selectedUpdate != null) {
                     val updFmt = when {
                         selectedUpdate.displayName.lowercase().endsWith(".xci") -> DumpFormat.XCI_HEAD
@@ -985,13 +986,34 @@ class MainActivity : ComponentActivity() {
                     val updInfo: ContainerSurveyData? = withContext(Dispatchers.IO) {
                         if (updFmt == DumpFormat.XCI_HEAD || updFmt == DumpFormat.NSP_PFS0) {
                             val keyMap = keyVault.loadKeyMap()
-                            contentResolver.openFileDescriptor(selectedUpdate.uri, "r")?.use { pfd ->
-                                FileInputStream(pfd.fileDescriptor).use { fis ->
-                                    SwitchContainerReader.inspectContainer(fis.channel, updFmt, keyMap)
+                            contentResolver.openFileDescriptor(selectedUpdate.uri, "r")?.use { updPfd ->
+                                FileInputStream(updPfd.fileDescriptor).use { updFis ->
+                                    if (dumpFormat == DumpFormat.XCI_HEAD || dumpFormat == DumpFormat.NSP_PFS0) {
+                                        contentResolver.openFileDescriptor(dump.uri, "r")?.use { basePfd ->
+                                            FileInputStream(basePfd.fileDescriptor).use { baseFis ->
+                                                SwitchContainerReader.inspectUpdateContainer(
+                                                    baseChannel = baseFis.channel,
+                                                    baseFormat = dumpFormat,
+                                                    updateChannel = updFis.channel,
+                                                    updateFormat = updFmt,
+                                                    keys = keyMap,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        SwitchContainerReader.inspectUpdateContainer(
+                                            baseChannel = null,
+                                            baseFormat = null,
+                                            updateChannel = updFis.channel,
+                                            updateFormat = updFmt,
+                                            keys = keyMap,
+                                        )
+                                    }
                                 }
                             }
                         } else null
                     }
+                    updContainerInfo = updInfo
                     if (updInfo != null) {
                         val fnVer = Regex("(?:\\[|\\b)v(\\d+)(?:\\]|\\b)", RegexOption.IGNORE_CASE).find(selectedUpdate.displayName)?.groupValues?.getOrNull(1)?.toIntOrNull()
                         updateVersionTag = when {
@@ -1001,14 +1023,28 @@ class MainActivity : ComponentActivity() {
                         }
                         updateDisplayVersion = updInfo.displayVersion?.ifBlank { null } ?: "1.0.1"
                         updateBuildId = updInfo.mainBuildId?.ifBlank { null }
+                        if (updInfo.romfsEntries.isNotEmpty()) {
+                            discoveredRomfsEntries = updInfo.romfsEntries
+                        }
                         appendLog(
                             LogLevel.INFO,
                             "crypto",
-                            "Update inspected: ${selectedUpdate.displayName} (tag=$updateVersionTag, ver=$updateDisplayVersion, main=${updateBuildId ?: "unknown"})",
+                            "Update inspected: ${selectedUpdate.displayName} (tag=$updateVersionTag, ver=$updateDisplayVersion, main=${updateBuildId ?: "unknown"}, romfs=${updInfo.romfsEntries.size})",
                         )
                     } else {
                         appendLog(LogLevel.WARN, "crypto", "Could not inspect Update file ${selectedUpdate.displayName}; building Base profile only.")
                     }
+                }
+
+                val effectiveRomfs = updContainerInfo?.romfsEntries?.takeIf { it.isNotEmpty() }
+                    ?: containerInfo?.romfsEntries.orEmpty()
+                val effectiveLargestRomfs = updContainerInfo?.largestRomfsEntry?.takeIf { it.isNotBlank() }
+                    ?: containerInfo?.largestRomfsEntry
+                val effectiveExefsModules = if (containerInfo?.exefsModules?.contains("main") == true) {
+                    containerInfo.exefsModules
+                } else {
+                    updContainerInfo?.exefsModules?.takeIf { it.isNotEmpty() }
+                        ?: containerInfo?.exefsModules.orEmpty()
                 }
 
                 val computedRaw = withContext(Dispatchers.IO) {
@@ -1017,7 +1053,7 @@ class MainActivity : ComponentActivity() {
                             DumpInspector.surveyNupArchive(dump.displayName, stream, activePackNames)
                         }
                     } else {
-                        val entries = containerInfo?.romfsEntries?.ifEmpty { ncaNames } ?: ncaNames
+                        val entries = effectiveRomfs.ifEmpty { ncaNames }
                         DumpInspector.classifyEntries(
                             fileName = dump.displayName,
                             entryNames = entries,
@@ -1027,9 +1063,11 @@ class MainActivity : ComponentActivity() {
                 } ?: return QueueItemStatus.FAILED
 
                 val resolvedTid = containerInfo?.titleId ?: detectedTitleId ?: computedRaw.titleId
-                val resolvedName = containerInfo?.gameName ?: computedRaw.gameName
-                val resolvedVer = containerInfo?.displayVersion ?: computedRaw.gameVersion
-                val resolvedBuildId = containerInfo?.mainBuildId ?: computedRaw.buildId
+                val resolvedName = containerInfo?.gameName ?: updContainerInfo?.gameName ?: computedRaw.gameName
+                val resolvedVer = containerInfo?.displayVersion ?: updContainerInfo?.displayVersion ?: computedRaw.gameVersion
+                val resolvedBuildId = containerInfo?.mainBuildId?.takeIf { it.isNotBlank() }
+                    ?: updContainerInfo?.mainBuildId?.takeIf { it.isNotBlank() }
+                    ?: computedRaw.buildId
 
                 if (containerInfo?.iconJpegBytes != null) {
                     val iconDir = File(filesDir, "shellkit_store/icons").apply { mkdirs() }
@@ -1038,9 +1076,9 @@ class MainActivity : ComponentActivity() {
                     extractedIconPath = iconFile.absolutePath
                 }
 
-                val allRomfs = containerInfo?.romfsEntries.orEmpty()
+                val allRomfs = effectiveRomfs
                 val resolvedRomfsMarker = computedRaw.romfsMarker?.takeIf { it.isNotBlank() }
-                    ?: containerInfo?.largestRomfsEntry?.takeIf { it.isNotBlank() }
+                    ?: effectiveLargestRomfs?.takeIf { it.isNotBlank() }
                     ?: allRomfs.firstOrNull()?.trimStart('/')
                 matchedRecipe = recipeManager.findMatch(resolvedTid, allRomfs)
                 val computed = when {
@@ -1055,7 +1093,7 @@ class MainActivity : ComponentActivity() {
                             romfsMarker = resolvedRomfsMarker,
                             supported = true,
                             unsupportedReason = null,
-                            exefsModules = containerInfo?.exefsModules.orEmpty(),
+                            exefsModules = effectiveExefsModules,
                         )
                     }
                     !computedRaw.supported && (dumpFormat == DumpFormat.XCI_HEAD || dumpFormat == DumpFormat.NSP_PFS0) && allRomfs.isNotEmpty() -> {
@@ -1069,7 +1107,7 @@ class MainActivity : ComponentActivity() {
                             romfsMarker = resolvedRomfsMarker,
                             supported = true,
                             unsupportedReason = null,
-                            exefsModules = containerInfo?.exefsModules.orEmpty(),
+                            exefsModules = effectiveExefsModules,
                         )
                     }
                     else -> {
@@ -1079,7 +1117,7 @@ class MainActivity : ComponentActivity() {
                             gameVersion = resolvedVer,
                             buildId = resolvedBuildId,
                             romfsMarker = resolvedRomfsMarker,
-                            exefsModules = containerInfo?.exefsModules.orEmpty(),
+                            exefsModules = effectiveExefsModules,
                         )
                     }
                 }
@@ -1177,50 +1215,71 @@ class MainActivity : ComponentActivity() {
                         )
                         val provisionalGameTsv = PnkPacker.buildProvisionalGameTsv(provisionalSpec)
 
+                        val activeUpdate = updateDump
+                        val activeUpdFmt = when {
+                            activeUpdate == null -> null
+                            activeUpdate.displayName.lowercase().endsWith(".xci") -> DumpFormat.XCI_HEAD
+                            activeUpdate.displayName.lowercase().endsWith(".nsp") -> DumpFormat.NSP_PFS0
+                            else -> null
+                        }
                         val extracted: Result<ShaderExtractResult> = contentResolver.openFileDescriptor(dump.uri, "r")?.use { pfd ->
                             FileInputStream(pfd.fileDescriptor).use { fis ->
-                                val session = SwitchContainerReader.openProgramRomfsSession(
-                                    channel = fis.channel,
-                                    format = dumpFormat,
-                                    keys = keyMap,
-                                    exefsMainOut = mainNsoFile,
-                                )
-                                if (session == null) {
-                                    Result.failure(IllegalStateException("Could not open Program NCA RomFS/ExeFS with your prod.keys."))
-                                } else {
-                                    runOnUiThread {
-                                        steps[3] = steps[3].copy(
-                                            progress = 0.25f,
-                                            detail = "Extracting shaders with shader_split + arm64 Oodle decoder...",
+                                val updPfd = if (activeUpdate != null && activeUpdFmt != null) {
+                                    contentResolver.openFileDescriptor(activeUpdate.uri, "r")
+                                } else null
+                                try {
+                                    val updFis = updPfd?.let { FileInputStream(it.fileDescriptor) }
+                                    try {
+                                        val session = SwitchContainerReader.openProgramRomfsSessionWithUpdate(
+                                            baseChannel = fis.channel,
+                                            baseFormat = dumpFormat,
+                                            updateChannel = updFis?.channel,
+                                            updateFormat = activeUpdFmt,
+                                            keys = keyMap,
+                                            exefsMainOut = mainNsoFile,
                                         )
-                                        pipelineState = pipelineState.copy(steps = steps.toList())
-                                    }
-                                    PythonBridge.runRealShaderSplit(
-                                        context = this@MainActivity,
-                                        romfsSession = session,
-                                        mainNsoPath = session.mainNsoPath,
-                                        workDir = workDir.absolutePath,
-                                        titleId = resolvedTitleId,
-                                        gameTsvContent = provisionalGameTsv,
-                                        toolPacksDir = packsDir,
-                                        activeToolPacks = activePackNames,
-                                        workerCount = workerCount,
-                                        progressListener = object : ShaderSplitProgressListener {
-                                            override fun onProgress(pct: Float, message: String) {
-                                                val clean = message.trim()
-                                                if (clean.isNotEmpty() && !clean.startsWith("progress:")) {
-                                                    appendLog(LogLevel.INFO, "shader_split", clean)
-                                                }
-                                                runOnUiThread {
-                                                    steps[3] = steps[3].copy(
-                                                        progress = pct.coerceIn(0.25f, 0.98f),
-                                                        detail = clean.ifEmpty { "Extracting shaders..." },
-                                                    )
-                                                    pipelineState = pipelineState.copy(steps = steps.toList())
-                                                }
+                                        if (session == null) {
+                                            Result.failure(IllegalStateException("Could not open Program NCA RomFS/ExeFS with your prod.keys."))
+                                        } else {
+                                            runOnUiThread {
+                                                steps[3] = steps[3].copy(
+                                                    progress = 0.25f,
+                                                    detail = "Extracting shaders with shader_split + arm64 Oodle decoder...",
+                                                )
+                                                pipelineState = pipelineState.copy(steps = steps.toList())
                                             }
-                                        },
-                                    )
+                                            PythonBridge.runRealShaderSplit(
+                                                context = this@MainActivity,
+                                                romfsSession = session,
+                                                mainNsoPath = session.mainNsoPath,
+                                                workDir = workDir.absolutePath,
+                                                titleId = resolvedTitleId,
+                                                gameTsvContent = provisionalGameTsv,
+                                                toolPacksDir = packsDir,
+                                                activeToolPacks = activePackNames,
+                                                workerCount = workerCount,
+                                                progressListener = object : ShaderSplitProgressListener {
+                                                    override fun onProgress(pct: Float, message: String) {
+                                                        val clean = message.trim()
+                                                        if (clean.isNotEmpty() && !clean.startsWith("progress:")) {
+                                                            appendLog(LogLevel.INFO, "shader_split", clean)
+                                                        }
+                                                        runOnUiThread {
+                                                            steps[3] = steps[3].copy(
+                                                                progress = pct.coerceIn(0.25f, 0.98f),
+                                                                detail = clean.ifEmpty { "Extracting shaders..." },
+                                                            )
+                                                            pipelineState = pipelineState.copy(steps = steps.toList())
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    } finally {
+                                        updFis?.close()
+                                    }
+                                } finally {
+                                    updPfd?.close()
                                 }
                             }
                         } ?: Result.failure(IllegalStateException("Could not open selected dump file."))
