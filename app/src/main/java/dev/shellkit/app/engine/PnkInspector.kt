@@ -22,6 +22,23 @@ data class PnkInspectionReport(
 )
 
 object PnkInspector {
+    private const val MAX_ENTRIES = 4096
+    private const val MAX_TEXT_ENTRY_BYTES = 16 * 1024 * 1024 // 16 MiB cap per text entry
+
+    private fun readBoundedUtf8(input: InputStream, maxBytes: Int = MAX_TEXT_ENTRY_BYTES): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            require(total <= maxBytes) { "PNK entry exceeded maximum inspection size (${maxBytes / (1024 * 1024)} MiB)." }
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     fun inspect(fileName: String, inputStream: InputStream): PnkInspectionReport {
         var kitToml = ""
         var gameTsv = ""
@@ -38,16 +55,17 @@ object PnkInspector {
             while (entry != null) {
                 if (!entry.isDirectory) {
                     entryCount += 1
+                    require(entryCount <= MAX_ENTRIES) { "PNK archive exceeded maximum entry count ($MAX_ENTRIES)." }
                     val name = entry.name.replace('\\', '/').trimStart('/')
                     when (name) {
-                        "kit.toml" -> kitToml = zis.readBytes().toString(Charsets.UTF_8)
-                        "profile/game.tsv" -> gameTsv = zis.readBytes().toString(Charsets.UTF_8)
+                        "kit.toml" -> kitToml = readBoundedUtf8(zis, 1024 * 1024)
+                        "profile/game.tsv" -> gameTsv = readBoundedUtf8(zis, 1024 * 1024)
                         "profile/shader_map.tsv" -> {
                             hasProfileShaderMap = true
-                            profileShaderMap = zis.readBytes().toString(Charsets.UTF_8)
+                            profileShaderMap = readBoundedUtf8(zis)
                         }
                         "shaders/base/shader_map.tsv" -> {
-                            legacyShaderMap = zis.readBytes().toString(Charsets.UTF_8)
+                            legacyShaderMap = readBoundedUtf8(zis)
                         }
                         "profile/shader_facts.tsv" -> hasShaderFacts = true
                         "profile/shader_pairs.tsv" -> hasShaderPairs = true

@@ -238,6 +238,10 @@ def _configure_packer_sys_path(tool_packs_dir: str, active_ids: list[str]) -> li
     """
     _install_override_finder()
     _install_packer_meta_finder()
+    for prev_dir in list(_TOOL_PACK_DIRS):
+        ps = str(prev_dir)
+        while ps in sys.path:
+            sys.path.remove(ps)
     _TOOL_PACK_DIRS.clear()
     added = []
     here = pathlib.Path(__file__).resolve().parent.parent
@@ -422,15 +426,18 @@ def run_real_shader_split(
         fault_path = None
 
     # Always refresh `game` so DM_GAME / DM_GAMES_DIR reflect the current title,
-    # and clear cached packer modules if a GitHub override pack is active.
+    # and clear cached packer/format modules whenever override packs are active.
     sys.modules.pop("game", None)
     if overridden_packs:
         evict = {"romfs", "ooz_split", "uepak", "ue_ondevice", "shader_readers", "shader_split"}
         for d in _TOOL_PACK_DIRS:
-            for pf in d.glob("*.py"):
+            for pf in d.rglob("*.py"):
                 evict.add(pf.stem)
-        for mod_name in evict:
-            sys.modules.pop(mod_name, None)
+                evict.add(f"formats.{pf.stem}")
+                evict.add(f"games.{pf.stem}")
+        for mod_name in list(sys.modules.keys()):
+            if mod_name in evict or mod_name.startswith("formats.") or mod_name.startswith("peanuts_packer.formats."):
+                sys.modules.pop(mod_name, None)
 
     try:
         import romfs
@@ -464,17 +471,18 @@ def run_real_shader_split(
     romfs._resolve = _shellkit_resolve
 
     # 2. Hook in-process libunoodle.so across shader_split, uepak, ue_ondevice, and ooz_split.
-    orig_oodle_ask = shader_split.oodle_ask
-    orig_oodle_said = shader_split.oodle_said
-    orig_nxyaz0 = getattr(shader_split, "_nxyaz0", None)
-    orig_oodle_host = uepak.OodleHost
-    orig_dev_oodle = ue_ondevice.DeviceOodle
-    orig_ooz_worker = ue_ondevice.OozWorker
-    orig_ooz_begin = ooz_split.begin
-    orig_ooz_argv = ooz_split.argv
-    orig_ooz_fallback = ooz_split.fallback
-    orig_ooz_name = ooz_split.name
-    orig_ooz_mark = ooz_split.mark
+    _MISSING = object()
+    orig_oodle_ask = getattr(shader_split, "oodle_ask", _MISSING)
+    orig_oodle_said = getattr(shader_split, "oodle_said", _MISSING)
+    orig_nxyaz0 = getattr(shader_split, "_nxyaz0", _MISSING)
+    orig_oodle_host = getattr(uepak, "OodleHost", _MISSING)
+    orig_dev_oodle = getattr(ue_ondevice, "DeviceOodle", _MISSING)
+    orig_ooz_worker = getattr(ue_ondevice, "OozWorker", _MISSING)
+    orig_ooz_begin = getattr(ooz_split, "begin", _MISSING)
+    orig_ooz_argv = getattr(ooz_split, "argv", _MISSING)
+    orig_ooz_fallback = getattr(ooz_split, "fallback", _MISSING)
+    orig_ooz_name = getattr(ooz_split, "name", _MISSING)
+    orig_ooz_mark = getattr(ooz_split, "mark", _MISSING)
 
     class _InProcessOodleHost:
         def __init__(self, *args, **kwargs):
@@ -497,18 +505,28 @@ def run_real_shader_split(
         return None, False
 
     if unoodle_lib is not None:
-        shader_split.oodle_ask = _shellkit_oodle_ask
-        if hasattr(unoodle_lib, "yaz0_decompress"):
+        if orig_oodle_ask is not _MISSING:
+            shader_split.oodle_ask = _shellkit_oodle_ask
+        if hasattr(unoodle_lib, "yaz0_decompress") and orig_nxyaz0 is not _MISSING:
             shader_split._nxyaz0 = _InProcessYaz0(native_lib_dir)
-        shader_split.oodle_said = lambda: ""
-        uepak.OodleHost = _InProcessOodleHost
-        ue_ondevice.DeviceOodle = _InProcessOodleHost
-        ue_ondevice.OozWorker = _InProcessOodleHost
-        ooz_split.begin = lambda *a, **kw: True
-        ooz_split.argv = lambda: ["inprocess-unoodle"]
-        ooz_split.fallback = lambda: False
-        ooz_split.name = lambda: "shellkit-unoodle"
-        ooz_split.mark = lambda: None
+        if orig_oodle_said is not _MISSING:
+            shader_split.oodle_said = lambda: ""
+        if orig_oodle_host is not _MISSING:
+            uepak.OodleHost = _InProcessOodleHost
+        if orig_dev_oodle is not _MISSING:
+            ue_ondevice.DeviceOodle = _InProcessOodleHost
+        if orig_ooz_worker is not _MISSING:
+            ue_ondevice.OozWorker = _InProcessOodleHost
+        if orig_ooz_begin is not _MISSING:
+            ooz_split.begin = lambda *a, **kw: True
+        if orig_ooz_argv is not _MISSING:
+            ooz_split.argv = lambda: ["inprocess-unoodle"]
+        if orig_ooz_fallback is not _MISSING:
+            ooz_split.fallback = lambda: False
+        if orig_ooz_name is not _MISSING:
+            ooz_split.name = lambda: "shellkit-unoodle"
+        if orig_ooz_mark is not _MISSING:
+            ooz_split.mark = lambda: None
 
     map_path = out_dir / "shader_map.tsv"
     facts_path = out_dir / "shader_facts.tsv"
@@ -636,17 +654,28 @@ def run_real_shader_split(
         sys.stdout, sys.stderr = orig_stdout, orig_stderr
         sys.argv = orig_argv
         romfs._resolve = orig_resolve
-        shader_split.oodle_ask = orig_oodle_ask
-        shader_split.oodle_said = orig_oodle_said
-        shader_split._nxyaz0 = orig_nxyaz0
-        uepak.OodleHost = orig_oodle_host
-        ue_ondevice.DeviceOodle = orig_dev_oodle
-        ue_ondevice.OozWorker = orig_ooz_worker
-        ooz_split.begin = orig_ooz_begin
-        ooz_split.argv = orig_ooz_argv
-        ooz_split.fallback = orig_ooz_fallback
-        ooz_split.name = orig_ooz_name
-        ooz_split.mark = orig_ooz_mark
+        if orig_oodle_ask is not _MISSING:
+            shader_split.oodle_ask = orig_oodle_ask
+        if orig_oodle_said is not _MISSING:
+            shader_split.oodle_said = orig_oodle_said
+        if orig_nxyaz0 is not _MISSING:
+            shader_split._nxyaz0 = orig_nxyaz0
+        if orig_oodle_host is not _MISSING:
+            uepak.OodleHost = orig_oodle_host
+        if orig_dev_oodle is not _MISSING:
+            ue_ondevice.DeviceOodle = orig_dev_oodle
+        if orig_ooz_worker is not _MISSING:
+            ue_ondevice.OozWorker = orig_ooz_worker
+        if orig_ooz_begin is not _MISSING:
+            ooz_split.begin = orig_ooz_begin
+        if orig_ooz_argv is not _MISSING:
+            ooz_split.argv = orig_ooz_argv
+        if orig_ooz_fallback is not _MISSING:
+            ooz_split.fallback = orig_ooz_fallback
+        if orig_ooz_name is not _MISSING:
+            ooz_split.name = orig_ooz_name
+        if orig_ooz_mark is not _MISSING:
+            ooz_split.mark = orig_ooz_mark
         if fault_fh is not None:
             try:
                 import faulthandler

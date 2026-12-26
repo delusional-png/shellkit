@@ -55,4 +55,21 @@ class BuildLoggerTest {
         assertTrue(runFile.readText(Charsets.UTF_8).contains("OutOfMemoryError"))
         assertTrue(logger.listSavedLogs().any { it.fileName == crashFile.name })
     }
+
+    @Test
+    fun redactsAdditionalAndroidPathsContentUrisAndKeyContextHex() {
+        val raw = "Reading /data/user/0/dev.shellkit.app/files/vault, /sdcard/Games/a.nsp, " +
+            "/mnt/media_rw/1234-5678/dump.xci, content://com.android.externalstorage.documents/tree/primary%3AGames " +
+            "master_key 0123456789abcdef0123456789abcdef for TitleID 0100F6C00641C000"
+        val clean = BuildLogger.redactSensitive(raw)
+        assertFalse(clean.contains("/data/user/0"))
+        assertFalse(clean.contains("/sdcard/"))
+        assertFalse(clean.contains("/mnt/media_rw/"))
+        assertFalse(clean.contains("content://"))
+        assertFalse(clean.contains("0123456789abcdef0123456789abcdef"))
+        assertTrue(clean.contains("[LOCAL_PATH]"))
+        assertTrue(clean.contains("[CONTENT_URI]"))
+        assertTrue(clean.contains("[REDACTED]"))
+        assertTrue("16-char Switch Title ID should remain intact", clean.contains("0100F6C00641C000"))
+    }
 }

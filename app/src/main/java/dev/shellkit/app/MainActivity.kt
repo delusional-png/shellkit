@@ -253,22 +253,8 @@ class MainActivity : ComponentActivity() {
             val result = contentResolver.openInputStream(uri)?.use { stream ->
                 toolPackManager.importPack(name, stream)
             } ?: Result.failure(IllegalStateException("Could not open selected file."))
-            // Auto-disable older imported shader fixes when upgrading to a newer ShellKit built-in packer
-        val currentPackerRevision = 17
-        val prevPackerRevision = prefs.getInt("last_packer_revision", 0)
-        if (prevPackerRevision in 1 until currentPackerRevision) {
-            val activeOld = toolPackManager.activePacks()
-            if (activeOld.isNotEmpty()) {
-                activeOld.forEach { toolPackManager.setEnabled(it.id, false) }
-                val note = "ShellKit updated — disabled ${activeOld.size} older shader fix(es) now built-in. Re-enable anytime on Shaders."
-                statusBanner = note
-                Toast.makeText(this, note, Toast.LENGTH_LONG).show()
-            }
-        }
-        prefs.edit().putInt("last_packer_revision", currentPackerRevision).apply()
-
-        toolPacks = toolPackManager.listPacks()
-        extractorStatus = toolPackManager.upstreamExtractorStatus()
+            toolPacks = toolPackManager.listPacks()
+            extractorStatus = toolPackManager.upstreamExtractorStatus()
             lastBuiltDumpKey = null
             val msg = result.fold(
                 onSuccess = { "Shader support added: ${it.name} (${formatBytes(it.sizeBytes)})" },
@@ -416,6 +402,20 @@ class MainActivity : ComponentActivity() {
             loadEnabledIds = { prefs.getStringSet("enabled_tool_packs", emptySet()) ?: emptySet() },
             saveEnabledIds = { set -> prefs.edit().putStringSet("enabled_tool_packs", set).apply() },
         )
+        // Auto-disable older imported shader fixes once when upgrading to a newer ShellKit built-in packer
+        val currentPackerRevision = 17
+        val prevPackerRevision = prefs.getInt("last_packer_revision", 0)
+        if (prevPackerRevision in 1 until currentPackerRevision) {
+            val activeOld = toolPackManager.activePacks()
+            if (activeOld.isNotEmpty()) {
+                activeOld.forEach { toolPackManager.setEnabled(it.id, false) }
+                val note = "ShellKit updated — disabled ${activeOld.size} older shader fix(es) now built-in. Re-enable anytime on Shaders."
+                statusBanner = note
+            }
+        }
+        if (prevPackerRevision != currentPackerRevision) {
+            prefs.edit().putInt("last_packer_revision", currentPackerRevision).apply()
+        }
         recipeManager = ProfileRecipeManager(File(filesDir, "shellkit_store/recipes"))
         historyStore = BuildHistoryStore(File(filesDir, "shellkit_store/build_history.tsv"))
         checkpointStore = PipelineCheckpointStore(File(filesDir, "shellkit_store/pipeline_checkpoint.properties"))
@@ -823,9 +823,10 @@ class MainActivity : ComponentActivity() {
             statusBanner = "Finish or pause the active extraction/build before installing the update."
             return
         }
-        val existing = downloadedUpdateApk ?: File(File(cacheDir, "app_updates"), info.assetName)
-        val sizeMatches = info.assetSizeBytes <= 0L || existing.length() == info.assetSizeBytes
-        if (existing.exists() && existing.name == info.assetName && existing.length() > 1024L && sizeMatches) {
+        val safeAssetName = runCatching { AppUpdater.sanitizeApkAssetName(info.assetName) }.getOrNull()
+        val existing = downloadedUpdateApk ?: safeAssetName?.let { File(File(cacheDir, "app_updates"), it) }
+        val sizeMatches = info.assetSizeBytes <= 0L || (existing != null && existing.length() == info.assetSizeBytes)
+        if (existing != null && safeAssetName != null && existing.exists() && existing.name == safeAssetName && existing.length() > 1024L && sizeMatches) {
             downloadedUpdateApk = existing
             val launched = AppUpdater.launchApkInstaller(this, existing)
             if (!launched) {
@@ -1977,6 +1978,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pushProfileInTermux(titleId: String, exportDir: String?) {
+        if (BuildConfig.PNK_ONLY) return
         val folder = exportDir?.takeIf { it.isNotBlank() } ?: resolvePublicProfileDir(titleId).absolutePath
         val (_, msg) = TermuxHandoff.launchOrCopy(
             context = this,

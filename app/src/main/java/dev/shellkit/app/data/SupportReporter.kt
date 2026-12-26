@@ -1,5 +1,6 @@
 package dev.shellkit.app.data
 
+import dev.shellkit.app.BuildConfig
 import java.net.URLEncoder
 
 data class UnsupportedReportInput(
@@ -12,7 +13,7 @@ data class UnsupportedReportInput(
     val integrityPassed: Boolean,
     val activeToolPacks: List<String>,
     val logExcerpt: String,
-    val appVersion: String = "0.9.17",
+    val appVersion: String = BuildConfig.VERSION_NAME,
 )
 
 object SupportReporter {

@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a crash, UI issue, updater bug, or .pnk build failure in ShellKit.
+title: "[Bug]: "
+labels: [ "app" ]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please **never** attach `prod.keys`, `title.keys`, or game dumps (`.nsp`/`.xci`/`.nsz`/`.xcz`).
+  - type: dropdown
+    id: flavor
+    attributes:
+      label: ShellKit Edition
+      options:
+        - PNK-Only (ShellKit PNK)
+        - Full (ShellKit)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ShellKit Version
+      placeholder: "e.g. v0.1.14-beta-pnk"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android Version
+      placeholder: "e.g. Snapdragon 8 Gen 3, Android 15"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear steps to reproduce and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized Build Log
+      description: Paste the sanitized log from ShellKit's Share/Copy Log button (no keys or personal paths).
+      render: text

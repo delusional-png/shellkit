@@ -1,0 +1,36 @@
+name: Unsupported Game / Shader Format
+description: Request support for a game whose shaders or archive container failed to extract.
+title: "[Game Support]: "
+labels: [ "packer", "build-kit" ]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please **never** attach `prod.keys`, `title.keys`, or game dumps. Use ShellKit's built-in **Request Support** button when possible so sanitized logs are included automatically.
+  - type: input
+    id: game_name
+    attributes:
+      label: Game Name
+      placeholder: "e.g. Game Title"
+    validations:
+      required: true
+  - type: input
+    id: title_id
+    attributes:
+      label: Title ID & Version
+      placeholder: "e.g. 0100XXXXXXXXXXXX (v1.0.0)"
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Detected Engine / Archive Format (if shown)
+      placeholder: "e.g. UE4, Unity, Custom, Unknown"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized ShellKit Extraction Log
+      description: Paste the sanitized log excerpt showing the failure or 0-shader result.
+      render: text
+    validations:
+      required: true

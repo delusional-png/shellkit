@@ -1,0 +1,42 @@
+name: PR Security Guard
+
+on:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Block forbidden keys, keystores, secrets, and game dumps
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          CHANGED=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA...$HEAD_SHA")
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          BAD=$(echo "$CHANGED" | grep -iE '\.(keys|key|jks|keystore|p12|pfx|pem|nsp|xci|nsz|xcz|nca|nro|env)$|(^|/)\.env(\.|$)|prod\.keys|title\.keys' || true)
+          if [ -n "$BAD" ]; then
+            echo "::error::PR includes forbidden key, keystore, secret, or game dump files:"
+            echo "$BAD"
+            exit 1
+          fi
+
+      - name: Flag high-risk workflow or signing changes
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          SENSITIVE=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '^(\.github/workflows/|app/build\.gradle\.kts|app/proguard-rules\.pro|app/src/.*/AndroidManifest\.xml)' || true)
+          if [ -n "$SENSITIVE" ]; then
+            echo "::warning::PR modifies CI workflows, Gradle signing/R8 config, or AndroidManifest.xml — requires maintainer review:"
+            echo "$SENSITIVE"
+          fi

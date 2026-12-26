@@ -165,7 +165,11 @@ class BuildLogger(private val logsDir: File) {
     companion object {
         private val HEX_KEY_ASSIGN = Regex("(?i)([a-z0-9_]+key[a-z0-9_]*\\s*=\\s*)[0-9a-f]{16,64}")
         private val LONG_HEX_SECRET = Regex("(?i)\\b[0-9a-f]{32,64}\\b")
-        private val LOCAL_STORAGE_PATH = Regex("/storage/emulated/\\d+/[^\\s\"']+")
+        private val LOCAL_STORAGE_PATH = Regex(
+            "(?:/storage/emulated/\\d+|/data/user/\\d+|/data/data|/sdcard|/mnt/media_rw)/[^\\s\"']+"
+        )
+        private val CONTENT_URI_PATTERN = Regex("content://[^\\s\"']+")
+        private val KEY_CONTEXT_PATTERN = Regex("(?i)\\b(prod\\.keys|title\\.keys|master_key|header_key|aes_key|key_area|titlekek)\\b")
 
         fun environmentSummary(): String {
             val edition = if (BuildConfig.PNK_ONLY) "PNK-Only" else "Full"
@@ -197,7 +201,8 @@ class BuildLogger(private val logsDir: File) {
                 match.groupValues[1] + "[REDACTED_KEY]"
             }
             out = LOCAL_STORAGE_PATH.replace(out, "[LOCAL_PATH]")
-            if (out.contains("prod.keys", ignoreCase = true) || out.contains("title.keys", ignoreCase = true)) {
+            out = CONTENT_URI_PATTERN.replace(out, "[CONTENT_URI]")
+            if (KEY_CONTEXT_PATTERN.containsMatchIn(out)) {
                 out = LONG_HEX_SECRET.replace(out, "[REDACTED]")
             }
             return out

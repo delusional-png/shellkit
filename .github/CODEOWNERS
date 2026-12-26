@@ -1,0 +1,10 @@
+# Required maintainer review for sensitive build, security, and release files
+/.github/ @delusional-png
+/app/build.gradle.kts @delusional-png
+/app/proguard-rules.pro @delusional-png
+/app/src/main/AndroidManifest.xml @delusional-png
+/app/src/full/AndroidManifest.xml @delusional-png
+/app/src/main/java/dev/shellkit/app/data/ToolPackManager.kt @delusional-png
+/app/src/main/java/dev/shellkit/app/data/AppUpdater.kt @delusional-png
+/app/src/main/java/dev/shellkit/app/data/BuildLogger.kt @delusional-png
+/app/src/main/java/dev/shellkit/app/data/KeyVault.kt @delusional-png

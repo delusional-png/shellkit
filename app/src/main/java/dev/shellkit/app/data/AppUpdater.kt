@@ -29,6 +29,31 @@ object AppUpdater {
     private const val RELEASES_ATOM = "https://github.com/delusional-png/shellkit/releases.atom"
     private const val EXPANDED_ASSETS_BASE = "https://github.com/delusional-png/shellkit/releases/expanded_assets/"
     private const val GITHUB_BASE = "https://github.com"
+    private const val MAX_APK_SIZE_BYTES = 256L * 1024L * 1024L // 256 MiB safety cap
+    private val ALLOWED_DOWNLOAD_HOSTS = setOf(
+        "github.com",
+        "api.github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+        "codeload.github.com",
+    )
+
+    internal fun isAllowedGitHubUrl(urlStr: String): Boolean {
+        val parsed = runCatching { URL(urlStr) }.getOrNull() ?: return false
+        if (!parsed.protocol.equals("https", ignoreCase = true)) return false
+        val host = parsed.host.lowercase()
+        return host in ALLOWED_DOWNLOAD_HOSTS
+    }
+
+    internal fun sanitizeApkAssetName(raw: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        require(base.endsWith(".apk", ignoreCase = true) && !base.contains("..") && !base.startsWith(".")) {
+            "Unsafe APK filename: $raw"
+        }
+        return base
+    }
 
     fun checkForUpdate(currentVersionName: String = BuildConfig.VERSION_NAME): Result<AppUpdateInfo?> {
         val apiResult = runCatching { checkViaGitHubApi(currentVersionName) }
@@ -60,13 +85,15 @@ object AppUpdater {
             setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("User-Agent", "ShellKit-Android/$currentVersionName")
         }
-        val code = conn.responseCode
-        if (code !in 200..299) {
+        val body = try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("GitHub API returned HTTP $code")
+            }
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
             conn.disconnect()
-            throw IllegalStateException("GitHub API returned HTTP $code")
         }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
 
         val arr = JSONArray(body)
         val isPnkOnly = BuildConfig.PNK_ONLY
@@ -120,13 +147,15 @@ object AppUpdater {
             setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("User-Agent", "ShellKit-Android/$currentVersionName")
         }
-        val code = conn.responseCode
-        if (code !in 200..299) {
+        val xml = try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("GitHub releases feed returned HTTP $code")
+            }
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
             conn.disconnect()
-            throw IllegalStateException("GitHub releases feed returned HTTP $code")
         }
-        val xml = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
 
         val isPnkOnly = BuildConfig.PNK_ONLY
         val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
@@ -183,13 +212,15 @@ object AppUpdater {
             setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("User-Agent", "ShellKit-Android/$currentVersionName")
         }
-        val code = conn.responseCode
-        if (code !in 200..299) {
+        val html = try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                return null
+            }
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
             conn.disconnect()
-            return null
         }
-        val html = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
 
         val hrefRegex = Regex("""href="(/delusional-png/shellkit/releases/download/[^"]+\.apk)"""")
         for (m in hrefRegex.findAll(html)) {
@@ -218,18 +249,22 @@ object AppUpdater {
         onProgress: (Long, Long) -> Unit,
     ): Result<File> {
         return runCatching {
+            val safeAssetName = sanitizeApkAssetName(update.assetName)
             val dir = File(context.cacheDir, "app_updates").apply { mkdirs() }
             dir.listFiles()?.forEach { old ->
-                if (old.name != update.assetName) old.delete()
+                if (old.name != safeAssetName) old.delete()
             }
-            val tmpFile = File(dir, "${update.assetName}.part")
-            val finalFile = File(dir, update.assetName)
+            val tmpFile = File(dir, "$safeAssetName.part")
+            val finalFile = File(dir, safeAssetName)
             if (tmpFile.exists()) tmpFile.delete()
 
             var currentUrl = update.downloadUrl
             var conn: HttpURLConnection? = null
             var redirects = 0
             while (redirects < 5) {
+                require(isAllowedGitHubUrl(currentUrl)) {
+                    "Blocked untrusted APK download URL."
+                }
                 val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15_000
                     readTimeout = 30_000
@@ -253,27 +288,40 @@ object AppUpdater {
                 break
             }
             val activeConn = conn ?: throw IllegalStateException("Too many redirects while downloading APK")
-            val code = activeConn.responseCode
-            if (code !in 200..299) {
-                activeConn.disconnect()
-                throw IllegalStateException("Download failed (HTTP $code)")
-            }
-            val total = activeConn.contentLengthLong.takeIf { it > 0L } ?: update.assetSizeBytes
             var downloaded = 0L
-            activeConn.inputStream.use { input ->
-                FileOutputStream(tmpFile).use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        downloaded += n
-                        onProgress(downloaded, total)
+            val expectedSize: Long
+            try {
+                val code = activeConn.responseCode
+                if (code !in 200..299) {
+                    throw IllegalStateException("Download failed (HTTP $code)")
+                }
+                val contentLen = activeConn.contentLengthLong.takeIf { it > 0L } ?: 0L
+                expectedSize = update.assetSizeBytes.takeIf { it > 0L } ?: contentLen
+                if (expectedSize > MAX_APK_SIZE_BYTES) {
+                    throw IllegalStateException("APK exceeds maximum allowed size.")
+                }
+                activeConn.inputStream.use { input ->
+                    FileOutputStream(tmpFile).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            downloaded += n
+                            if (downloaded > MAX_APK_SIZE_BYTES) {
+                                throw IllegalStateException("Downloaded APK exceeded maximum allowed size.")
+                            }
+                            out.write(buf, 0, n)
+                            onProgress(downloaded, expectedSize)
+                        }
                     }
                 }
+            } catch (t: Throwable) {
+                tmpFile.delete()
+                throw t
+            } finally {
+                activeConn.disconnect()
             }
-            activeConn.disconnect()
-            if (downloaded < 1024L || (update.assetSizeBytes > 0L && downloaded < update.assetSizeBytes)) {
+            if (downloaded < 1024L || (expectedSize > 0L && downloaded < expectedSize)) {
                 tmpFile.delete()
                 throw IllegalStateException("Downloaded APK is incomplete ($downloaded bytes). Please retry.")
             }

@@ -22,7 +22,7 @@ void BitknitState_Init(struct BitknitState *) {}
 size_t Bitknit_Decode(const byte *, const byte *, byte *, byte *, byte *, struct BitknitState *) { return (size_t)-1; }
 
 static const size_t OOZ_SLACK = 64;
-static const size_t OOZ_LIMIT = (size_t)1 << 30; // 1 GiB cap
+static const size_t OOZ_LIMIT = (size_t)256 << 20; // 256 MiB cap (keeps dual padded buffers within Android RAM limits)
 
 extern "C" {
 
