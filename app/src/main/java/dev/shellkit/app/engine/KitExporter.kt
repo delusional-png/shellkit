@@ -1237,7 +1237,7 @@ object KitExporter {
         return when {
             raw.contains("ue5") || marker.contains(".utoc") || marker.contains(".ucas") -> "ue5"
             raw.contains("ue_texture_pool") || raw.contains("ue_fps_cvar") || marker.contains(".pak") -> "ue4"
-            marker.contains("globalgamemanagers") || marker.contains("unity") || raw.contains("unity") -> "unity"
+            marker.contains("globalgamemanagers") || marker.contains("unity") || marker.contains("runtimeinitializeonloads") || marker.endsWith("boot.config") || raw.contains("unity") -> "unity"
             marker.contains(".szs") || marker.contains(".sarc") || marker.contains(".bfres") -> "nintendo"
             File(dir, "shader_map.tsv").let { it.isFile && it.length() > 0L } -> "custom"
             else -> "unknown"

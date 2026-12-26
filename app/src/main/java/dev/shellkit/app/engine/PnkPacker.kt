@@ -29,6 +29,7 @@ data class PnkBuildSpec(
     val updateBuildId: String? = null,
     val shaderFilesTsv: String? = null,
     val upstreamGameTsv: String? = null,
+    val addressSpaceBits: Int? = null,
 )
 
 data class PnkVerifyResult(
@@ -490,10 +491,12 @@ object PnkPacker {
                     "unity" -> {
                         append("mem_reserve\t0x140000000\n")
                         append("mem_alias\t0x118000000\n")
+                        append("mem_map_limit\t1\n")
                         append("mem_stack\t0x10000000\n")
                         append("app_pool\t0xCD500000\n")
                         append("sys_resource\t0x1000000\n")
-                        append("address_space\t36\n")
+                        val unityAs = spec.addressSpaceBits?.takeIf { it in setOf(36, 39) } ?: 39
+                        append("address_space\t$unityAs\n")
                     }
                     else -> {
                         append("mem_reserve\t0x100000000\n")
@@ -501,6 +504,9 @@ object PnkPacker {
                         append("mem_stack\t0x10000000\n")
                         append("app_pool\t0xCD500000\n")
                         append("sys_resource\t0x2000000\n")
+                        spec.addressSpaceBits?.takeIf { it in setOf(36, 39) }?.let {
+                            append("address_space\t$it\n")
+                        }
                     }
                 }
                 append("shader_groups\t$shaderGroups\n")

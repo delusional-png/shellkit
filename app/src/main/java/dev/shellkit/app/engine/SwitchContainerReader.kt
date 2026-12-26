@@ -27,6 +27,7 @@ data class ContainerSurveyData(
     val exefsModules: List<String> = emptyList(),
     val largestRomfsEntry: String? = null,
     val is64Bit: Boolean? = null,
+    val addressSpaceBits: Int? = null,
 )
 
 /**
@@ -485,6 +486,8 @@ object SwitchContainerReader {
         var iconBytes: ByteArray? = null
         var mainBuildId: String? = null
         var is64Bit: Boolean? = null
+        var addressSpaceBits: Int? = null
+        var hasPatchProgramNca = false
         var exefsModules: List<String> = emptyList()
         val romfsNames = mutableListOf<String>()
         var largestRomfsName: String? = null
@@ -547,15 +550,25 @@ object SwitchContainerReader {
                 // ContentType 0 = Program NCA (ExeFS for main build ID + modules, RomFS for archive markers)
                 if (contentType == 0 && sec.fsType == 1 && sec.pfs0Size > 0L) {
                     val exefsBase = secBase + sec.pfs0Offset
-                    if (mainBuildId == null) {
-                        mainBuildId = readMainNsoBuildId(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                    val isPatchProgram = ((titleIdLong and 0xFFFL) == 0x800L) || sections.any { it.cryptoType == 4 }
+                    val preferThisProgram = isPatchProgram && !hasPatchProgramNca
+                    if (mainBuildId == null || preferThisProgram) {
+                        val bid = readMainNsoBuildId(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                        if (bid != null) mainBuildId = bid
                     }
-                    if (is64Bit == null) {
-                        is64Bit = readMainNpdmIs64Bit(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                    if (is64Bit == null || preferThisProgram) {
+                        val bits64 = readMainNpdmIs64Bit(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                        if (bits64 != null) is64Bit = bits64
                     }
-                    if (exefsModules.isEmpty()) {
-                        exefsModules = readExefsModuleNames(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                    if (addressSpaceBits == null || preferThisProgram) {
+                        val asBits = readMainNpdmAddressSpaceBits(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                        if (asBits != null) addressSpaceBits = asBits
                     }
+                    if (exefsModules.isEmpty() || preferThisProgram) {
+                        val mods = readExefsModuleNames(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                        if (mods.isNotEmpty()) exefsModules = mods
+                    }
+                    if (isPatchProgram) hasPatchProgramNca = true
                 }
                 if (contentType == 0 && sec.fsType == 0 && sec.romfsSize > 0L && !(sec.hasSparse && sec.sparseEntryCount == 0)) {
                     val romfsBase = secBase + sec.romfsOffset
@@ -597,6 +610,7 @@ object SwitchContainerReader {
             exefsModules = exefsModules,
             largestRomfsEntry = largestRomfsName,
             is64Bit = is64Bit,
+            addressSpaceBits = addressSpaceBits,
         )
     }
 
@@ -1647,6 +1661,34 @@ object SwitchContainerReader {
         ) ?: return null
         if (String(hdr, 0, 4, Charsets.US_ASCII) != "META") return null
         return (hdr[0x0C].toInt() and 0x01) != 0
+    }
+
+    private fun readMainNpdmAddressSpaceBits(
+        channel: FileChannel,
+        exefsBase: Long,
+        exefsSectionRelOffset: Long,
+        sec: NcaSection,
+        bodyKey: ByteArray,
+    ): Int? {
+        val entries = readExefsEntries(channel, exefsBase, exefsSectionRelOffset, sec, bodyKey)
+        val npdm = entries.firstOrNull { it.first == "main.npdm" } ?: return null
+        val (_, relOff, size) = npdm
+        if (size < 0x10L) return null
+        val hdr = readDecryptedSection(
+            channel,
+            exefsBase + relOff,
+            exefsSectionRelOffset + relOff,
+            0x10,
+            sec,
+            bodyKey,
+        ) ?: return null
+        if (String(hdr, 0, 4, Charsets.US_ASCII) != "META") return null
+        return when (((hdr[0x0C].toInt() and 0xFF) ushr 1) and 0x07) {
+            3 -> 39
+            1 -> 36
+            0, 2 -> 32
+            else -> null
+        }
     }
 
     /**

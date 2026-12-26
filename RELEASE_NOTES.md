@@ -1,8 +1,9 @@
-### ShellKit Full — What's New
-- **Convert `.pnk` to Build Kit (`.zip`):** Added an option in the Kits tab to convert any `.pnk` kit (exported or picked from storage) into an unsigned Build Kit (`.zip`) for Peanuts Native `0.2.2` without modifying the original `.pnk`. Includes an upfront heads-up and automatic `kit.toml` warnings for third-party `.pnk` kits or kits built for higher versions (`pnk/2+` or Peanuts Native `> 0.2.3`).
-- **Improved diagnostics in logs:** Run logs and crash logs now automatically record the ShellKit app version, edition, and device details.
-- **Fixed native crash (`SIGABRT`) on multi-GB raw game files:** Added a 512 MiB whole-file read cap and out-of-memory guard for unregistered raw archives (such as *Tales of Berseria Remastered*'s 4.1 GB `TLFILE.TLDAT`) while keeping streaming `UnityFS` extraction untouched.
-
-### ShellKit PNK-Only — What's New
-- **Improved diagnostics in logs:** Run logs and crash logs now automatically record the ShellKit app version, edition, and device details.
-- **Fixed native crash (`SIGABRT`) on multi-GB raw game files:** Added a 512 MiB whole-file read cap and out-of-memory guard for unregistered raw archives (such as *Tales of Berseria Remastered*'s 4.1 GB `TLFILE.TLDAT`) while keeping streaming `UnityFS` extraction untouched.
+### ShellKit PNK-Only (`v0.1.12-beta-pnk`) — What's New
+- **Improved Unity game detection & profile generation (#2):**
+  - Detects Unity games packaged with `data.unity3d`, `RuntimeInitializeOnLoads.json`, `unity default resources`, or `Data/boot.config` instead of falling back to `custom`.
+  - Reads the declared `address_space` (`36`/`39`-bit) directly from `main.npdm` and enables `mem_map_limit` for Unity titles (defaulting Unity to `39`-bit when undeclared).
+  - Prioritizes patch/update Program NCAs for the `main` build ID and `main.npdm` metadata in merged containers.
+- **Fault-tolerant Unreal v1 shader archive decoding (#3):**
+  - When a single shader in a version 1 `.ushaderbytecode` archive fails zlib decompression, ShellKit now logs its offset, sizes, and header bytes and skips only that shader instead of discarding the entire archive.
+- **Better built-in bug reports:**
+  - The in-app **Report Game Issue** button and copied template now automatically include the exact **ShellKit Version & Edition** and apply the `bug` / `logs-provided` labels.

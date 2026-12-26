@@ -493,16 +493,37 @@ def archive_v1_decoded(b, what='shader code archive'):
     if not 0 <= n <= len(b) // 37: raise ValueError(f'{what}: {n} entries do not fit in its {len(b):#x} bytes')
     ents = []
     for _ in range(n): h = r.raw(20); ents.append((h, *r.take('<QIIB')))
-    code, hashes, entries, out, off = r.o, bytearray(), bytearray(), [], 0
+    code, hashes, entries, out, off, skipped = r.o, bytearray(), bytearray(), [], 0, 0
     for i, (h, o, size, raw, fr) in enumerate(ents):
-        s = read_range_bytes(b, code + o, size, f'{what}: shader {i}')
+        try:
+            s = read_range_bytes(b, code + o, size, f'{what}: shader {i}')
+        except ValueError as x:
+            skipped += 1
+            if skipped <= 5:
+                print(f'[WARN] {what}: skipping shader {i} (off={o:#x}, size={size:#x}, raw={raw:#x}): {x}', flush=True)
+            continue
         if size != raw:
+            head_hex = s[:16].hex()
             z = zlib.decompressobj()
-            try: s = z.decompress(s, raw)
-            except zlib.error as x: raise ValueError(f'{what}: shader {i} does not inflate ({x})') from None
-            if len(s) != raw or not z.eof: raise ValueError(f'{what}: shader {i} inflates to {len(s):#x} bytes, not {raw:#x}')
+            try:
+                s = z.decompress(s, max(raw, 1))
+            except zlib.error as x:
+                skipped += 1
+                if skipped <= 5:
+                    print(f'[WARN] {what}: skipping shader {i} (off={o:#x}, size={size:#x}, raw={raw:#x}, head={head_hex}): does not inflate ({x})', flush=True)
+                continue
+            if len(s) != raw or not z.eof:
+                skipped += 1
+                if skipped <= 5:
+                    print(f'[WARN] {what}: skipping shader {i} (off={o:#x}, size={size:#x}, raw={raw:#x}, head={head_hex}): inflates to {len(s):#x} bytes (eof={z.eof})', flush=True)
+                continue
         hashes += h; entries += struct.pack('<QIIB', off, raw, raw, fr); out.append(s); off += raw
-    head = struct.pack('<II', ARCHIVE_VERSION, 0) + struct.pack('<I', n) + bytes(hashes) + struct.pack('<I', 0) + struct.pack('<I', n) + bytes(entries) + struct.pack('<II', 0, 0)
+    kept = len(out)
+    if skipped:
+        print(f'[WARN] {what}: decoded {kept}/{n} shaders ({skipped} skipped)', flush=True)
+    if n > 0 and kept == 0:
+        raise ValueError(f'{what}: 0/{n} shaders decoded')
+    head = struct.pack('<II', ARCHIVE_VERSION, 0) + struct.pack('<I', kept) + bytes(hashes) + struct.pack('<I', 0) + struct.pack('<I', kept) + bytes(entries) + struct.pack('<II', 0, 0)
     return head + b''.join(out)
 
 def read_range_bytes(b, off, n, what):

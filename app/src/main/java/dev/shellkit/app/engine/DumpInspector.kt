@@ -362,7 +362,12 @@ object DumpInspector {
         val markerTtarch = entryNames.firstOrNull { it.lowercase(Locale.US).endsWith(".ttarch2") }
         val markerUnity = entryNames.firstOrNull {
             val l = it.lowercase(Locale.US)
-            l.contains("globalgamemanagers") || l.endsWith(".assets")
+            l.contains("globalgamemanagers") ||
+                l.endsWith(".assets") ||
+                l.endsWith("data.unity3d") ||
+                l.endsWith("runtimeinitializeonloads.json") ||
+                l.endsWith("unity default resources") ||
+                l.endsWith("data/boot.config")
         }
         val markerNintendo = entryNames.firstOrNull {
             val l = it.lowercase(Locale.US)

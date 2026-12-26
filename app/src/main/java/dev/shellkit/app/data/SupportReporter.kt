@@ -72,6 +72,7 @@ object SupportReporter {
         deviceModel: String = "",
         androidVersion: String = "",
         logExcerpt: String = "",
+        appVersion: String = "",
     ): String {
         val cleanLogs = BuildLogger.redactSensitive(logExcerpt)
             .lines()
@@ -83,6 +84,11 @@ object SupportReporter {
             appendLine("- **Issue Type:** [ ] ShellKit profile extraction failed  [ ] Game crashes/black screen in Peanuts Native  [ ] Visual glitches  [ ] Performance / low FPS")
             appendLine("- **Game Name:** ${gameHint.ifBlank { "<Enter game name>" }}")
             appendLine("- **Title ID & Version:** `<e.g. 0100XXXXXXXXXXXX, v1.0.0>`")
+            if (appVersion.isNotBlank()) {
+                appendLine("- **ShellKit Version:** $appVersion")
+            } else {
+                appendLine("- **ShellKit Version:** <e.g. v0.1.11-beta (Full / PNK-Only)>")
+            }
             if (deviceModel.isNotBlank() || androidVersion.isNotBlank()) {
                 appendLine("- **Device / Android:** ${deviceModel.ifBlank { "Unknown" }} (Android ${androidVersion.ifBlank { "?" }})")
             } else {
@@ -109,16 +115,19 @@ object SupportReporter {
         androidVersion: String = "",
         logExcerpt: String = "",
         baseIssuesUrl: String = DEFAULT_REPO_ISSUES_URL,
+        appVersion: String = "",
     ): String {
         val title = if (gameHint.isNotBlank()) {
             "[Game Report] $gameHint"
         } else {
             "[Game Report] <Game Name>"
         }
-        val body = buildGameBugTemplate(gameHint, deviceModel, androidVersion, logExcerpt)
+        val body = buildGameBugTemplate(gameHint, deviceModel, androidVersion, logExcerpt, appVersion)
         val encTitle = URLEncoder.encode(title, "UTF-8")
         val encBody = URLEncoder.encode(body, "UTF-8")
-        return "$baseIssuesUrl?title=$encTitle&body=$encBody"
+        val labels = if (logExcerpt.isNotBlank()) "bug,logs-provided" else "bug"
+        val encLabels = URLEncoder.encode(labels, "UTF-8")
+        return "$baseIssuesUrl?title=$encTitle&labels=$encLabels&body=$encBody"
     }
 
     fun buildAiFixPrompt(

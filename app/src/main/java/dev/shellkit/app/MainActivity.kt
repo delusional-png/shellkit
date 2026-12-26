@@ -1279,6 +1279,7 @@ class MainActivity : ComponentActivity() {
                     ?: effectiveLargestRomfs?.takeIf { it.isNotBlank() }
                     ?: allRomfs.firstOrNull()?.trimStart('/')
                 val resolvedIs64Bit = updContainerInfo?.is64Bit ?: containerInfo?.is64Bit ?: computedRaw.is64Bit
+                val resolvedAddressSpaceBits = updContainerInfo?.addressSpaceBits ?: containerInfo?.addressSpaceBits
                 matchedRecipe = recipeManager.findMatch(resolvedTid, allRomfs)
                 val computed = when {
                     !resolvedIs64Bit -> {
@@ -1306,6 +1307,7 @@ class MainActivity : ComponentActivity() {
                             supported = true,
                             unsupportedReason = null,
                             exefsModules = effectiveExefsModules,
+                            addressSpaceBits = resolvedAddressSpaceBits,
                         )
                     }
                     !computedRaw.supported && (dumpFormat == DumpFormat.XCI_HEAD || dumpFormat == DumpFormat.NSP_PFS0) && allRomfs.isNotEmpty() -> {
@@ -1320,6 +1322,7 @@ class MainActivity : ComponentActivity() {
                             supported = true,
                             unsupportedReason = null,
                             exefsModules = effectiveExefsModules,
+                            addressSpaceBits = resolvedAddressSpaceBits,
                         )
                     }
                     else -> {
@@ -1330,6 +1333,7 @@ class MainActivity : ComponentActivity() {
                             buildId = resolvedBuildId,
                             romfsMarker = resolvedRomfsMarker,
                             exefsModules = effectiveExefsModules,
+                            addressSpaceBits = resolvedAddressSpaceBits,
                         )
                     }
                 }
@@ -1428,6 +1432,7 @@ class MainActivity : ComponentActivity() {
                             updateVersionTag = updateVersionTag,
                             updateDisplayVersion = updateDisplayVersion,
                             updateBuildId = updateBuildId,
+                            addressSpaceBits = survey.addressSpaceBits,
                         )
                         val provisionalGameTsv = PnkPacker.buildProvisionalGameTsv(provisionalSpec)
 
@@ -1627,6 +1632,7 @@ class MainActivity : ComponentActivity() {
                     updateVersionTag = updateVersionTag,
                     updateDisplayVersion = updateDisplayVersion,
                     updateBuildId = updateBuildId,
+                    addressSpaceBits = survey.addressSpaceBits,
                 )
                 val packed = PnkPacker.packProfileZip(spec, pnkFile, privateDir)
                 if (packed.isFailure) {
@@ -1853,11 +1859,13 @@ class MainActivity : ComponentActivity() {
     private fun openGameIssueReport() {
         val gameHint = baseDump?.displayName?.substringBeforeLast('.') ?: ""
         val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
+        val editionLabel = if (BuildConfig.PNK_ONLY) "PNK-Only" else "Full"
         val url = SupportReporter.buildGameBugIssueUrl(
             gameHint = gameHint,
             deviceModel = android.os.Build.MODEL ?: "",
             androidVersion = android.os.Build.VERSION.RELEASE ?: "",
             logExcerpt = logText,
+            appVersion = "v${BuildConfig.VERSION_NAME} ($editionLabel)",
         )
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -1869,11 +1877,13 @@ class MainActivity : ComponentActivity() {
     private fun copyGameIssueTemplate() {
         val gameHint = baseDump?.displayName?.substringBeforeLast('.') ?: ""
         val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
+        val editionLabel = if (BuildConfig.PNK_ONLY) "PNK-Only" else "Full"
         val body = SupportReporter.buildGameBugTemplate(
             gameHint = gameHint,
             deviceModel = android.os.Build.MODEL ?: "",
             androidVersion = android.os.Build.VERSION.RELEASE ?: "",
             logExcerpt = logText,
+            appVersion = "v${BuildConfig.VERSION_NAME} ($editionLabel)",
         )
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("ShellKit Game Report", body))
