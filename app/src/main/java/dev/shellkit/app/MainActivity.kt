@@ -1464,7 +1464,7 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             runOnUiThread {
                                                 steps[3] = steps[3].copy(
-                                                    progress = 0.25f,
+                                                    progress = null,
                                                     detail = "Extracting shaders with shader_split + arm64 Oodle decoder...",
                                                 )
                                                 pipelineState = pipelineState.copy(steps = steps.toList())
@@ -1486,8 +1486,13 @@ class MainActivity : ComponentActivity() {
                                                             appendLog(LogLevel.INFO, "shader_split", clean)
                                                         }
                                                         runOnUiThread {
+                                                            val nextProgress = when {
+                                                                pct >= 0f -> pct.coerceIn(0.02f, 0.98f)
+                                                                clean.startsWith("stage:") -> null
+                                                                else -> steps[3].progress
+                                                            }
                                                             steps[3] = steps[3].copy(
-                                                                progress = pct.coerceIn(0.25f, 0.98f),
+                                                                progress = nextProgress,
                                                                 detail = clean.ifEmpty { "Extracting shaders..." },
                                                             )
                                                             pipelineState = pipelineState.copy(steps = steps.toList())

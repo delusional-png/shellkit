@@ -1,9 +1,12 @@
-### ShellKit PNK-Only (`v0.1.12-beta-pnk`) — What's New
-- **Improved Unity game detection & profile generation (#2):**
-  - Detects Unity games packaged with `data.unity3d`, `RuntimeInitializeOnLoads.json`, `unity default resources`, or `Data/boot.config` instead of falling back to `custom`.
-  - Reads the declared `address_space` (`36`/`39`-bit) directly from `main.npdm` and enables `mem_map_limit` for Unity titles (defaulting Unity to `39`-bit when undeclared).
-  - Prioritizes patch/update Program NCAs for the `main` build ID and `main.npdm` metadata in merged containers.
-- **Fault-tolerant Unreal v1 shader archive decoding (#3):**
-  - When a single shader in a version 1 `.ushaderbytecode` archive fails zlib decompression, ShellKit now logs its offset, sizes, and header bytes and skips only that shader instead of discarding the entire archive.
-- **Better built-in bug reports:**
-  - The in-app **Report Game Issue** button and copied template now automatically include the exact **ShellKit Version & Edition** and apply the `bug` / `logs-provided` labels.
+### ShellKit PNK-Only (`v0.1.13-beta-pnk`) — What's New
+- **Much smaller APK (~13 MB, down from ~60 MB):**
+  - Enabled R8 code & resource shrinking and compressed native libraries (`jniLibs`) without removing any built-in shader extractors or affecting extraction speed.
+- **Rate-limit-proof in-app updater:**
+  - Added an automatic fallback to GitHub's public releases feed when `api.github.com` returns `HTTP 403`/`429` on mobile or shared carrier networks.
+- **Live Step 4 shader extraction progress:**
+  - Fixed the progress bar freezing at 25% during shader scanning (`stage: looking for shaders in the game's code`); it now animates continuously during scanning and switches smoothly to live percentage progress once shader counts begin.
+  - Added a spinning active indicator and a live ticking elapsed timer on running pipeline steps.
+- **Merged 3-in-1 `.xci`/`.nsp` update overlay support:**
+  - Automatically detects embedded BKTR patch Program NCAs inside single merged base+update containers and applies the update RomFS overlay cleanly, with safe fallback for base-only dumps.
+- **Improved Unreal Engine 4/5 shader grouping:**
+  - Added `ShaderArchive-Global-=global` and `ShaderArchive-=game` grouping rules to UE4/UE5 `shader_groups`.

@@ -1,10 +1,16 @@
 package dev.shellkit.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,15 +51,21 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import dev.shellkit.app.BuildConfig
 import dev.shellkit.app.data.PipelineRunState
 import dev.shellkit.app.data.PipelineStepState
@@ -474,6 +486,32 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
         StepStatus.PENDING -> cs.onSurfaceVariant
     }
 
+    val spinAngle = if (isActive) {
+        val spinTransition = rememberInfiniteTransition(label = "stepIconSpin")
+        val angle by spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "syncRotation",
+        )
+        angle
+    } else {
+        0f
+    }
+    var liveElapsedMs by remember(step.id, isActive) { mutableLongStateOf(0L) }
+    LaunchedEffect(step.id, isActive) {
+        if (isActive) {
+            val startMs = System.currentTimeMillis()
+            while (true) {
+                liveElapsedMs = System.currentTimeMillis() - startMs
+                delay(500L)
+            }
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -493,7 +531,11 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
                     imageVector = statusIcon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            if (isActive) rotationZ = -spinAngle
+                        },
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -511,11 +553,26 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
                         )
                     }
                 }
-                step.durationMs?.let { ms ->
+                val rightLabel = when {
+                    step.durationMs != null -> String.format("%.1fs", step.durationMs / 1000.0)
+                    isActive -> {
+                        val secs = (liveElapsedMs / 1000L).coerceAtLeast(0L)
+                        val timeText = if (secs >= 60L) "${secs / 60L}m ${secs % 60L}s" else "${secs}s"
+                        val pct = step.progress?.let { "${(it * 100f).toInt().coerceIn(0, 100)}%" }
+                        if (pct != null) "$pct · $timeText" else timeText
+                    }
+                    else -> null
+                }
+                rightLabel?.let { label ->
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = String.format("%.1fs", ms / 1000.0),
+                        text = label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isErrorState) onErrSurface.copy(alpha = 0.75f) else cs.onSurfaceVariant,
+                        color = when {
+                            isErrorState -> onErrSurface.copy(alpha = 0.75f)
+                            isActive -> cs.primary
+                            else -> cs.onSurfaceVariant
+                        },
                     )
                 }
             }

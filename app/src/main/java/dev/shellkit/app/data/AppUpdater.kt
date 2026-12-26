@@ -26,74 +26,190 @@ data class AppUpdateInfo(
 
 object AppUpdater {
     private const val RELEASES_API = "https://api.github.com/repos/delusional-png/shellkit/releases?per_page=30"
+    private const val RELEASES_ATOM = "https://github.com/delusional-png/shellkit/releases.atom"
+    private const val EXPANDED_ASSETS_BASE = "https://github.com/delusional-png/shellkit/releases/expanded_assets/"
+    private const val GITHUB_BASE = "https://github.com"
 
     fun checkForUpdate(currentVersionName: String = BuildConfig.VERSION_NAME): Result<AppUpdateInfo?> {
-        return runCatching {
-            val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 15_000
-                useCaches = false
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("Cache-Control", "no-cache")
-                setRequestProperty("User-Agent", "ShellKit-Android/$currentVersionName")
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                conn.disconnect()
-                throw IllegalStateException("GitHub API returned HTTP $code")
-            }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
+        val apiResult = runCatching { checkViaGitHubApi(currentVersionName) }
+        if (apiResult.isSuccess) return apiResult
+        // GitHub's unauthenticated REST API (60 req/hr per IP) often returns HTTP 403/429 on mobile
+        // carrier / CGNAT networks. Fall back to the public Atom feed + expanded_assets page, which
+        // are served from github.com without REST API rate limits.
+        val atomResult = runCatching { checkViaReleasesAtom(currentVersionName) }
+        return if (atomResult.isSuccess) atomResult else apiResult
+    }
 
-            val arr = JSONArray(body)
-            val isPnkOnly = BuildConfig.PNK_ONLY
-            var best: AppUpdateInfo? = null
-            for (i in 0 until arr.length()) {
-                val rel = arr.optJSONObject(i) ?: continue
-                if (rel.optBoolean("draft", false)) continue
-                val tag = rel.optString("tag_name", "").trim()
-                if (tag.isEmpty()) continue
-                val assets = rel.optJSONArray("assets") ?: continue
-                var matchedUrl: String? = null
-                var matchedName: String? = null
-                var matchedSize = 0L
-                for (j in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(j) ?: continue
-                    val name = asset.optString("name", "")
-                    if (!name.endsWith(".apk", ignoreCase = true)) continue
-                    val ok = if (isPnkOnly) {
-                        name.startsWith("ShellKit-PNK-Only-", ignoreCase = true)
-                    } else {
-                        name.startsWith("ShellKit-Full-", ignoreCase = true) ||
-                            (name.startsWith("ShellKit-v", ignoreCase = true) && !name.contains("PNK", ignoreCase = true))
-                    }
-                    if (ok) {
-                        matchedUrl = asset.optString("browser_download_url", "")
-                        matchedName = name
-                        matchedSize = asset.optLong("size", 0L)
-                        break
-                    }
-                }
-                if (matchedUrl.isNullOrBlank() || matchedName.isNullOrBlank()) continue
-                if (isNewerVersion(tag, currentVersionName)) {
-                    val candidate = AppUpdateInfo(
-                        tagName = tag,
-                        displayVersion = normalizeVersionLabel(tag),
-                        title = rel.optString("name", "").ifBlank { "ShellKit $tag" },
-                        releaseNotes = rel.optString("body", "").trim(),
-                        downloadUrl = matchedUrl,
-                        assetName = matchedName,
-                        assetSizeBytes = matchedSize,
-                        htmlUrl = rel.optString("html_url", "https://github.com/delusional-png/shellkit/releases"),
-                    )
-                    if (best == null || isNewerVersion(candidate.tagName, best.tagName)) {
-                        best = candidate
-                    }
+    private fun matchesFlavorApk(name: String, isPnkOnly: Boolean): Boolean {
+        if (!name.endsWith(".apk", ignoreCase = true)) return false
+        return if (isPnkOnly) {
+            name.startsWith("ShellKit-PNK-Only-", ignoreCase = true)
+        } else {
+            name.startsWith("ShellKit-Full-", ignoreCase = true) ||
+                (name.startsWith("ShellKit-v", ignoreCase = true) && !name.contains("PNK", ignoreCase = true))
+        }
+    }
+
+    private fun checkViaGitHubApi(currentVersionName: String): AppUpdateInfo? {
+        val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            useCaches = false
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("User-Agent", "ShellKit-Android/$currentVersionName")
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            conn.disconnect()
+            throw IllegalStateException("GitHub API returned HTTP $code")
+        }
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+
+        val arr = JSONArray(body)
+        val isPnkOnly = BuildConfig.PNK_ONLY
+        var best: AppUpdateInfo? = null
+        for (i in 0 until arr.length()) {
+            val rel = arr.optJSONObject(i) ?: continue
+            if (rel.optBoolean("draft", false)) continue
+            val tag = rel.optString("tag_name", "").trim()
+            if (tag.isEmpty()) continue
+            val assets = rel.optJSONArray("assets") ?: continue
+            var matchedUrl: String? = null
+            var matchedName: String? = null
+            var matchedSize = 0L
+            for (j in 0 until assets.length()) {
+                val asset = assets.optJSONObject(j) ?: continue
+                val name = asset.optString("name", "")
+                if (matchesFlavorApk(name, isPnkOnly)) {
+                    matchedUrl = asset.optString("browser_download_url", "")
+                    matchedName = name
+                    matchedSize = asset.optLong("size", 0L)
+                    break
                 }
             }
-            best
+            if (matchedUrl.isNullOrBlank() || matchedName.isNullOrBlank()) continue
+            if (isNewerVersion(tag, currentVersionName)) {
+                val candidate = AppUpdateInfo(
+                    tagName = tag,
+                    displayVersion = normalizeVersionLabel(tag),
+                    title = rel.optString("name", "").ifBlank { "ShellKit $tag" },
+                    releaseNotes = rel.optString("body", "").trim(),
+                    downloadUrl = matchedUrl,
+                    assetName = matchedName,
+                    assetSizeBytes = matchedSize,
+                    htmlUrl = rel.optString("html_url", "https://github.com/delusional-png/shellkit/releases"),
+                )
+                if (best == null || isNewerVersion(candidate.tagName, best.tagName)) {
+                    best = candidate
+                }
+            }
         }
+        return best
+    }
+
+    private fun checkViaReleasesAtom(currentVersionName: String): AppUpdateInfo? {
+        val conn = (URL(RELEASES_ATOM).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            useCaches = false
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/atom+xml, application/xml, text/xml")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("User-Agent", "ShellKit-Android/$currentVersionName")
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            conn.disconnect()
+            throw IllegalStateException("GitHub releases feed returned HTTP $code")
+        }
+        val xml = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+
+        val isPnkOnly = BuildConfig.PNK_ONLY
+        val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
+        val linkRegex = Regex("""<link[^>]+href="([^"]+/releases/tag/([^"]+))"""")
+        val titleRegex = Regex("<title[^>]*>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
+        val contentRegex = Regex("<content[^>]*>(.*?)</content>", RegexOption.DOT_MATCHES_ALL)
+
+        var best: AppUpdateInfo? = null
+        for (entryMatch in entryRegex.findAll(xml)) {
+            val block = entryMatch.groupValues[1]
+            val linkMatch = linkRegex.find(block) ?: continue
+            val htmlUrl = decodeHtmlEntities(linkMatch.groupValues[1]).trim()
+            val tag = Uri.decode(linkMatch.groupValues[2]).trim()
+            if (tag.isEmpty() || !isNewerVersion(tag, currentVersionName)) continue
+            if (best != null && !isNewerVersion(tag, best.tagName)) continue
+
+            val asset = fetchExpandedAssetApk(tag, currentVersionName, isPnkOnly) ?: continue
+            val title = titleRegex.find(block)?.groupValues?.get(1)?.let { decodeHtmlEntities(it).trim() }
+                .orEmpty().ifBlank { "ShellKit $tag" }
+            val rawNotes = contentRegex.find(block)?.groupValues?.get(1).orEmpty()
+            val notes = decodeHtmlEntities(rawNotes)
+                .replace(Regex("<li[^>]*>", RegexOption.IGNORE_CASE), "• ")
+                .replace(Regex("</?(p|div|li|br|h[1-6]|ul|ol)[^>]*>", RegexOption.IGNORE_CASE), "\n")
+                .replace(Regex("<[^>]+>"), "")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+
+            best = AppUpdateInfo(
+                tagName = tag,
+                displayVersion = normalizeVersionLabel(tag),
+                title = title,
+                releaseNotes = notes,
+                downloadUrl = asset.first,
+                assetName = asset.second,
+                assetSizeBytes = 0L,
+                htmlUrl = htmlUrl.ifBlank { "https://github.com/delusional-png/shellkit/releases/tag/$tag" },
+            )
+        }
+        return best
+    }
+
+    private fun fetchExpandedAssetApk(
+        tag: String,
+        currentVersionName: String,
+        isPnkOnly: Boolean,
+    ): Pair<String, String>? {
+        val url = "$EXPANDED_ASSETS_BASE${Uri.encode(tag)}"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            useCaches = false
+            requestMethod = "GET"
+            setRequestProperty("Accept", "text/html")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("User-Agent", "ShellKit-Android/$currentVersionName")
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            conn.disconnect()
+            return null
+        }
+        val html = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+
+        val hrefRegex = Regex("""href="(/delusional-png/shellkit/releases/download/[^"]+\.apk)"""")
+        for (m in hrefRegex.findAll(html)) {
+            val path = decodeHtmlEntities(m.groupValues[1])
+            val name = Uri.decode(path.substringAfterLast('/'))
+            if (matchesFlavorApk(name, isPnkOnly)) {
+                return Pair("$GITHUB_BASE$path", name)
+            }
+        }
+        return null
+    }
+
+    private fun decodeHtmlEntities(input: String): String {
+        return input
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
     }
 
     fun downloadUpdateApk(
