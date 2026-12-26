@@ -20,12 +20,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify Python syntax
+      - name: Verify Python syntax and bridge contracts
         run: |
           python3 -m py_compile \
             app/src/main/python/shellkit_py/*.py \
             app/src/main/python/peanuts_packer/*.py \
             app/src/main/python/peanuts_packer/formats/*.py
+          python3 app/src/test/python/test_runner_contract.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

@@ -346,6 +346,7 @@ object PnkPacker {
             }
 
             val payload = linkedMapOf<String, ByteArray>()
+            var totalUncompressed = 0L
             for (e in entries) {
                 if (e.isDirectory) continue
                 val violation = checkZeroGameData(e.name)
@@ -353,7 +354,12 @@ object PnkPacker {
                     return PnkVerifyResult(false, violation, size, entries.size)
                 }
                 if (e.name != "kit.toml" && e.name != "kit.sig" && e.name != "kit.cert") {
-                    payload[e.name] = zf.getInputStream(e).readBytes()
+                    val data = zf.getInputStream(e).use { it.readBytes() }
+                    totalUncompressed += data.size
+                    if (totalUncompressed > MAX_ARCHIVE_BYTES) {
+                        return PnkVerifyResult(false, "Uncompressed payload exceeds 64 MiB limit.", size, entries.size)
+                    }
+                    payload[e.name] = data
                 }
             }
 

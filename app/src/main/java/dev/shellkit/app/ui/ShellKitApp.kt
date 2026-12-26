@@ -1042,8 +1042,8 @@ private fun BuildScreen(
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                        Text(sub, style = MaterialTheme.typography.labelSmall)
+                                        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(sub, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             } else {
@@ -1055,8 +1055,8 @@ private fun BuildScreen(
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(label, style = MaterialTheme.typography.labelMedium)
-                                        Text(sub, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(sub, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }

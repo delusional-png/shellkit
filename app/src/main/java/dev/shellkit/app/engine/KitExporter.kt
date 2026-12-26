@@ -663,6 +663,9 @@ object KitExporter {
             return KitVerifyReport(false, KitFormat.PNK_V1, "UNKNOWN", "File not found", listOf("File does not exist"), emptyList())
         }
 
+        if (pnkFile.length() > 64L * 1024L * 1024L) {
+            return KitVerifyReport(false, KitFormat.PNK_V1, "UNKNOWN", "Archive exceeds 64 MiB limit", listOf("Archive exceeds 64 MiB safety limit"), emptyList())
+        }
         val raw = pnkFile.readBytes()
         if (raw.size < 38) {
             return KitVerifyReport(false, KitFormat.PNK_V1, "UNKNOWN", "Archive too small", listOf("Not a valid ZIP archive"), emptyList())
