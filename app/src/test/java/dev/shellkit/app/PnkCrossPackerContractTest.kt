@@ -90,4 +90,46 @@ class PnkCrossPackerContractTest {
             assertFalse("Small games should not emit mem_used override", gameTsv.contains("mem_used\t"))
         }
     }
+
+    @Test
+    fun verifiersRejectCorruptAndNonZipArchivesGracefully() {
+        val corrupt = File(tempFolder.root, "corrupt.pnk")
+        corrupt.writeBytes("not a zip archive at all".repeat(4).toByteArray())
+
+        val v1 = PnkPacker.verifyPnk(corrupt)
+        assertFalse("verifyPnk should reject corrupt archive without throwing", v1.passed)
+
+        val v2 = KitExporter.verifyPnkV1Kit(corrupt)
+        assertFalse("verifyPnkV1Kit should reject corrupt archive without throwing", v2.ok)
+    }
+
+    @Test
+    fun verifiersRejectZipBombExpandingPast64MiB() {
+        val bomb = File(tempFolder.root, "bomb.pnk")
+        val kitToml = "format = \"pnk/1\"\n".toByteArray(Charsets.UTF_8)
+        java.util.zip.ZipOutputStream(bomb.outputStream()).use { zos ->
+            val kitEntry = java.util.zip.ZipEntry("kit.toml").apply {
+                method = java.util.zip.ZipEntry.STORED
+                size = kitToml.size.toLong()
+                compressedSize = kitToml.size.toLong()
+                crc = java.util.zip.CRC32().apply { update(kitToml) }.value
+            }
+            zos.putNextEntry(kitEntry)
+            zos.write(kitToml)
+            zos.closeEntry()
+
+            // Write 65 MiB of zeros (compresses to ~65 KiB on disk, expands past 64 MiB limit)
+            zos.putNextEntry(java.util.zip.ZipEntry("profile/game.tsv"))
+            val chunk = ByteArray(1024 * 1024)
+            repeat(65) { zos.write(chunk) }
+            zos.closeEntry()
+        }
+        assertTrue("Compressed zip bomb should be tiny on disk", bomb.length() < 1024 * 1024)
+
+        val v1 = PnkPacker.verifyPnk(bomb)
+        assertFalse("verifyPnk must reject >64 MiB uncompressed payload", v1.passed)
+
+        val v2 = KitExporter.verifyPnkV1Kit(bomb)
+        assertFalse("verifyPnkV1Kit must reject >64 MiB uncompressed payload", v2.ok)
+    }
 }

@@ -53,18 +53,19 @@ class BuildForegroundService : Service() {
                 putExtra(EXTRA_STEP, step)
                 putExtra(EXTRA_TOTAL, total)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
             }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, BuildForegroundService::class.java).apply {
-                action = ACTION_STOP
+            runCatching {
+                context.stopService(Intent(context, BuildForegroundService::class.java))
             }
-            context.startService(intent)
         }
     }
 }

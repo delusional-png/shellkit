@@ -569,7 +569,12 @@ class MainActivity : ComponentActivity() {
                     onShareLogs = { sharePlainText("ShellKit Build Log", buildLogger.exportText()) },
                     onRequestSupport = { report ->
                         val url = SupportReporter.buildIssueUrl(report)
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }.onFailure {
+                            copyToClipboard("ShellKit Support URL", url)
+                            statusBanner = "No browser found — copied support link to clipboard."
+                        }
                     },
                     onCopyReport = { report ->
                         copyToClipboard("ShellKit Support Report", SupportReporter.buildSanitizedBody(report))
@@ -1963,8 +1968,25 @@ class MainActivity : ComponentActivity() {
                                     val targetDir = File(filesDir, "profiles/$tid")
                                     val targetFile = File(targetDir, relName)
                                     if (!targetFile.isFile || targetFile.length() == 0L) {
-                                        targetDir.mkdirs()
-                                        targetFile.writeBytes(zis.readBytes())
+                                        val buf = ByteArray(16 * 1024)
+                                        val baos = java.io.ByteArrayOutputStream()
+                                        var total = 0L
+                                        val maxEntry = 16L * 1024L * 1024L
+                                        var oversized = false
+                                        while (true) {
+                                            val n = zis.read(buf)
+                                            if (n <= 0) break
+                                            total += n
+                                            if (total > maxEntry) {
+                                                oversized = true
+                                                break
+                                            }
+                                            baos.write(buf, 0, n)
+                                        }
+                                        if (!oversized) {
+                                            targetDir.mkdirs()
+                                            targetFile.writeBytes(baos.toByteArray())
+                                        }
                                     }
                                 }
                             }

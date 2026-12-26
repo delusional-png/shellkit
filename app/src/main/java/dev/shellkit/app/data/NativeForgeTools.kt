@@ -590,6 +590,12 @@ object TermuxHandoff {
     const val DEFAULT_BUILDER_BRANCH = "apk-builder"
     const val DEFAULT_WORKFLOW_FILE = "build-test-apk.yml"
 
+    private val SAFE_REPO_RE = Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+    private val SAFE_BRANCH_RE = Regex("^[A-Za-z0-9._/-]+$")
+    private val SAFE_TID_RE = Regex("^[0-9A-Fa-f]{16}$")
+
+    private fun shQuote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+
     fun buildPushCommand(
         titleId: String,
         exportFolderOnSdcard: String,
@@ -597,21 +603,25 @@ object TermuxHandoff {
         upstreamBranch: String = DEFAULT_UPSTREAM_BRANCH,
         autoBuildTestApk: Boolean = true,
     ): String {
-        val tid = titleId.trim().uppercase(Locale.US)
+        val rawTid = titleId.trim().uppercase(Locale.US)
+        val tid = if (SAFE_TID_RE.matches(rawTid)) rawTid else "0000000000000000"
         val tidLow = tid.lowercase(Locale.US)
         val branch = "new-game-$tidLow"
+        val safeRepo = forkRepo.trim().takeIf { SAFE_REPO_RE.matches(it) } ?: DEFAULT_FORK_REPO
+        val safeBranch = upstreamBranch.trim().takeIf { SAFE_BRANCH_RE.matches(it) } ?: DEFAULT_UPSTREAM_BRANCH
+        val qFolder = shQuote(exportFolderOnSdcard)
         val steps = mutableListOf(
-            "test -s \"$exportFolderOnSdcard/game.tsv\"",
-            "test \$(wc -l < \"$exportFolderOnSdcard/shader_map.tsv\") -ge 2",
+            "test -s $qFolder/game.tsv",
+            "test \$(wc -l < $qFolder/shader_map.tsv) -ge 2",
             "gh auth setup-git",
-            "(gh repo sync \"$forkRepo\" -b \"$upstreamBranch\" || true)",
+            "(gh repo sync \"$safeRepo\" -b \"$safeBranch\" || true)",
             "rm -rf ~/shellkit-push",
-            "git clone --depth 1 -b \"$upstreamBranch\" \"https://github.com/$forkRepo.git\" ~/shellkit-push",
+            "git clone --depth 1 -b \"$safeBranch\" \"https://github.com/$safeRepo.git\" ~/shellkit-push",
             "cd ~/shellkit-push",
             "git checkout -B \"$branch\"",
             "PROF_DIR=\$([ -d games ] && echo games || echo dm/games)",
             "mkdir -p \"\$PROF_DIR/$tid\"",
-            "cp \"$exportFolderOnSdcard\"/*.tsv \"\$PROF_DIR/$tid/\"",
+            "cp $qFolder/*.tsv \"\$PROF_DIR/$tid/\"",
             "rm -f \"\$PROF_DIR/$tid/vk_prewarm.bin\"",
             "git add \"\$PROF_DIR/$tid/\"",
             "test -z \"\$(git diff --cached --name-only | grep -v \"^\$PROF_DIR/$tid/\")\"",
@@ -622,10 +632,10 @@ object TermuxHandoff {
         )
         if (autoBuildTestApk) {
             steps.add(
-                "(gh workflow run $DEFAULT_WORKFLOW_FILE --repo \"$forkRepo\" --ref $DEFAULT_BUILDER_BRANCH -f branch=\"$branch\" -f title_id=\"$tid\" -f app_label=\"Peanuts Test\" && echo \"PUSHED $branch & STARTED TEST APK BUILD!\" || echo \"PUSHED $branch (workflow trigger skipped — check $DEFAULT_BUILDER_BRANCH branch)\")"
+                "(gh workflow run $DEFAULT_WORKFLOW_FILE --repo \"$safeRepo\" --ref $DEFAULT_BUILDER_BRANCH -f branch=\"$branch\" -f title_id=\"$tid\" -f app_label=\"Peanuts Test\" && echo \"PUSHED $branch & STARTED TEST APK BUILD!\" || echo \"PUSHED $branch (workflow trigger skipped — check $DEFAULT_BUILDER_BRANCH branch)\")"
             )
         } else {
-            steps.add("echo \"PUSHED $branch TO $forkRepo!\"")
+            steps.add("echo \"PUSHED $branch TO $safeRepo!\"")
         }
         return steps.joinToString(" && ")
     }

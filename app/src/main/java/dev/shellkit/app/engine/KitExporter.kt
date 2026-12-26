@@ -378,11 +378,17 @@ object KitExporter {
 
         val entries = LinkedHashMap<String, ByteArray>()
         var totalUnpacked = 0L
+        var entryCount = 0
         runCatching {
             ZipInputStream(FileInputStream(zipFile)).use { zis ->
                 while (true) {
                     val e = zis.nextEntry ?: break
                     if (e.isDirectory) continue
+                    entryCount += 1
+                    if (entryCount > 4096) {
+                        errors += "Archive exceeds 4096-entry limit"
+                        break
+                    }
                     val n = e.name
                     if (n.endsWith(".py") || n.endsWith(".pyc")) {
                         errors += "Contains code ($n): unsigned build kits are data-only"
@@ -390,14 +396,13 @@ object KitExporter {
                     if (entries.containsKey(n)) {
                         errors += "Duplicate entry: $n"
                     }
-                    val data = zis.readBytes()
-                    if (data.size.toLong() > MAX_HELD_BYTES) {
-                        errors += "$n exceeds 16 MB per-file limit"
+                    val remaining = (MAX_UNPACKED_BYTES - totalUnpacked).coerceAtMost(MAX_HELD_BYTES)
+                    val data = readBoundedBytes(zis, remaining)
+                    if (data == null) {
+                        errors += "$n exceeds per-file (16 MB) or total unpacked (256 MB) limit"
+                        break
                     }
                     totalUnpacked += data.size.toLong()
-                    if (totalUnpacked > MAX_UNPACKED_BYTES) {
-                        errors += "Unpacked size exceeds 256 MB limit"
-                    }
                     entries[n] = data
                 }
             }
@@ -656,6 +661,21 @@ object KitExporter {
     /**
      * Verifies a `.pnk` v1 archive against `davdxpx/pnk-crates` container and manifest rules.
      */
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Long): ByteArray? {
+        if (maxBytes < 0L) return null
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     fun verifyPnkV1Kit(pnkFile: File): KitVerifyReport {
         val errors = mutableListOf<String>()
         val warnings = mutableListOf<String>()
@@ -663,22 +683,26 @@ object KitExporter {
             return KitVerifyReport(false, KitFormat.PNK_V1, "UNKNOWN", "File not found", listOf("File does not exist"), emptyList())
         }
 
-        if (pnkFile.length() > 64L * 1024L * 1024L) {
+        val maxPnkBytes = 64L * 1024L * 1024L
+        if (pnkFile.length() > maxPnkBytes) {
             return KitVerifyReport(false, KitFormat.PNK_V1, "UNKNOWN", "Archive exceeds 64 MiB limit", listOf("Archive exceeds 64 MiB safety limit"), emptyList())
         }
-        val raw = pnkFile.readBytes()
-        if (raw.size < 38) {
+        val headerBuf = ByteArray(64)
+        val headerRead = runCatching {
+            FileInputStream(pnkFile).use { it.read(headerBuf) }
+        }.getOrDefault(-1)
+        if (headerRead < 38) {
             return KitVerifyReport(false, KitFormat.PNK_V1, "UNKNOWN", "Archive too small", listOf("Not a valid ZIP archive"), emptyList())
         }
 
         // Check ZIP Local File Header at offset 0: PK\x03\x04, method == 0 (STORED), filename == "kit.toml"
-        val sig = ByteBuffer.wrap(raw, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
+        val sig = ByteBuffer.wrap(headerBuf, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
         if (sig != 0x04034B50) {
             errors += "Archive does not start with ZIP local file header at offset 0"
         } else {
-            val method = ByteBuffer.wrap(raw, 8, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
-            val nameLen = ByteBuffer.wrap(raw, 26, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
-            val firstName = if (30 + nameLen <= raw.size) String(raw, 30, nameLen, Charsets.UTF_8) else ""
+            val method = ByteBuffer.wrap(headerBuf, 8, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+            val nameLen = ByteBuffer.wrap(headerBuf, 26, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+            val firstName = if (30 + nameLen <= headerRead) String(headerBuf, 30, nameLen, Charsets.UTF_8) else ""
             if (firstName != "kit.toml") {
                 errors += "First ZIP entry at offset 0 must be kit.toml (found '$firstName')"
             }
@@ -688,19 +712,37 @@ object KitExporter {
         }
 
         val entries = TreeMap<String, ByteArray>()
+        val seenNames = hashSetOf<String>()
         var kitTomlBytes: ByteArray? = null
+        var totalUncompressed = 0L
+        var entryCount = 0
         runCatching {
             ZipFile(pnkFile).use { zf ->
                 val en = zf.entries()
                 while (en.hasMoreElements()) {
                     val e = en.nextElement()
                     if (e.isDirectory) continue
+                    entryCount += 1
+                    if (entryCount > 4096) {
+                        errors += "Archive exceeds 4096-entry safety limit"
+                        break
+                    }
                     val name = e.name
+                    if (!seenNames.add(name)) {
+                        errors += "Duplicate entry: $name"
+                        continue
+                    }
                     if (name.contains("..") || name.startsWith("/") || name.contains("\\")) {
                         errors += "Invalid entry path: $name"
                         continue
                     }
-                    val data = zf.getInputStream(e).use { it.readBytes() }
+                    val remaining = maxPnkBytes - totalUncompressed
+                    val data = zf.getInputStream(e).use { readBoundedBytes(it, remaining) }
+                    if (data == null) {
+                        errors += "Uncompressed payload exceeds 64 MiB safety limit"
+                        break
+                    }
+                    totalUncompressed += data.size.toLong()
                     if (name == "kit.toml") {
                         kitTomlBytes = data
                     } else if (name != "kit.sig" && name != "kit.cert") {

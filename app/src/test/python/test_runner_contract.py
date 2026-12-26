@@ -60,6 +60,13 @@ def main() -> None:
         for fn in ("run_real_shader_split", "unoodle_info", "runtime_info"):
             assert callable(getattr(runner, fn, None)), f"runner.{fn} missing"
 
+        # 4. Yaz0 / Oodle safety guards (short buffers, bad magic, cap limits)
+        assert runner._OOZ_LIMIT == (256 << 20), "runner._OOZ_LIMIT must be 256 MiB"
+        assert runner._YAZ0_LIMIT == (256 << 20), "runner._YAZ0_LIMIT must be 256 MiB"
+        assert runner._inprocess_yaz0_decode(b"short") is None, "short Yaz0 input must return None"
+        assert runner._inprocess_yaz0_decode(b"NOPE" + b"\x00" * 20) is None, "bad Yaz0 magic must return None"
+        assert runner._inprocess_oodle_decode(b"\x00" * 16, runner._OOZ_LIMIT + 1) is None, "oversized Oodle raw_len must return None"
+
     print("PYTHON_CONTRACT_OK")
 
 

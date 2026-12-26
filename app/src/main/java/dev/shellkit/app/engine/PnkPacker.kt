@@ -191,6 +191,21 @@ object PnkPacker {
         }
     }
 
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Long): ByteArray? {
+        if (maxBytes < 0L) return null
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     fun verifyProfileZip(file: File): PnkVerifyResult {
         if (!file.exists()) return PnkVerifyResult(false, "File does not exist.", 0L, 0)
         val size = file.length()
@@ -199,6 +214,9 @@ object PnkPacker {
             ZipFile(file).use { zf ->
                 val entries = zf.entries().toList().filterNot { it.isDirectory }
                 if (entries.isEmpty()) return PnkVerifyResult(false, "Empty profile archive.", size, 0)
+                if (entries.size > MAX_ENTRIES) {
+                    return PnkVerifyResult(false, "Too many entries (${entries.size} > $MAX_ENTRIES).", size, entries.size)
+                }
                 for (entry in entries) {
                     val v = checkZeroGameData(entry.name)
                     if (v != null) return PnkVerifyResult(false, v, size, entries.size)
@@ -207,11 +225,15 @@ object PnkPacker {
                     ?: return PnkVerifyResult(false, "Missing dm/games/<TID>/game.tsv.", size, entries.size)
                 val mapEntry = entries.firstOrNull { it.name.endsWith("/shader_map.tsv") || it.name == "shader_map.tsv" }
                     ?: return PnkVerifyResult(false, "Missing shader_map.tsv.", size, entries.size)
-                val gameText = zf.getInputStream(gameEntry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val gameBytes = zf.getInputStream(gameEntry).use { readBoundedBytes(it, 4L * 1024L * 1024L) }
+                    ?: return PnkVerifyResult(false, "game.tsv exceeds 4 MiB limit.", size, entries.size)
+                val gameText = gameBytes.toString(Charsets.UTF_8)
                 if (!gameText.contains("title_id\t") || !gameText.contains("build\t")) {
                     return PnkVerifyResult(false, "game.tsv missing required title_id or build row.", size, entries.size)
                 }
-                val mapText = zf.getInputStream(mapEntry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val mapBytes = zf.getInputStream(mapEntry).use { readBoundedBytes(it, 32L * 1024L * 1024L) }
+                    ?: return PnkVerifyResult(false, "shader_map.tsv exceeds 32 MiB limit.", size, entries.size)
+                val mapText = mapBytes.toString(Charsets.UTF_8)
                 val shaderRows = countShaderDataRows(mapText)
                 if (shaderRows <= 0) {
                     return PnkVerifyResult(false, "shader_map.tsv has 0 shader rows.", size, entries.size)
@@ -320,85 +342,94 @@ object PnkPacker {
             return PnkVerifyResult(false, "Archive exceeds 64 MiB limit.", size, 0)
         }
 
-        ZipFile(file).use { zf ->
-            val entries = zf.entries().toList()
-            if (entries.isEmpty()) {
-                return PnkVerifyResult(false, "Empty .pnk archive.", size, 0)
-            }
-            if (entries.size > MAX_ENTRIES) {
-                return PnkVerifyResult(false, "Too many entries (${entries.size} > $MAX_ENTRIES).", size, entries.size)
-            }
-
-            val first = entries.first()
-            if (first.name != "kit.toml") {
-                return PnkVerifyResult(false, "First ZIP entry must be kit.toml (found ${first.name}).", size, entries.size)
-            }
-            if (first.method != ZipEntry.STORED) {
-                return PnkVerifyResult(false, "kit.toml must be stored uncompressed (method 0).", size, entries.size)
-            }
-
-            val kitText = zf.getInputStream(first).bufferedReader(Charsets.UTF_8).readText()
-            if (kitText.contains("\r")) {
-                return PnkVerifyResult(false, "kit.toml must use LF line endings only.", size, entries.size)
-            }
-            if (!kitText.trimStart().startsWith("format = \"pnk/1\"")) {
-                return PnkVerifyResult(false, "kit.toml must start with format = \"pnk/1\".", size, entries.size)
-            }
-
-            val payload = linkedMapOf<String, ByteArray>()
-            var totalUncompressed = 0L
-            for (e in entries) {
-                if (e.isDirectory) continue
-                val violation = checkZeroGameData(e.name)
-                if (violation != null) {
-                    return PnkVerifyResult(false, violation, size, entries.size)
+        return runCatching {
+            ZipFile(file).use { zf ->
+                val entries = zf.entries().toList()
+                if (entries.isEmpty()) {
+                    return@runCatching PnkVerifyResult(false, "Empty .pnk archive.", size, 0)
                 }
-                if (e.name != "kit.toml" && e.name != "kit.sig" && e.name != "kit.cert") {
-                    val data = zf.getInputStream(e).use { it.readBytes() }
-                    totalUncompressed += data.size
-                    if (totalUncompressed > MAX_ARCHIVE_BYTES) {
-                        return PnkVerifyResult(false, "Uncompressed payload exceeds 64 MiB limit.", size, entries.size)
+                if (entries.size > MAX_ENTRIES) {
+                    return@runCatching PnkVerifyResult(false, "Too many entries (${entries.size} > $MAX_ENTRIES).", size, entries.size)
+                }
+
+                val first = entries.first()
+                if (first.name != "kit.toml") {
+                    return@runCatching PnkVerifyResult(false, "First ZIP entry must be kit.toml (found ${first.name}).", size, entries.size)
+                }
+                if (first.method != ZipEntry.STORED) {
+                    return@runCatching PnkVerifyResult(false, "kit.toml must be stored uncompressed (method 0).", size, entries.size)
+                }
+
+                val kitBytes = zf.getInputStream(first).use { readBoundedBytes(it, 1024L * 1024L) }
+                    ?: return@runCatching PnkVerifyResult(false, "kit.toml exceeds 1 MiB limit.", size, entries.size)
+                val kitText = kitBytes.toString(Charsets.UTF_8)
+                if (kitText.contains("\r")) {
+                    return@runCatching PnkVerifyResult(false, "kit.toml must use LF line endings only.", size, entries.size)
+                }
+                if (!kitText.trimStart().startsWith("format = \"pnk/1\"")) {
+                    return@runCatching PnkVerifyResult(false, "kit.toml must start with format = \"pnk/1\".", size, entries.size)
+                }
+
+                val payload = linkedMapOf<String, ByteArray>()
+                val seen = hashSetOf<String>()
+                var totalUncompressed = kitBytes.size.toLong()
+                for (e in entries) {
+                    if (e.isDirectory) continue
+                    if (!seen.add(e.name)) {
+                        return@runCatching PnkVerifyResult(false, "Duplicate entry in .pnk archive: ${e.name}", size, entries.size)
                     }
-                    payload[e.name] = data
+                    val violation = checkZeroGameData(e.name)
+                    if (violation != null) {
+                        return@runCatching PnkVerifyResult(false, violation, size, entries.size)
+                    }
+                    if (e.name != "kit.toml" && e.name != "kit.sig" && e.name != "kit.cert") {
+                        val remaining = MAX_ARCHIVE_BYTES - totalUncompressed
+                        val data = zf.getInputStream(e).use { readBoundedBytes(it, remaining) }
+                            ?: return@runCatching PnkVerifyResult(false, "Uncompressed payload exceeds 64 MiB limit.", size, entries.size)
+                        totalUncompressed += data.size
+                        payload[e.name] = data
+                    }
                 }
-            }
 
-            val gameTsvBytes = payload["profile/game.tsv"]
-                ?: return PnkVerifyResult(false, "Missing profile/game.tsv required by Peanuts Native.", size, entries.size)
-            val gameTsvText = gameTsvBytes.toString(Charsets.UTF_8)
-            for (reqKey in listOf("title_id\t", "name\t", "romfs_marker\t", "shader_note\t")) {
-                if (!gameTsvText.contains(reqKey)) {
-                    return PnkVerifyResult(false, "profile/game.tsv is missing required key: ${reqKey.trim()}", size, entries.size)
+                val gameTsvBytes = payload["profile/game.tsv"]
+                    ?: return@runCatching PnkVerifyResult(false, "Missing profile/game.tsv required by Peanuts Native.", size, entries.size)
+                val gameTsvText = gameTsvBytes.toString(Charsets.UTF_8)
+                for (reqKey in listOf("title_id\t", "name\t", "romfs_marker\t", "shader_note\t")) {
+                    if (!gameTsvText.contains(reqKey)) {
+                        return@runCatching PnkVerifyResult(false, "profile/game.tsv is missing required key: ${reqKey.trim()}", size, entries.size)
+                    }
                 }
-            }
 
-            val shaderMapBytes = payload["profile/shader_map.tsv"]
-                ?: payload["shaders/base/shader_map.tsv"]
-                ?: return PnkVerifyResult(false, "Missing profile/shader_map.tsv.", size, entries.size)
-            val shaderRows = countShaderDataRows(shaderMapBytes.toString(Charsets.UTF_8))
-            if (shaderRows == 0) {
-                return PnkVerifyResult(false, "shader_map.tsv has 0 shader rows.", size, entries.size)
-            }
-
-            val expectedDigests = computeModuleDigests(payload)
-            for ((mod, sha) in expectedDigests) {
-                val expectedNeedle = "sha256 = \"$sha\""
-                if (!kitText.contains(expectedNeedle)) {
-                    return PnkVerifyResult(
-                        false,
-                        "Module digest mismatch for [$mod] in kit.toml.",
-                        size,
-                        entries.size,
-                    )
+                val shaderMapBytes = payload["profile/shader_map.tsv"]
+                    ?: payload["shaders/base/shader_map.tsv"]
+                    ?: return@runCatching PnkVerifyResult(false, "Missing profile/shader_map.tsv.", size, entries.size)
+                val shaderRows = countShaderDataRows(shaderMapBytes.toString(Charsets.UTF_8))
+                if (shaderRows == 0) {
+                    return@runCatching PnkVerifyResult(false, "shader_map.tsv has 0 shader rows.", size, entries.size)
                 }
-            }
 
-            return PnkVerifyResult(
-                passed = true,
-                summary = "Verified .pnk v1 (${entries.size} entries, $shaderRows shader rows, game.tsv + runtime.toml valid).",
-                archiveSizeBytes = size,
-                entryCount = entries.size,
-            )
+                val expectedDigests = computeModuleDigests(payload)
+                for ((mod, sha) in expectedDigests) {
+                    val expectedNeedle = "sha256 = \"$sha\""
+                    if (!kitText.contains(expectedNeedle)) {
+                        return@runCatching PnkVerifyResult(
+                            false,
+                            "Module digest mismatch for [$mod] in kit.toml.",
+                            size,
+                            entries.size,
+                        )
+                    }
+                }
+
+                PnkVerifyResult(
+                    passed = true,
+                    summary = "Verified .pnk v1 (${entries.size} entries, $shaderRows shader rows, game.tsv + runtime.toml valid).",
+                    archiveSizeBytes = size,
+                    entryCount = entries.size,
+                )
+            }
+        }.getOrElse { err ->
+            PnkVerifyResult(false, "Invalid .pnk archive: ${err.message}", size, 0)
         }
     }
 

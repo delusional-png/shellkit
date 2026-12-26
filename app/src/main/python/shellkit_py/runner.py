@@ -185,36 +185,39 @@ def _load_unoodle(native_lib_dir: str = ""):
     return None
 
 
+_OOZ_LIMIT = 256 << 20  # 256 MiB safety cap (matches unoodle_bridge.cpp OOZ_LIMIT)
+_YAZ0_LIMIT = 256 << 20  # 256 MiB safety cap
+
+
 def _inprocess_oodle_decode(comp: bytes, raw_len: int, native_lib_dir: str = ""):
     lib = _load_unoodle(native_lib_dir)
-    if lib is None or not comp or raw_len <= 0:
+    if lib is None or not comp or raw_len <= 0 or raw_len > _OOZ_LIMIT:
         return None
-    out = ctypes.create_string_buffer(raw_len)
+    try:
+        out = ctypes.create_string_buffer(raw_len)
+    except MemoryError:
+        return None
     got = lib.unoodle_decompress(comp, len(comp), out, raw_len)
     if got != raw_len:
         return None
     return out.raw[:raw_len]
 
 
-_YAZ0_LIMIT = 1 << 30  # 1 GiB safety cap
-
-
 def _inprocess_yaz0_decode(data, native_lib_dir: str = ""):
     lib = _load_unoodle(native_lib_dir)
     if lib is None or not hasattr(lib, "yaz0_decompress"):
         return None
-    if isinstance(data, bytes):
-        src = data
-    elif isinstance(data, (bytearray, memoryview)):
-        src = bytes(data)
-    else:
+    if not isinstance(data, (bytes, bytearray, memoryview)):
         return None
-    src_len = len(src)
-    n = int.from_bytes(src[4:8], "big")
+    src_len = len(data)
+    if src_len < 16 or bytes(data[:4]) != b"Yaz0":
+        return None
+    n = int.from_bytes(data[4:8], "big")
     if n > (src_len // 25) * 2184 + 2184 or n > _YAZ0_LIMIT:
         return None
     if n == 0:
         return b""
+    src = data if isinstance(data, bytes) else bytes(data)
     try:
         out = ctypes.create_string_buffer(n)
     except MemoryError:
@@ -449,6 +452,16 @@ def run_real_shader_split(
         shader_split.GAME = _sk_game.load()
         from shellkit_py.direct_romfs import DirectRomfsImage
     except Exception as exc:
+        if fault_fh is not None:
+            try:
+                import faulthandler
+                faulthandler.disable()
+            except Exception:
+                pass
+            try:
+                fault_fh.close()
+            except Exception:
+                pass
         return json.dumps({
             "ok": False,
             "error": f"Import error ({type(exc).__name__}): {exc}",

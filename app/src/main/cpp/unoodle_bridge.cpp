@@ -111,7 +111,8 @@ int lz4_decompress_block(const uint8_t *src, int src_len, uint8_t *dst, int dst_
 
 __attribute__((visibility("default")))
 int yaz0_decompress(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len) {
-    if (!src || src_len < 16 || (dst_len > 0 && !dst)) return -1;
+    if (!src || src_len < 16 || dst_len > OOZ_LIMIT || (dst_len > 0 && !dst)) return -1;
+    if (src[0] != 'Y' || src[1] != 'a' || src[2] != 'z' || src[3] != '0') return -1;
     size_t o = 0, si = 16;
     while (o < dst_len) {
         if (si >= src_len) return -1;
