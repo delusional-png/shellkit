@@ -1,12 +1,7 @@
-### ShellKit PNK-Only (`v0.1.13-beta-pnk`) — What's New
-- **Much smaller APK (~13 MB, down from ~60 MB):**
-  - Enabled R8 code & resource shrinking and compressed native libraries (`jniLibs`) without removing any built-in shader extractors or affecting extraction speed.
-- **Rate-limit-proof in-app updater:**
-  - Added an automatic fallback to GitHub's public releases feed when `api.github.com` returns `HTTP 403`/`429` on mobile or shared carrier networks.
-- **Live Step 4 shader extraction progress:**
-  - Fixed the progress bar freezing at 25% during shader scanning (`stage: looking for shaders in the game's code`); it now animates continuously during scanning and switches smoothly to live percentage progress once shader counts begin.
-  - Added a spinning active indicator and a live ticking elapsed timer on running pipeline steps.
-- **Merged 3-in-1 `.xci`/`.nsp` update overlay support:**
-  - Automatically detects embedded BKTR patch Program NCAs inside single merged base+update containers and applies the update RomFS overlay cleanly, with safe fallback for base-only dumps.
-- **Improved Unreal Engine 4/5 shader grouping:**
-  - Added `ShaderArchive-Global-=global` and `ShaderArchive-=game` grouping rules to UE4/UE5 `shader_groups`.
+### ShellKit PNK-Only (`v0.1.14-beta-pnk`) — What's New
+- **Automatic `mem_used` sizing for large-module games:**
+  - Measures the total uncompressed size of all ExeFS code modules (`main`, `subsdk*`, `sdk`, `rtld`) and automatically increases `mem_used` when a game exceeds Horizon's 64 MB default—fixing `SetHeapSize > app_pool` startup crashes on large-module games (such as *A.O.T. 2*) with zero change for standard games.
+- **GLSLC runtime shader heads-up notice:**
+  - When a game imports `glslcCompile` to compile shaders at runtime, ShellKit now displays a clear amber notice on the completed profile card so testers know only precompiled shaders could be extracted offline.
+- **Smoother Step 4 startup progress:**
+  - Removed leftover static initial progress values before shader scanning begins so the animated progress bar runs smoothly from the start of Step 4.

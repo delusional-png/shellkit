@@ -40,4 +40,5 @@ data class PipelineRunState(
     val completedTitleId: String? = null,
     val completedExportDir: String? = null,
     val errorSummary: String? = null,
+    val runtimeWarning: String? = null,
 )

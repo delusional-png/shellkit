@@ -109,6 +109,7 @@ fun AnimatedPipelineDeck(
                     fileName = profileName,
                     titleId = state.completedTitleId,
                     exportDir = state.completedExportDir,
+                    runtimeWarning = state.runtimeWarning,
                     onShare = { onShareCompletedPnk(profileName) },
                     onSavePnk = { onSaveCompletedPnk(resolvedTid) },
                     onPushInTermux = {
@@ -160,6 +161,7 @@ private fun CompletedKitCard(
     fileName: String,
     titleId: String?,
     exportDir: String?,
+    runtimeWarning: String? = null,
     onShare: () -> Unit,
     onSavePnk: () -> Unit = {},
     onPushInTermux: () -> Unit,
@@ -204,6 +206,33 @@ private fun CompletedKitCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
+            if (!runtimeWarning.isNullOrBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    color = Color(0xFFFFB300).copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFFFB300),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = runtimeWarning,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface,
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
             Surface(
                 color = cs.background,

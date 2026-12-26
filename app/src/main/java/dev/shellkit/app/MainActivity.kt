@@ -1406,16 +1406,17 @@ class MainActivity : ComponentActivity() {
             // Step 4: In-Place Low-Storage Shader Indexing (.nup, .xci, .nsp + Python custom readers)
             val t3 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "4/6: Extract Shaders In Place", 3, steps.size)
-            steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Running shader extraction...", progress = 0f)
+            steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Running shader extraction...", progress = null)
             pipelineState = pipelineState.copy(steps = steps.toList())
 
             val packsDir = File(filesDir, "shellkit_store/tool_packs").absolutePath
             var shaderExtractError: String? = null
+            val glslcDetected = java.util.concurrent.atomic.AtomicBoolean(false)
             val shaderRes = withContext(Dispatchers.IO) {
                 if (dumpFormat == DumpFormat.XCI_HEAD || dumpFormat == DumpFormat.NSP_PFS0) {
                     runOnUiThread {
                         steps[3] = steps[3].copy(
-                            progress = 0.15f,
+                            progress = null,
                             detail = "Extracting ExeFS main & opening zero-copy RomFS stream...",
                         )
                         pipelineState = pipelineState.copy(steps = steps.toList())
@@ -1487,6 +1488,11 @@ class MainActivity : ComponentActivity() {
                                                 progressListener = object : ShaderSplitProgressListener {
                                                     override fun onProgress(pct: Float, message: String) {
                                                         val clean = message.trim()
+                                                        if (clean.contains("glslcCompile", ignoreCase = true) ||
+                                                            clean.contains("no captured GLSLC outputs", ignoreCase = true)
+                                                        ) {
+                                                            glslcDetected.set(true)
+                                                        }
                                                         if (clean.isNotEmpty() && !clean.startsWith("progress:")) {
                                                             appendLog(LogLevel.INFO, "shader_split", clean)
                                                         }
@@ -1727,12 +1733,18 @@ class MainActivity : ComponentActivity() {
             lastBuiltDumpKey = null
 
             BuildForegroundService.stop(this@MainActivity)
+            val glslcNotice = if (glslcDetected.get()) {
+                "Heads up: This game compiles shaders at runtime via glslcCompile. Only precompiled shaders could be extracted offline — some visuals may be missing in-game until runtime GLSLC shaders are captured in Peanuts Native."
+            } else {
+                null
+            }
             pipelineState = pipelineState.copy(
                 isRunning = false,
                 steps = steps.toList(),
                 completedPnkName = pnkFileName,
                 completedTitleId = resolvedTitleId,
                 completedExportDir = flatProfileDir.absolutePath,
+                runtimeWarning = glslcNotice,
             )
             storageSnapshot = cacheTracker.scan()
             refreshKitsState()
