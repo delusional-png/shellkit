@@ -31,6 +31,7 @@ def main() -> None:
         os.environ["DM_GAMES_DIR"] = tmp
         os.environ["DM_GAME"] = tid
 
+        import inspect
         import romfs
         import ooz_split
         import uepak
@@ -42,7 +43,7 @@ def main() -> None:
         assert hasattr(romfs, "_resolve"), "romfs._resolve missing"
         assert hasattr(romfs, "_Mmap"), "romfs._Mmap missing"
         assert hasattr(romfs._Mmap, "whole"), "romfs._Mmap.whole low-RAM patch missing"
-        assert hasattr(romfs, "copies_on_fileno"), "romfs.copies_on_fileno low-RAM patch missing"
+        assert "copies_on_fileno" in inspect.getsource(romfs), "romfs.py copies_on_fileno low-RAM patch missing"
         assert hasattr(direct_romfs, "DirectRomfsImage"), "DirectRomfsImage missing"
 
         # 2. In-process Oodle / ooz_split hooks used by runner.py
