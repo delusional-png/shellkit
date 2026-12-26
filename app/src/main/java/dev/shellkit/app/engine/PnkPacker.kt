@@ -451,7 +451,7 @@ object PnkPacker {
             .ifEmpty { listOf("main", "subsdk0", "sdk") }
             .joinToString(" ")
         val shaderGroups = when (engine) {
-            "ue4", "ue5" -> "/Content/Paks/=paks /Content/Shaders/=shaders"
+            "ue4", "ue5" -> "ShaderArchive-Global-=global ShaderArchive-=game /Content/Paks/=paks /Content/Shaders/=shaders"
             "unity" -> "/Data/=data /StreamingAssets/=assets"
             else -> "/Shader/=shaders"
         }

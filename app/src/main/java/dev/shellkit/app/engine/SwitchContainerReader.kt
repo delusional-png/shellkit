@@ -1148,23 +1148,23 @@ object SwitchContainerReader {
         keys: Map<String, ByteArray>,
         exefsMainOut: File,
     ): RomfsSession? {
-        if (updateChannel == null || updateFormat == null) {
-            return openProgramRomfsSession(baseChannel, baseFormat, keys, exefsMainOut)
-        }
+        val isMergedSingleContainer = (updateChannel == null || updateFormat == null)
+        val effUpdateChannel = updateChannel ?: baseChannel
+        val effUpdateFormat = updateFormat ?: baseFormat
         val headerKey = keys["header_key"] ?: return openProgramRomfsSession(baseChannel, baseFormat, keys, exefsMainOut)
         if (headerKey.size != 32) return openProgramRomfsSession(baseChannel, baseFormat, keys, exefsMainOut)
 
-        val entries = when (updateFormat) {
-            DumpFormat.XCI_HEAD -> readXciSecureEntries(updateChannel)
-            DumpFormat.NSP_PFS0 -> readPfs0Entries(updateChannel, 0L)
+        val entries = when (effUpdateFormat) {
+            DumpFormat.XCI_HEAD -> readXciSecureEntries(effUpdateChannel)
+            DumpFormat.NSP_PFS0 -> readPfs0Entries(effUpdateChannel, 0L)
             else -> emptyList()
         }
         val baseHandle = findBaseProgramRomfs(baseChannel, baseFormat, keys)
-        val titleKeys = parseTitleKeysFromTickets(updateChannel, entries, keys)
+        val titleKeys = parseTitleKeysFromTickets(effUpdateChannel, entries, keys)
 
         for (entry in entries) {
             if (!entry.name.lowercase(Locale.US).endsWith(".nca") || entry.size < 0xC00L) continue
-            val encHeader = readBytesAtInternal(updateChannel, entry.absoluteOffset, 0xC00) ?: continue
+            val encHeader = readBytesAtInternal(effUpdateChannel, entry.absoluteOffset, 0xC00) ?: continue
             val decHeader = decryptNcaHeaderXts(encHeader, headerKey) ?: continue
             val magic = String(decHeader, 0x200, 4, Charsets.US_ASCII)
             if (magic != "NCA3" && magic != "NCA2") continue
@@ -1183,6 +1183,9 @@ object SwitchContainerReader {
             } ?: continue
 
             val sections = parseNcaSections(decHeader)
+            if (isMergedSingleContainer && sections.none { it.cryptoType == 4 && it.hasBktr && it.fsType == 0 && it.romfsSize > 0L }) {
+                continue
+            }
             var exefsModules: List<String> = emptyList()
             var mainExtracted = false
             var bktrSec: NcaSection? = null
@@ -1193,9 +1196,9 @@ object SwitchContainerReader {
                 val secBase = entry.absoluteOffset + sec.mediaStartOffset
                 if ((sec.cryptoType == 3 || sec.cryptoType == 1) && sec.fsType == 1 && sec.pfs0Size > 0L && !mainExtracted) {
                     val exefsBase = secBase + sec.pfs0Offset
-                    if (extractExefsMain(updateChannel, exefsBase, sec.pfs0Offset, sec, bodyKey, exefsMainOut)) {
+                    if (extractExefsMain(effUpdateChannel, exefsBase, sec.pfs0Offset, sec, bodyKey, exefsMainOut)) {
                         mainExtracted = true
-                        exefsModules = readExefsModuleNames(updateChannel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                        exefsModules = readExefsModuleNames(effUpdateChannel, exefsBase, sec.pfs0Offset, sec, bodyKey)
                     }
                 } else if (sec.cryptoType == 4 && sec.hasBktr && sec.fsType == 0 && sec.romfsSize > 0L && bktrSec == null) {
                     bktrSec = sec
@@ -1206,7 +1209,7 @@ object SwitchContainerReader {
             }
 
             if (bktrSec != null && mainExtracted) {
-                val bktr = buildBktrReader(updateChannel, entry.absoluteOffset, bktrSec, bodyKey, baseHandle)
+                val bktr = buildBktrReader(effUpdateChannel, entry.absoluteOffset, bktrSec, bodyKey, baseHandle)
                 if (bktr != null) {
                     val romfsOff = bktrSec.romfsOffset
                     val rawReader: (Long, Int) -> ByteArray? = { relOff, len ->
@@ -1220,7 +1223,7 @@ object SwitchContainerReader {
                             index[path.replace('\\', '/').trimStart('/')] = Pair(relOff, size)
                         }
                         return RomfsSession(
-                            channel = updateChannel,
+                            channel = effUpdateChannel,
                             romfsBase = 0L,
                             romfsSectionRelOffset = romfsOff,
                             mediaStartOffset = bktrSec.mediaStartOffset,
@@ -1236,7 +1239,7 @@ object SwitchContainerReader {
                 }
             } else if (plainRomfsSec != null && mainExtracted) {
                 val rawReader: (Long, Int) -> ByteArray? = { relOff, len ->
-                    readDecryptedSection(updateChannel, plainRomfsBase + relOff, plainRomfsSec.romfsOffset + relOff, len, plainRomfsSec, bodyKey)
+                    readDecryptedSection(effUpdateChannel, plainRomfsBase + relOff, plainRomfsSec.romfsOffset + relOff, len, plainRomfsSec, bodyKey)
                 }
                 val customReader = if (plainRomfsSec.hasCompression) {
                     wrapCompressedRomfsReader(plainRomfsSec, rawReader)
@@ -1245,7 +1248,7 @@ object SwitchContainerReader {
                     readRomfsFileTreeFromReader(customReader, maxFiles = 200_000)
                 } else {
                     readRomfsFileTree(
-                        channel = updateChannel,
+                        channel = effUpdateChannel,
                         romfsBase = plainRomfsBase,
                         romfsSectionRelOffset = plainRomfsSec.romfsOffset,
                         sec = plainRomfsSec,
@@ -1259,7 +1262,7 @@ object SwitchContainerReader {
                         index[path.replace('\\', '/').trimStart('/')] = Pair(relOff, size)
                     }
                     return RomfsSession(
-                        channel = updateChannel,
+                        channel = effUpdateChannel,
                         romfsBase = plainRomfsBase,
                         romfsSectionRelOffset = plainRomfsSec.romfsOffset,
                         mediaStartOffset = plainRomfsSec.mediaStartOffset,
