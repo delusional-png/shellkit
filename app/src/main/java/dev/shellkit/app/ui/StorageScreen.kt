@@ -69,7 +69,7 @@ internal fun StorageScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(ShellKitDimens.ScreenPadding),
+        contentPadding = PaddingValues(ShellKitDimens.CardPadding),
         verticalArrangement = Arrangement.spacedBy(ShellKitDimens.SectionGap),
     ) {
         if (!BuildConfig.PNK_ONLY) {
