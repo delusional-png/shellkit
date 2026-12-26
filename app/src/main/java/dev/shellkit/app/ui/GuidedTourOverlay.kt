@@ -64,7 +64,7 @@ private val TOUR_SLIDES = if (dev.shellkit.app.BuildConfig.PNK_ONLY) {
         TourSlide(
             icon = Icons.Rounded.VerifiedUser,
             title = "3. Export .pnk v1 Kits",
-            body = "Open the PNK tab to package any extracted profile into a verified .pnk v1 kit, saved in Download/ShellKit_Kits/pnk/.",
+            body = "Open the PNK tab to package any extracted profile into a verified .pnk v1 kit, saved in Download/ShellKit_Kits/pnk-kits/.",
         ),
         TourSlide(
             icon = Icons.Rounded.Extension,

@@ -1035,7 +1035,7 @@ class MainActivity : ComponentActivity() {
                         steps.size,
                     )
                 }
-                steps[0] = steps[0].copy(status = StepStatus.RUNNING, detail = "Streaming header & NCA SHA-256...", progress = 0f)
+                steps[0] = steps[0].copy(status = StepStatus.RUNNING, detail = "Streaming header & NCA SHA-256...", progress = 0f, startedAtMs = System.currentTimeMillis())
                 pipelineState = pipelineState.copy(steps = steps.toList())
 
                 val integrity = withContext(Dispatchers.IO) {
@@ -1112,7 +1112,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     "Streaming directly from ${dumpFormat.label} with prod.keys (0 B unpacked)"
                 }
-                steps[1] = steps[1].copy(status = StepStatus.RUNNING, detail = nupMsg)
+                steps[1] = steps[1].copy(status = StepStatus.RUNNING, detail = nupMsg, startedAtMs = System.currentTimeMillis())
                 pipelineState = pipelineState.copy(steps = steps.toList())
                 delay(120)
                 steps[1] = steps[1].copy(status = StepStatus.COMPLETED, durationMs = System.currentTimeMillis() - t1)
@@ -1154,7 +1154,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 val t2 = System.currentTimeMillis()
                 BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "3/6: Survey ExeFS & --heads", 2, steps.size)
-                steps[2] = steps[2].copy(status = StepStatus.RUNNING, detail = "Reading NACP, ExeFS & RomFS markers...")
+                steps[2] = steps[2].copy(status = StepStatus.RUNNING, detail = "Reading NACP, ExeFS & RomFS markers...", startedAtMs = System.currentTimeMillis())
                 pipelineState = pipelineState.copy(steps = steps.toList())
 
                 val containerInfo: ContainerSurveyData? = withContext(Dispatchers.IO) {
@@ -1407,7 +1407,7 @@ class MainActivity : ComponentActivity() {
             // Step 4: In-Place Low-Storage Shader Indexing (.nup, .xci, .nsp + Python custom readers)
             val t3 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "4/6: Extract Shaders In Place", 3, steps.size)
-            steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Running shader extraction...", progress = null)
+            steps[3] = steps[3].copy(status = StepStatus.RUNNING, detail = "Running shader extraction...", progress = null, startedAtMs = System.currentTimeMillis())
             pipelineState = pipelineState.copy(steps = steps.toList())
 
             val packsDir = File(filesDir, "shellkit_store/tool_packs").absolutePath
@@ -1607,7 +1607,7 @@ class MainActivity : ComponentActivity() {
             // Step 5: Pack & Validate strict .pnk v1 (matching davdxpx/peanuts-kits validate_kits.py)
             val t4 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "5/6: Validate & Export Profile", 4, steps.size)
-            steps[4] = steps[4].copy(status = StepStatus.RUNNING, detail = "Validating TSV tables & exporting profile .zip...")
+            steps[4] = steps[4].copy(status = StepStatus.RUNNING, detail = "Validating TSV tables & exporting profile .zip...", startedAtMs = System.currentTimeMillis())
             pipelineState = pipelineState.copy(steps = steps.toList())
 
             val outDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
@@ -1695,7 +1695,7 @@ class MainActivity : ComponentActivity() {
             // Step 6: Finalize, Record History, Auto-Clean Cache & Clear Workspace
             val t5 = System.currentTimeMillis()
             BuildForegroundService.updateProgress(this@MainActivity, "Building ${dump.displayName}", "6/6: Export & Cache Cleanup", 5, steps.size)
-            steps[5] = steps[5].copy(status = StepStatus.RUNNING, detail = "Finalizing export...")
+            steps[5] = steps[5].copy(status = StepStatus.RUNNING, detail = "Finalizing export...", startedAtMs = System.currentTimeMillis())
             pipelineState = pipelineState.copy(steps = steps.toList())
 
             val cleanNote = if (autoCleanCache) {

@@ -37,12 +37,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,27 +144,34 @@ fun HistoryScreen(
             }
         } else {
             items(entries, key = { it.id }) { entry ->
-                val coverBitmap = remember(entry.iconPath) {
-                    if (entry.iconPath.isNotBlank() && File(entry.iconPath).exists()) {
-                        BitmapFactory.decodeFile(entry.iconPath)?.asImageBitmap()
+                val coverBitmap by produceState<ImageBitmap?>(initialValue = null, entry.iconPath) {
+                    value = if (entry.iconPath.isNotBlank()) {
+                        withContext(Dispatchers.IO) {
+                            val file = File(entry.iconPath)
+                            if (file.isFile) {
+                                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+                            } else {
+                                null
+                            }
+                        }
                     } else {
                         null
                     }
                 }
 
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
-                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(16.dp),
+                ShellKitCard(
+                    modifier = Modifier.animateItem(),
+                    containerColor = cs.surfaceContainerLow,
+                    borderColor = cs.outlineVariant.copy(alpha = 0.65f),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (coverBitmap != null) {
+                            val bmp = coverBitmap
+                            if (bmp != null) {
                                 Image(
-                                    bitmap = coverBitmap,
+                                    bitmap = bmp,
                                     contentDescription = entry.gameName,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -260,7 +271,6 @@ fun HistoryScreen(
                     }
                 }
             }
-        }
 
         item {
             Spacer(Modifier.height(8.dp))

@@ -72,10 +72,14 @@ import dev.shellkit.app.data.PipelineStepState
 import dev.shellkit.app.data.StepStatus
 import dev.shellkit.app.data.SupportReporter
 import dev.shellkit.app.data.UnsupportedReportInput
+import dev.shellkit.app.ui.theme.ShellKitDimens
 import dev.shellkit.app.ui.theme.shellKitErrorAccent
 import dev.shellkit.app.ui.theme.shellKitErrorSurface
 import dev.shellkit.app.ui.theme.shellKitOnErrorSurface
+import dev.shellkit.app.ui.theme.shellKitOnWarningSurface
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
+import dev.shellkit.app.ui.theme.shellKitWarningColor
+import dev.shellkit.app.ui.theme.shellKitWarningSurface
 
 @Composable
 fun AnimatedPipelineDeck(
@@ -207,11 +211,14 @@ private fun CompletedKitCard(
                 color = cs.onSurfaceVariant,
             )
             if (!runtimeWarning.isNullOrBlank()) {
+                val warnColor = shellKitWarningColor()
+                val warnSurface = shellKitWarningSurface()
+                val onWarnSurface = shellKitOnWarningSurface()
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    color = Color(0xFFFFB300).copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.55f)),
+                    color = warnSurface,
+                    shape = RoundedCornerShape(ShellKitDimens.ControlRadius),
+                    border = BorderStroke(1.dp, warnColor.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -221,14 +228,14 @@ private fun CompletedKitCard(
                         Icon(
                             imageVector = Icons.Rounded.ErrorOutline,
                             contentDescription = null,
-                            tint = Color(0xFFFFB300),
+                            tint = warnColor,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = runtimeWarning,
                             style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurface,
+                            color = onWarnSurface,
                         )
                     }
                 }
@@ -530,12 +537,16 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
     } else {
         0f
     }
-    var liveElapsedMs by remember(step.id, isActive) { mutableLongStateOf(0L) }
-    LaunchedEffect(step.id, isActive) {
+    var liveElapsedMs by remember(step.id, isActive, step.startedAtMs) {
+        mutableLongStateOf(
+            if (isActive && step.startedAtMs > 0L) (System.currentTimeMillis() - step.startedAtMs).coerceAtLeast(0L) else 0L
+        )
+    }
+    LaunchedEffect(step.id, isActive, step.startedAtMs) {
         if (isActive) {
-            val startMs = System.currentTimeMillis()
+            val startMs = if (step.startedAtMs > 0L) step.startedAtMs else System.currentTimeMillis()
             while (true) {
-                liveElapsedMs = System.currentTimeMillis() - startMs
+                liveElapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
                 delay(500L)
             }
         }
@@ -547,9 +558,9 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
             .scale(scale)
             .alpha(alpha),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = if (isActive) cs.surfaceContainerHigh else containerColor),
         border = BorderStroke(if (isActive || isErrorState) 1.5.dp else 1.dp, borderColor),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(ShellKitDimens.CardRadius),
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = if (isActive) 14.dp else 11.dp)) {
             Row(

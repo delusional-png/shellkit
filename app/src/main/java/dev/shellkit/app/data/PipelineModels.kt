@@ -28,6 +28,7 @@ data class PipelineStepState(
     val detail: String = id.subtitle,
     val progress: Float? = null,
     val durationMs: Long? = null,
+    val startedAtMs: Long = 0L,
 )
 
 data class PipelineRunState(

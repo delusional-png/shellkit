@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,17 +86,17 @@ fun KitsScreen(
     val errorAccent = shellKitErrorAccent()
     val cardBorder = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f))
 
-    var selectedTitleId by remember(profiles) {
+    var selectedTitleId by rememberSaveable {
         mutableStateOf(profiles.firstOrNull()?.titleId)
     }
     val selectedProfile = profiles.firstOrNull { it.titleId == selectedTitleId } ?: profiles.firstOrNull()
 
-    var kitVersion by remember { mutableStateOf("1.0.0") }
-    var sourceLabel by remember { mutableStateOf("ShellKit local unsigned kit") }
-    var engineOverride by remember { mutableStateOf("auto") }
-    var indexColumnCount by remember { mutableIntStateOf(57) }
-    var profileBinTarget by remember { mutableStateOf(ProfileBinTarget.PEANUTS_0_2_2_1) }
-    var showAdvanced by remember { mutableStateOf(false) }
+    var kitVersion by rememberSaveable { mutableStateOf("1.0.0") }
+    var sourceLabel by rememberSaveable { mutableStateOf("ShellKit local unsigned kit") }
+    var engineOverride by rememberSaveable { mutableStateOf("auto") }
+    var indexColumnCount by rememberSaveable { mutableIntStateOf(57) }
+    var profileBinTarget by rememberSaveable { mutableStateOf(ProfileBinTarget.PEANUTS_0_2_2_1) }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
 
     val options = KitExportOptions(
         kitVersion = kitVersion.trim().ifEmpty { "1.0.0" },
@@ -128,7 +129,7 @@ fun KitsScreen(
                         text = if (BuildConfig.PNK_ONLY) {
                             "Package any extracted profile into a .pnk v1 kit."
                         } else {
-                            "Package any extracted profile for Peanuts Native (Build Kit .zip) or Mistel / core-v2 (.pnk v1)."
+                            "Package any extracted profile for Peanuts Native (Build Kit .zip or .pnk v1)."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
@@ -444,7 +445,7 @@ fun KitsScreen(
                                 Text("Export .pnk Kit (v1)", fontWeight = FontWeight.SemiBold)
                             }
                             Text(
-                                text = "Exported .pnk v1 kits are saved in Download/ShellKit_Kits/pnk/ and ready to verify or share.",
+                                text = "Exported .pnk v1 kits are saved in Download/ShellKit_Kits/pnk-kits/ and ready to verify or share.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )

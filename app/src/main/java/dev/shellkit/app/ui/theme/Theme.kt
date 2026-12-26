@@ -8,8 +8,22 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+object ShellKitDimens {
+    val CardRadius = 16.dp
+    val ControlRadius = 12.dp
+    val ChipRadius = 8.dp
+    val SheetRadius = 20.dp
+    val CardPadding = 16.dp
+    val CompactPadding = 12.dp
+    val SectionGap = 12.dp
+}
 
 object ShellKitColors {
     val Background = Color(0xFF0E141B)
@@ -23,8 +37,42 @@ object ShellKitColors {
     val Success = Color(0xFF22C55E)
     val SuccessLight = Color(0xFF15803D)
     val Warning = Color(0xFFF59E0B)
+    val WarningLight = Color(0xFFB45309)
     val Error = Color(0xFFEF4444)
 }
+
+@Immutable
+data class ShellKitSemanticColors(
+    val success: Color,
+    val warning: Color,
+    val warningSurface: Color,
+    val onWarningSurface: Color,
+    val errorAccent: Color,
+    val errorSurface: Color,
+    val onErrorSurface: Color,
+)
+
+private val DarkSemanticColors = ShellKitSemanticColors(
+    success = ShellKitColors.Success,
+    warning = ShellKitColors.Warning,
+    warningSurface = Color(0xFF2A200B),
+    onWarningSurface = Color(0xFFFEF3C7),
+    errorAccent = Color(0xFFF43F5E),
+    errorSurface = Color(0xFF261116),
+    onErrorSurface = Color(0xFFFFE4E6),
+)
+
+private val LightSemanticColors = ShellKitSemanticColors(
+    success = ShellKitColors.SuccessLight,
+    warning = ShellKitColors.WarningLight,
+    warningSurface = Color(0xFFFFFBEB),
+    onWarningSurface = Color(0xFF78350F),
+    errorAccent = Color(0xFFE11D48),
+    errorSurface = Color(0xFFFFF1F2),
+    onErrorSurface = Color(0xFF881337),
+)
+
+val LocalShellKitSemanticColors = staticCompositionLocalOf { DarkSemanticColors }
 
 private val ShellKitDarkColorScheme = darkColorScheme(
     primary = ShellKitColors.Accent,
@@ -37,7 +85,13 @@ private val ShellKitDarkColorScheme = darkColorScheme(
     onSurface = ShellKitColors.TextPrimary,
     surfaceVariant = ShellKitColors.SurfaceElevated,
     onSurfaceVariant = ShellKitColors.TextSecondary,
+    surfaceContainerLowest = Color(0xFF0A0F15),
+    surfaceContainerLow = Color(0xFF131B24),
+    surfaceContainer = ShellKitColors.Surface,
+    surfaceContainerHigh = ShellKitColors.SurfaceElevated,
+    surfaceContainerHighest = Color(0xFF223042),
     outline = ShellKitColors.Border,
+    outlineVariant = Color(0xFF223042),
     error = ShellKitColors.Error,
     onError = Color.White,
     errorContainer = Color(0xFF3B1216),
@@ -55,7 +109,13 @@ private val ShellKitLightColorScheme = lightColorScheme(
     onSurface = Color(0xFF111827),
     surfaceVariant = Color(0xFFEBF1F5),
     onSurfaceVariant = Color(0xFF475569),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF2F6FA),
+    surfaceContainer = Color(0xFFECF2F7),
+    surfaceContainerHigh = Color(0xFFE3ECF3),
+    surfaceContainerHighest = Color(0xFFD9E4EE),
     outline = Color(0xFFCBD5E1),
+    outlineVariant = Color(0xFFE2E8F0),
     error = Color(0xFFDC2626),
     onError = Color.White,
     errorContainer = Color(0xFFFEE2E2),
@@ -63,24 +123,25 @@ private val ShellKitLightColorScheme = lightColorScheme(
 )
 
 @Composable
-fun shellKitSuccessColor(): Color {
-    return if (isSystemInDarkTheme()) ShellKitColors.Success else ShellKitColors.SuccessLight
-}
+fun shellKitSuccessColor(): Color = LocalShellKitSemanticColors.current.success
 
 @Composable
-fun shellKitErrorAccent(): Color {
-    return if (isSystemInDarkTheme()) Color(0xFFF43F5E) else Color(0xFFE11D48)
-}
+fun shellKitWarningColor(): Color = LocalShellKitSemanticColors.current.warning
 
 @Composable
-fun shellKitErrorSurface(): Color {
-    return if (isSystemInDarkTheme()) Color(0xFF261116) else Color(0xFFFFF1F2)
-}
+fun shellKitWarningSurface(): Color = LocalShellKitSemanticColors.current.warningSurface
 
 @Composable
-fun shellKitOnErrorSurface(): Color {
-    return if (isSystemInDarkTheme()) Color(0xFFFFE4E6) else Color(0xFF881337)
-}
+fun shellKitOnWarningSurface(): Color = LocalShellKitSemanticColors.current.onWarningSurface
+
+@Composable
+fun shellKitErrorAccent(): Color = LocalShellKitSemanticColors.current.errorAccent
+
+@Composable
+fun shellKitErrorSurface(): Color = LocalShellKitSemanticColors.current.errorSurface
+
+@Composable
+fun shellKitOnErrorSurface(): Color = LocalShellKitSemanticColors.current.onErrorSurface
 
 @Composable
 fun ShellKitTheme(
@@ -96,9 +157,12 @@ fun ShellKitTheme(
         darkTheme -> ShellKitDarkColorScheme
         else -> ShellKitLightColorScheme
     }
+    val semantics = if (darkTheme) DarkSemanticColors else LightSemanticColors
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        content = content,
-    )
+    CompositionLocalProvider(LocalShellKitSemanticColors provides semantics) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content,
+        )
+    }
 }

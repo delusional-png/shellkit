@@ -1,6 +1,8 @@
 package dev.shellkit.app.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -54,6 +56,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -77,11 +80,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,9 +114,10 @@ import dev.shellkit.app.BuildConfig
 import dev.shellkit.app.engine.ExportedKitItem
 import dev.shellkit.app.engine.KitExportOptions
 import dev.shellkit.app.engine.KitVerifyReport
+import dev.shellkit.app.ui.theme.ShellKitDimens
 import dev.shellkit.app.ui.theme.shellKitErrorAccent
-import dev.shellkit.app.ui.theme.ShellKitColors
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
+import dev.shellkit.app.ui.theme.shellKitWarningColor
 
 enum class AppTab(val label: String, val icon: ImageVector) {
     BUILD("Extract", Icons.Rounded.Build),
@@ -262,23 +268,34 @@ fun ShellKitApp(
     onDismissUpdateDialog: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
-    var selectedTab by remember { mutableStateOf(AppTab.BUILD) }
+    var selectedTab by rememberSaveable { mutableStateOf(AppTab.BUILD) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val visibleNavTabs = remember {
+        if (BuildConfig.PNK_ONLY) {
+            AppTab.entries.filter { it != AppTab.TOOLS && it != AppTab.STORAGE }
+        } else {
+            AppTab.entries.filter { it != AppTab.STORAGE }
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(cs.background)) {
         val isWide = maxWidth >= 840.dp
 
         Scaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             containerColor = cs.background,
             topBar = {
                 TopAppBar(
+                    scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = cs.background,
+                        scrolledContainerColor = cs.surfaceContainer,
                         titleContentColor = cs.onBackground,
                     ),
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.Inventory2,
+                                imageVector = Icons.Rounded.Memory,
                                 contentDescription = null,
                                 tint = cs.primary,
                                 modifier = Modifier.size(24.dp),
@@ -293,14 +310,34 @@ fun ShellKitApp(
                     },
                     actions = {
                         IconButton(
+                            onClick = {
+                                selectedTab = if (selectedTab == AppTab.STORAGE) AppTab.BUILD else AppTab.STORAGE
+                                if (selectedTab == AppTab.STORAGE) onRefreshStorage()
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Storage,
+                                contentDescription = "Storage & cache",
+                                tint = if (selectedTab == AppTab.STORAGE) cs.primary else cs.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
                             onClick = onCheckForUpdate,
                             enabled = !isCheckingUpdate,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = "Check for app updates",
-                                tint = if (availableUpdate != null) shellKitSuccessColor() else cs.primary,
-                            )
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = cs.primary,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = "Check for app updates",
+                                    tint = if (availableUpdate != null) shellKitSuccessColor() else cs.primary,
+                                )
+                            }
                         }
                         if (hasLogs) {
                             IconButton(onClick = onShareLogs) {
@@ -316,13 +353,8 @@ fun ShellKitApp(
             },
             bottomBar = {
                 if (!isWide) {
-                    val visibleTabs = if (BuildConfig.PNK_ONLY) {
-                        AppTab.entries.filter { it != AppTab.TOOLS }
-                    } else {
-                        AppTab.entries
-                    }
-                    NavigationBar(containerColor = cs.surface) {
-                        visibleTabs.forEach { tab ->
+                    NavigationBar(containerColor = cs.surfaceContainer) {
+                        visibleNavTabs.forEach { tab ->
                             val tabLabel = if (BuildConfig.PNK_ONLY && tab == AppTab.KITS) "PNK" else tab.label
                             NavigationBarItem(
                                 selected = selectedTab == tab,
@@ -344,14 +376,9 @@ fun ShellKitApp(
                     .padding(innerPadding)
             ) {
                 if (isWide) {
-                    val visibleTabs = if (BuildConfig.PNK_ONLY) {
-                        AppTab.entries.filter { it != AppTab.TOOLS }
-                    } else {
-                        AppTab.entries
-                    }
-                    NavigationRail(containerColor = cs.surface) {
+                    NavigationRail(containerColor = cs.surfaceContainer) {
                         Spacer(Modifier.height(12.dp))
-                        visibleTabs.forEach { tab ->
+                        visibleNavTabs.forEach { tab ->
                             val tabLabel = if (BuildConfig.PNK_ONLY && tab == AppTab.KITS) "PNK" else tab.label
                             NavigationRailItem(
                                 selected = selectedTab == tab,
@@ -430,7 +457,12 @@ fun ShellKitApp(
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        when (selectedTab) {
+                        Crossfade(
+                            targetState = selectedTab,
+                            animationSpec = tween(durationMillis = 180),
+                            label = "tabCrossfade",
+                        ) { activeTab ->
+                        when (activeTab) {
                         AppTab.BUILD -> BuildScreen(
                             isWide = isWide,
                             keyStatus = keyStatus,
@@ -542,6 +574,7 @@ fun ShellKitApp(
                             onToggleAutoBuildTestApk = onToggleAutoBuildTestApk,
                         )
                     }
+                        }
                     }
                 }
             }
@@ -718,19 +751,19 @@ private fun BuildScreen(
 
         if (!keyStatus.isReady) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
-                    border = BorderStroke(1.dp, ShellKitColors.Warning.copy(alpha = 0.55f)),
-                    shape = RoundedCornerShape(16.dp),
+                val warnColor = shellKitWarningColor()
+                ShellKitCard(
+                    containerColor = cs.surfaceContainerLow,
+                    borderColor = warnColor.copy(alpha = 0.55f),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Key,
                             contentDescription = null,
-                            tint = ShellKitColors.Warning,
+                            tint = warnColor,
                             modifier = Modifier.size(28.dp),
                         )
                         Spacer(Modifier.width(12.dp))
@@ -757,76 +790,128 @@ private fun BuildScreen(
         }
 
         item {
-            if (isWide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    DumpPickerCard(
-                        modifier = Modifier.weight(1f),
-                        title = "Base Game Dump",
-                        subtitle = ".nsp, .xci, or existing .nup (read in place)",
-                        selected = baseDump,
-                        onPick = onPickBaseDump,
-                        onClear = null,
-                        secondaryLabel = "Batch Queue",
-                        onSecondary = onPickBatchQueue,
-                    )
-                    val updateMatchNote: Pair<String, Boolean>? = if (baseDump != null && updateDump != null) {
-                        val baseTid = DumpInspector.extractTitleIdFromText(baseDump.displayName)
-                        val updTid = DumpInspector.extractTitleIdFromText(updateDump.displayName)
-                        when {
-                            baseTid != null && updTid != null && baseTid.take(13) == updTid.take(13) ->
-                                "Matched to Base Title ID ($baseTid)" to true
-                            baseTid != null && updTid != null ->
-                                "Title ID mismatch: Base $baseTid vs Update $updTid" to false
-                            else -> null
+            val updateMatchNote: Pair<String, Boolean>? = if (baseDump != null && updateDump != null) {
+                val baseTid = DumpInspector.extractTitleIdFromText(baseDump.displayName)
+                val updTid = DumpInspector.extractTitleIdFromText(updateDump.displayName)
+                when {
+                    baseTid != null && updTid != null && baseTid.take(13) == updTid.take(13) ->
+                        "Matched to Base Title ID ($baseTid)" to true
+                    baseTid != null && updTid != null ->
+                        "Title ID mismatch: Base $baseTid vs Update $updTid" to false
+                    else -> null
+                }
+            } else null
+
+            var showInputsWhileRunning by remember(pipeline.isRunning) { mutableStateOf(false) }
+
+            if (pipeline.isRunning && !showInputsWhileRunning) {
+                ShellKitCard(
+                    containerColor = cs.surfaceContainerHigh,
+                    borderColor = cs.primary.copy(alpha = 0.45f),
+                    contentPadding = ShellKitDimens.CompactPadding,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Memory,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Building: ${pipeline.targetLabel.ifBlank { baseDump?.displayName ?: "Game Dump" }}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val sub = buildString {
+                                if (updateDump != null) append("+ Update attached")
+                                if (batchQueue.isNotEmpty()) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("Queue: ${batchQueue.size}")
+                                }
+                            }.ifEmpty { "Extraction running in place" }
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                    } else null
-                    DumpPickerCard(
-                        modifier = Modifier.weight(1f),
-                        title = "Update File (Optional)",
-                        subtitle = "Auto-matched to Base Title ID",
-                        selected = updateDump,
-                        onPick = onPickUpdateDump,
-                        onClear = if (updateDump != null) onClearUpdateDump else null,
-                        matchNote = updateMatchNote,
-                    )
+                        TextButton(onClick = { showInputsWhileRunning = true }) {
+                            Text("Show Files")
+                        }
+                    }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DumpPickerCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        title = "Base Game Dump",
-                        subtitle = ".nsp, .xci, or existing .nup (read in place)",
-                        selected = baseDump,
-                        onPick = onPickBaseDump,
-                        onClear = null,
-                        secondaryLabel = "Batch Queue",
-                        onSecondary = onPickBatchQueue,
-                    )
-                    val updateMatchNote: Pair<String, Boolean>? = if (baseDump != null && updateDump != null) {
-                        val baseTid = DumpInspector.extractTitleIdFromText(baseDump.displayName)
-                        val updTid = DumpInspector.extractTitleIdFromText(updateDump.displayName)
-                        when {
-                            baseTid != null && updTid != null && baseTid.take(13) == updTid.take(13) ->
-                                "Matched to Base Title ID ($baseTid)" to true
-                            baseTid != null && updTid != null ->
-                                "Title ID mismatch: Base $baseTid vs Update $updTid" to false
-                            else -> null
+                    if (pipeline.isRunning) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = { showInputsWhileRunning = false }) {
+                                Text("Collapse Files")
+                            }
                         }
-                    } else null
-                    DumpPickerCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        title = "Update File (Optional)",
-                        subtitle = "Auto-matched to Base Title ID",
-                        selected = updateDump,
-                        onPick = onPickUpdateDump,
-                        onClear = if (updateDump != null) onClearUpdateDump else null,
-                        matchNote = updateMatchNote,
-                    )
+                    }
+                    if (isWide) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            DumpPickerCard(
+                                modifier = Modifier.weight(1f),
+                                title = "Base Game Dump",
+                                subtitle = ".nsp, .xci, or existing .nup (read in place)",
+                                selected = baseDump,
+                                onPick = onPickBaseDump,
+                                onClear = null,
+                                secondaryLabel = "Batch Queue",
+                                onSecondary = onPickBatchQueue,
+                            )
+                            DumpPickerCard(
+                                modifier = Modifier.weight(1f),
+                                title = "Update File (Optional)",
+                                subtitle = "Auto-matched to Base Title ID",
+                                selected = updateDump,
+                                onPick = onPickUpdateDump,
+                                onClear = if (updateDump != null) onClearUpdateDump else null,
+                                matchNote = updateMatchNote,
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            DumpPickerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                title = "Base Game Dump",
+                                subtitle = ".nsp, .xci, or existing .nup (read in place)",
+                                selected = baseDump,
+                                onPick = onPickBaseDump,
+                                onClear = null,
+                                secondaryLabel = "Batch Queue",
+                                onSecondary = onPickBatchQueue,
+                            )
+                            DumpPickerCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                title = "Update File (Optional)",
+                                subtitle = "Auto-matched to Base Title ID",
+                                selected = updateDump,
+                                onPick = onPickUpdateDump,
+                                onClear = if (updateDump != null) onClearUpdateDump else null,
+                                matchNote = updateMatchNote,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        if (batchQueue.isNotEmpty()) {
+        if (batchQueue.isNotEmpty() && !pipeline.isRunning) {
             item {
                 BatchQueueCard(
                     items = batchQueue,
