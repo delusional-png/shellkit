@@ -28,6 +28,7 @@ data class ContainerSurveyData(
     val largestRomfsEntry: String? = null,
     val is64Bit: Boolean? = null,
     val addressSpaceBits: Int? = null,
+    val exefsTotalMemoryBytes: Long? = null,
 )
 
 /**
@@ -487,6 +488,7 @@ object SwitchContainerReader {
         var mainBuildId: String? = null
         var is64Bit: Boolean? = null
         var addressSpaceBits: Int? = null
+        var exefsTotalMemoryBytes: Long? = null
         var hasPatchProgramNca = false
         var exefsModules: List<String> = emptyList()
         val romfsNames = mutableListOf<String>()
@@ -568,6 +570,10 @@ object SwitchContainerReader {
                         val mods = readExefsModuleNames(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
                         if (mods.isNotEmpty()) exefsModules = mods
                     }
+                    if (exefsTotalMemoryBytes == null || preferThisProgram) {
+                        val memBytes = readExefsTotalModuleMemoryBytes(channel, exefsBase, sec.pfs0Offset, sec, bodyKey)
+                        if (memBytes != null) exefsTotalMemoryBytes = memBytes
+                    }
                     if (isPatchProgram) hasPatchProgramNca = true
                 }
                 if (contentType == 0 && sec.fsType == 0 && sec.romfsSize > 0L && !(sec.hasSparse && sec.sparseEntryCount == 0)) {
@@ -611,6 +617,7 @@ object SwitchContainerReader {
             largestRomfsEntry = largestRomfsName,
             is64Bit = is64Bit,
             addressSpaceBits = addressSpaceBits,
+            exefsTotalMemoryBytes = exefsTotalMemoryBytes,
         )
     }
 
@@ -1692,6 +1699,50 @@ object SwitchContainerReader {
             0, 2 -> 32
             else -> null
         }
+    }
+
+    /**
+     * Sums the uncompressed virtual memory footprint of all NSO0 modules in ExeFS
+     * (text/ro/data + bss, page-aligned with a small per-module patch/gate headroom) so
+     * profiles for large-module games (exceeding Horizon's 64 MiB default) report an
+     * accurate `mem_used` and avoid `SetHeapSize > app_pool` crashes during `nninitStartup`.
+     */
+    private fun readExefsTotalModuleMemoryBytes(
+        channel: FileChannel,
+        exefsBase: Long,
+        exefsSectionRelOffset: Long,
+        sec: NcaSection,
+        bodyKey: ByteArray,
+    ): Long? {
+        val entries = readExefsEntries(channel, exefsBase, exefsSectionRelOffset, sec, bodyKey)
+        if (entries.isEmpty()) return null
+        var totalBytes = 0L
+        var nsoCount = 0
+        for ((name, relOff, size) in entries) {
+            if (name == "main.npdm" || size < 0x40L) continue
+            val hdr = readDecryptedSection(
+                channel,
+                exefsBase + relOff,
+                exefsSectionRelOffset + relOff,
+                0x40,
+                sec,
+                bodyKey,
+            ) ?: continue
+            if (hdr.size < 0x40 || String(hdr, 0, 4, Charsets.US_ASCII) != "NSO0") continue
+            val bb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
+            val textEnd = (bb.getInt(0x14).toLong() and 0xFFFFFFFFL) + (bb.getInt(0x18).toLong() and 0xFFFFFFFFL)
+            val roEnd = (bb.getInt(0x24).toLong() and 0xFFFFFFFFL) + (bb.getInt(0x28).toLong() and 0xFFFFFFFFL)
+            val dataEnd = (bb.getInt(0x34).toLong() and 0xFFFFFFFFL) +
+                (bb.getInt(0x38).toLong() and 0xFFFFFFFFL) +
+                (bb.getInt(0x3C).toLong() and 0xFFFFFFFFL)
+            val modEnd = maxOf(textEnd, roEnd, dataEnd)
+            // Sanity guard against malformed headers (> 512 MiB for a single NSO)
+            if (modEnd <= 0L || modEnd > 0x20000000L) continue
+            val alignedMod = ((modEnd + 0xFFFL) and -0x1000L) + 0x40000L // +256 KiB gate/patch headroom
+            totalBytes += alignedMod
+            nsoCount++
+        }
+        return if (nsoCount > 0 && totalBytes > 0L) totalBytes else null
     }
 
     /**

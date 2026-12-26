@@ -1280,6 +1280,7 @@ class MainActivity : ComponentActivity() {
                     ?: allRomfs.firstOrNull()?.trimStart('/')
                 val resolvedIs64Bit = updContainerInfo?.is64Bit ?: containerInfo?.is64Bit ?: computedRaw.is64Bit
                 val resolvedAddressSpaceBits = updContainerInfo?.addressSpaceBits ?: containerInfo?.addressSpaceBits
+                val resolvedExefsTotalMem = updContainerInfo?.exefsTotalMemoryBytes ?: containerInfo?.exefsTotalMemoryBytes
                 matchedRecipe = recipeManager.findMatch(resolvedTid, allRomfs)
                 val computed = when {
                     !resolvedIs64Bit -> {
@@ -1308,6 +1309,7 @@ class MainActivity : ComponentActivity() {
                             unsupportedReason = null,
                             exefsModules = effectiveExefsModules,
                             addressSpaceBits = resolvedAddressSpaceBits,
+                            exefsTotalMemoryBytes = resolvedExefsTotalMem,
                         )
                     }
                     !computedRaw.supported && (dumpFormat == DumpFormat.XCI_HEAD || dumpFormat == DumpFormat.NSP_PFS0) && allRomfs.isNotEmpty() -> {
@@ -1323,6 +1325,7 @@ class MainActivity : ComponentActivity() {
                             unsupportedReason = null,
                             exefsModules = effectiveExefsModules,
                             addressSpaceBits = resolvedAddressSpaceBits,
+                            exefsTotalMemoryBytes = resolvedExefsTotalMem,
                         )
                     }
                     else -> {
@@ -1334,6 +1337,7 @@ class MainActivity : ComponentActivity() {
                             romfsMarker = resolvedRomfsMarker,
                             exefsModules = effectiveExefsModules,
                             addressSpaceBits = resolvedAddressSpaceBits,
+                            exefsTotalMemoryBytes = resolvedExefsTotalMem,
                         )
                     }
                 }
@@ -1433,6 +1437,7 @@ class MainActivity : ComponentActivity() {
                             updateDisplayVersion = updateDisplayVersion,
                             updateBuildId = updateBuildId,
                             addressSpaceBits = survey.addressSpaceBits,
+                            exefsTotalMemoryBytes = survey.exefsTotalMemoryBytes,
                         )
                         val provisionalGameTsv = PnkPacker.buildProvisionalGameTsv(provisionalSpec)
 
@@ -1638,6 +1643,7 @@ class MainActivity : ComponentActivity() {
                     updateDisplayVersion = updateDisplayVersion,
                     updateBuildId = updateBuildId,
                     addressSpaceBits = survey.addressSpaceBits,
+                    exefsTotalMemoryBytes = survey.exefsTotalMemoryBytes,
                 )
                 val packed = PnkPacker.packProfileZip(spec, pnkFile, privateDir)
                 if (packed.isFailure) {

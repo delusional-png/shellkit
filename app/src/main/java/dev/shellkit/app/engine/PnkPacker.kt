@@ -30,6 +30,7 @@ data class PnkBuildSpec(
     val shaderFilesTsv: String? = null,
     val upstreamGameTsv: String? = null,
     val addressSpaceBits: Int? = null,
+    val exefsTotalMemoryBytes: Long? = null,
 )
 
 data class PnkVerifyResult(
@@ -42,7 +43,17 @@ data class PnkVerifyResult(
 object PnkPacker {
     private const val MAX_ARCHIVE_BYTES = 64L * 1024L * 1024L
     private const val MAX_ENTRIES = 4096
+    private const val DEFAULT_MEM_USED_BYTES = 0x4000000L // 64 MiB Horizon default
+    private const val MAX_MEM_USED_BYTES = 0x20000000L // 512 MiB sanity cap
+    private const val MEM_USED_ALIGN_BYTES = 0x200000L // 2 MiB Switch heap granularity
     private val BUILD_HEX_RE = Regex("^[0-9A-Fa-f]{16,64}$")
+
+    private fun resolveMemUsedBytes(exefsTotalMemoryBytes: Long?): Long {
+        if (exefsTotalMemoryBytes == null || exefsTotalMemoryBytes <= 0L) return DEFAULT_MEM_USED_BYTES
+        val alignedWithCushion =
+            ((exefsTotalMemoryBytes + MEM_USED_ALIGN_BYTES - 1L) and -(MEM_USED_ALIGN_BYTES)) + MEM_USED_ALIGN_BYTES
+        return alignedWithCushion.coerceIn(DEFAULT_MEM_USED_BYTES, MAX_MEM_USED_BYTES)
+    }
 
     private val FORBIDDEN_NAMES = setOf(
         "prod.keys", "title.keys", "dev.keys", "main", "main.npdm",
@@ -509,6 +520,10 @@ object PnkPacker {
                         }
                     }
                 }
+                val memUsedBytes = resolveMemUsedBytes(spec.exefsTotalMemoryBytes)
+                if (memUsedBytes > DEFAULT_MEM_USED_BYTES) {
+                    append("mem_used\t0x${memUsedBytes.toString(16).uppercase(Locale.US)}\n")
+                }
                 append("shader_groups\t$shaderGroups\n")
                 append("shader_note\t$cleanName shaders ($engine)\n")
             }
@@ -626,13 +641,15 @@ object PnkPacker {
                 }
                 val memMapLimitVal = engine == "unity"
 
+                val memUsedVal = resolveMemUsedBytes(spec.exefsTotalMemoryBytes)
+
                 append("[memory]\n")
                 append("mem_reserve = $memReserveVal\n")
                 append("mem_alias = $memAliasVal\n")
                 append("sys_resource = $sysResourceVal\n")
                 append("app_pool = 3444572160\n")
                 append("mem_stack = 268435456\n")
-                append("mem_used = 67108864\n")
+                append("mem_used = $memUsedVal\n")
                 append("address_space_bits = $asBitsVal\n")
                 append("stdalloc_cap = 0\n")
                 append("mem_map_limit = $memMapLimitVal\n\n")

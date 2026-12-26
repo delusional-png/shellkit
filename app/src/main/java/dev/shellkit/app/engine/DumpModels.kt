@@ -43,4 +43,5 @@ data class SurveyResult(
     val activeToolPacks: List<String> = emptyList(),
     val exefsModules: List<String> = emptyList(),
     val addressSpaceBits: Int? = null,
+    val exefsTotalMemoryBytes: Long? = null,
 )
