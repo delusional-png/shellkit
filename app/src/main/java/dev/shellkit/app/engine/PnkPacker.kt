@@ -491,7 +491,7 @@ object PnkPacker {
                     "unity" -> {
                         append("mem_reserve\t0x140000000\n")
                         append("mem_alias\t0x118000000\n")
-                        append("mem_map_limit\t1\n")
+                        append("mem_map_limit\ton\n")
                         append("mem_stack\t0x10000000\n")
                         append("app_pool\t0xCD500000\n")
                         append("sys_resource\t0x1000000\n")
@@ -619,7 +619,12 @@ object PnkPacker {
                     "unity" -> 0x1000000L
                     else -> 0x2000000L
                 }
-                val asBitsVal = if (engine == "ue4" || engine == "ue5") 39 else 36
+                val asBitsVal = when (engine) {
+                    "ue4", "ue5" -> 39
+                    "unity" -> spec.addressSpaceBits?.takeIf { it in setOf(36, 39) } ?: 39
+                    else -> spec.addressSpaceBits?.takeIf { it in setOf(36, 39) } ?: 36
+                }
+                val memMapLimitVal = engine == "unity"
 
                 append("[memory]\n")
                 append("mem_reserve = $memReserveVal\n")
@@ -630,7 +635,7 @@ object PnkPacker {
                 append("mem_used = 67108864\n")
                 append("address_space_bits = $asBitsVal\n")
                 append("stdalloc_cap = 0\n")
-                append("mem_map_limit = false\n\n")
+                append("mem_map_limit = $memMapLimitVal\n\n")
 
                 append("[pacing]\n")
                 append("fps_limit = 0\n")

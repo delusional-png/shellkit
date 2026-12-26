@@ -123,6 +123,10 @@ object RuntimeProfileEncoder {
     private fun parseLong(raw: String?, defaultVal: Long): Long {
         val s = raw?.trim()?.trimEnd('u', 'U', 'l', 'L').orEmpty()
         if (s.isEmpty()) return defaultVal
+        when (s.lowercase()) {
+            "on", "true", "yes" -> return 1L
+            "off", "false", "no" -> return 0L
+        }
         return runCatching {
             if (s.startsWith("0x", ignoreCase = true)) {
                 java.lang.Long.parseUnsignedLong(s.substring(2), 16)
