@@ -509,6 +509,9 @@ class MainActivity : ComponentActivity() {
                     onDiscardCheckpoint = {
                         checkpointStore.clear()
                         pendingCheckpoint = null
+                        if (!pipelineState.isRunning) {
+                            pipelineState = PipelineRunState(isPreviewMode = pipelineState.isPreviewMode)
+                        }
                         statusBanner = "Discarded saved build checkpoint."
                     },
                     onImportToolPack = { pickToolPackLauncher.launch(arrayOf("*/*")) },
@@ -914,7 +917,20 @@ class MainActivity : ComponentActivity() {
         activeBuildJob?.cancel()
         activeBuildJob = null
         BuildForegroundService.stop(this)
-        pipelineState = pipelineState.copy(isRunning = false)
+        val now = System.currentTimeMillis()
+        val stoppedSteps = pipelineState.steps.map { step ->
+            if (step.status == StepStatus.RUNNING) {
+                val elapsed = if (step.startedAtMs > 0L) (now - step.startedAtMs).coerceAtLeast(0L) else step.durationMs
+                step.copy(
+                    status = StepStatus.PENDING,
+                    detail = "Paused",
+                    progress = null,
+                    durationMs = elapsed,
+                    startedAtMs = 0L,
+                )
+            } else step
+        }
+        pipelineState = pipelineState.copy(isRunning = false, steps = stoppedSteps)
         pendingCheckpoint = checkpointStore.load()
         statusBanner = if (pendingCheckpoint != null) {
             "Build paused. Tap Resume Build when ready to continue."
@@ -1783,7 +1799,12 @@ class MainActivity : ComponentActivity() {
         } catch (ce: CancellationException) {
             if (activeBuildRunId.get() == currentRunId) {
                 BuildForegroundService.stop(this@MainActivity)
-                pipelineState = pipelineState.copy(isRunning = false)
+                val stoppedSteps = pipelineState.steps.map { step ->
+                    if (step.status == StepStatus.RUNNING) {
+                        step.copy(status = StepStatus.PENDING, detail = "Paused", progress = null, startedAtMs = 0L)
+                    } else step
+                }
+                pipelineState = pipelineState.copy(isRunning = false, steps = stoppedSteps)
             }
             throw ce
         }
