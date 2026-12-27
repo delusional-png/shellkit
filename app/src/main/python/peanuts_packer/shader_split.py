@@ -4693,7 +4693,7 @@ def plain_blob(path, rel, head):
 # scan, then the full one). A file with any other source form, no source (shader_files.tsv's), an archive reader's head, a member the archive lacks or a container not at its offset is
 # scanned whole, as today. The results (scan_file's tuple) are interchangeable with a scan job's: ScanCache keeps them in their own folder (<DM_SPLIT_RESUME>/direct)
 DIRECT = None   # {relative path: ([(member path, kind, offset)], (the map's keys of the file))} of the files the direct scan reads (direct_targets), given when the pool starts
-DIRECT_FORMS = re.compile(r'#BNSH@(0x[0-9a-f]+)#var[0-9]+$|#BAHS@(0x[0-9a-f]+)$|#IDRK@(0x[0-9a-f]+)#GLSLC@0x[0-9a-f]+(#var)?$|#UE3@([0-9a-f]+)\+[0-9a-f]+$')
+DIRECT_FORMS = re.compile(r'#BNSH@(0x[0-9a-f]+)#var[0-9]+$|#BAHS@(0x[0-9a-f]+)$|#IDRK@(0x[0-9a-f]+)#GLSLC@0x[0-9a-f]+(#var)?$|#UE3@([0-9a-f]+)\+[0-9a-f]+$|#UE3LZ4@([0-9a-f]+)$')
 
 def source_file(s, rels):
     """The RomFS file of a map source (without its leading '/'): the shortest prefix ending at a '/', '#' or ':' or the end that is a file of the dump (rels), or None"""
@@ -4728,6 +4728,7 @@ def direct_targets(files):
         elif m.group(2): out[r].add((member, 'BAHS', 0))
         elif m.group(3) and not member: out[r].add((member, 'IDRK', int(m.group(3), 16)))
         elif m.group(5) and not member: out[r].add((member, 'UE3', int(m.group(5), 16)))
+        elif m.group(6) and not member: out[r].add((member, 'UE3LZ4', int(m.group(6), 16)))
         else: plain.add(r); continue
         keys[r].add(k)
     return {r: (sorted(t), tuple(sorted(keys[r]))) for r, t in out.items() if r not in plain}
@@ -4748,13 +4749,21 @@ def direct_file(args, targets, keys):
             if any(k != 'IDRK' for _, k, _ in targets): return None
             idrk_shaders(path, '/' + rel, found, only={o for _, _, o in targets})
         elif head[:4] == b'BMSG' or ue3_package(head):
-            if any(k != 'UE3' for _, k, _ in targets): return None
+            if any(k not in ('UE3', 'UE3LZ4') for _, k, _ in targets): return None
             with open(path, 'rb') as f: raw = f.read()
-            d = ue3_body(raw, '/' + rel) if ue3_package(head) else raw
-            want = set(keys)
-            found += [r for r in ue3_dnbc_direct(d, '/' + rel, sorted({o for _, _, o in targets})) if skey(r[2], r[3]) in want]
+            if all(k == 'UE3LZ4' for _, k, _ in targets):
+                d = raw
+                if ue3_package(head):
+                    try: d = ue3_body(raw, '/' + rel)
+                    except (SystemExit, Exception): d = raw
+                want = set(keys)
+                found += [r for r in shader_readers.ssr_ue3._extract_lz4_nvn_direct(sys.modules[__name__], d, '/' + rel, sorted({o for _, _, o in targets})) if skey(r[2], r[3]) in want]
+            else:
+                d = ue3_body(raw, '/' + rel) if ue3_package(head) else raw
+                want = set(keys)
+                found += [r for r in ue3_dnbc_direct(d, '/' + rel, sorted({o for _, _, o in targets})) if skey(r[2], r[3]) in want]
         else:
-            if any(k in ('IDRK', 'UE3') for _, k, _ in targets): return None
+            if any(k in ('IDRK', 'UE3', 'UE3LZ4') for _, k, _ in targets): return None
             if head[:8] == b'UnityFS\0' or head[:4] in (BND2, SPKG, RFRM, b'BERG', MTARC, SCNE, b'BMSG', b'SRYK') or head[:3] == b'PAK' or head[:8] == GFPAK or ue3_package(head) or head[:4] == b'\0\0\1\0' and path.endswith('.gz'): return None
             large = head[:4] != ZSTD_MAGIC and LARGE_LOCK is not None and os.path.getsize(path) >= LARGE_FILE   # PEANUTS (see large above)
             if large and LARGE_LOCK is not None: LARGE_LOCK.acquire()   # PEANUTS(upstream-candidate): large already implies the lock exists
@@ -5726,14 +5735,15 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     with pool(J, common, {}, zdicts, direct) as ex:   # PEANUTS: direct param above
         n = len(big) + len(files)
         pooled(ex, big, n, cache=cache, sink=consume, workers=J)   # PEANUTS begin: the files with pn; when a file scanned to check differs, all of them scanned again
+        file_chunk = 4 if len(files) < 2000 else 16
         if pn and not pn.off:
             try:
-                pooled(ex, files, n, len(big), chunk=16, cache=cache, pn=pn, sink=consume, workers=J)
+                pooled(ex, files, n, len(big), chunk=file_chunk, cache=cache, pn=pn, sink=consume, workers=J)
             except Exception as e:
                 if not (pnm and isinstance(e, pnm.Stale)): raise
-                pn.forget(cache); pooled(ex, files, n, len(big), chunk=16, cache=cache, sink=consume, workers=J)
+                pn.forget(cache); pooled(ex, files, n, len(big), chunk=file_chunk, cache=cache, sink=consume, workers=J)
         else:
-            pooled(ex, files, n, len(big), chunk=16, cache=cache, sink=consume, workers=J)   # PEANUTS end
+            pooled(ex, files, n, len(big), chunk=file_chunk, cache=cache, sink=consume, workers=J)   # PEANUTS end
     stage('sorting the shaders found')
     # PEANUTS: targeted, the second pass is tried too (Fire Emblem Engage's unity default resources borrow a tree the targeted bundles or KNOWN_TREES hold: the targeted scan was
     # abandoned for all 206,874 files); only a file still without a tree falls back, and the tables are compared with the profile's afterwards as always (profile_differs)

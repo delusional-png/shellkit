@@ -50,6 +50,12 @@ private data class SupportedShaderFamily(
 
 private val BUILTIN_SHADER_FAMILIES = listOf(
     SupportedShaderFamily(
+        engine = "Unreal Engine 3",
+        archiveMarkers = ".xxx, GlobalShaderCache-Switch.bin (BMSG)",
+        shaderFormats = "NVN shader records (uncompressed, DNBC, and LZ4-compressed)",
+        notes = "Built-in fast O(N) LZ4, DNBC, and standard UE3 Switch shader cache extraction.",
+    ),
+    SupportedShaderFamily(
         engine = "Unreal Engine 4",
         archiveMarkers = ".pak",
         shaderFormats = ".ushaderbytecode, Switch GLSL / SPIR-V",
