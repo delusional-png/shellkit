@@ -407,7 +407,7 @@ private fun FailureLogPromptCard(
             Spacer(Modifier.height(6.dp))
             val filteredLines = errorMessage.lines().filter { !it.trim().startsWith("progress:") }
             val compactMsg = if (filteredLines.size > 12) {
-                filteredLines.take(12).joinToString("\n") + "\n... (tap Share Error Log or Copy Log for full details)"
+                filteredLines.take(12).joinToString("\n") + "\n... (tap Share Log for full details)"
             } else {
                 filteredLines.joinToString("\n")
             }
@@ -417,34 +417,18 @@ private fun FailureLogPromptCard(
                 color = onErrSurface.copy(alpha = 0.9f),
             )
             Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Button(
+                onClick = onShareLogs,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = errAccent,
+                    contentColor = Color.White,
+                ),
+                shape = RoundedCornerShape(10.dp),
             ) {
-                Button(
-                    onClick = onShareLogs,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = errAccent,
-                        contentColor = Color.White,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                }
-                OutlinedButton(
-                    onClick = onCopyLogs,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    border = BorderStroke(1.dp, errAccent.copy(alpha = 0.7f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                }
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
@@ -703,33 +687,16 @@ private fun UnsupportedTitleCard(
                 Text("Request Support", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            OutlinedButton(
+                onClick = onShareLogs,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                border = BorderStroke(1.dp, errAccent.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
+                shape = RoundedCornerShape(10.dp),
             ) {
-                OutlinedButton(
-                    onClick = onShareLogs,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    border = BorderStroke(1.dp, errAccent.copy(alpha = 0.7f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                }
-                OutlinedButton(
-                    onClick = onCopyReport,
-                    enabled = allowed,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    border = BorderStroke(1.dp, errAccent.copy(alpha = 0.7f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = onErrSurface),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                }
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share Log", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
         }
     }

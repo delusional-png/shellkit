@@ -1,7 +1,12 @@
-### ShellKit PNK-Only (`v0.1.14-beta-pnk`) — What's New
-- **Automatic `mem_used` sizing for large-module games:**
-  - Measures the total uncompressed size of all ExeFS code modules (`main`, `subsdk*`, `sdk`, `rtld`) and automatically increases `mem_used` when a game exceeds Horizon's 64 MB default—fixing `SetHeapSize > app_pool` startup crashes on large-module games (such as *A.O.T. 2*) with zero change for standard games.
-- **GLSLC runtime shader heads-up notice:**
-  - When a game imports `glslcCompile` to compile shaders at runtime, ShellKit now displays a clear amber notice on the completed profile card so testers know only precompiled shaders could be extracted offline.
-- **Smoother Step 4 startup progress:**
-  - Removed leftover static initial progress values before shader scanning begins so the animated progress bar runs smoothly from the start of Step 4.
+### ShellKit (`v0.1.15-beta` / `v0.1.15-beta-pnk`) — What's New
+- **Cleaner Material 3 UI & Smoother Motion:**
+  - Unified card styling, tonal depth, and theme-aware semantic colors across all screens (`Extract`, `History`, `Shaders`, `PNK`, and `Storage`).
+  - Added smooth tab transitions, animated list updates, off-main-thread game cover decoding, and 1-tap `Storage` access in the top bar.
+  - Active builds now survive screen rotation without resetting, and live step timers persist across tab switches.
+- **Privacy-First Logging & Cleaner Failure Cards:**
+  - External `.nsp` / `.xci` / `.nsz` / `.xcz` base and update filenames are no longer written to logs, saved log filenames, or GitHub issue templates—only internal container filenames (`.nca`, `.pak`, `.tsv`, etc.) are logged, with automatic redaction in `BuildLogger`.
+  - Removed the redundant `Copy Log` buttons across failure cards and saved logs (`Share Log` and `Report Failure & Request Fix on GitHub` remain available).
+- **Stronger Security, Archive Safety & Stability:**
+  - Switched extractor pack updates to atomic branch zip downloads with path-traversal, extension, and zip-bomb limits.
+  - Added streaming size caps on `.pnk`, profile zip, and history archive verification, plus Yaz0/Oodle safety caps in native C++ and Python.
+  - Hardened in-app updater HTTPS/redirect checks, fixed an Android 12+ background-service stop crash, and expanded automated Kotlin + Python contract tests for both Full and PNK-Only flavors.

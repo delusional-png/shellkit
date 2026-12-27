@@ -372,23 +372,13 @@ fun HistoryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { onCopySavedLog(logItem.fileName) },
-                                    shape = RoundedCornerShape(10.dp),
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy")
-                                }
-                                FilledTonalButton(
-                                    onClick = { onShareSavedLog(logItem.fileName) },
-                                    shape = RoundedCornerShape(10.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Share")
-                                }
+                            FilledTonalButton(
+                                onClick = { onShareSavedLog(logItem.fileName) },
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Share")
                             }
                             IconButton(onClick = { onDeleteSavedLog(logItem.fileName) }) {
                                 Icon(

@@ -24,8 +24,8 @@ android {
         applicationId = "dev.shellkit.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 14 + ciRunNumber
-        versionName = "0.1.14-beta-pnk"
+        versionCode = 15 + ciRunNumber
+        versionName = "0.1.15-beta"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -42,6 +42,7 @@ android {
         create("pnk") {
             dimension = "edition"
             applicationIdSuffix = ".pnk"
+            versionNameSuffix = "-pnk"
             buildConfigField("boolean", "PNK_ONLY", "true")
             resValue("string", "app_name", "ShellKit PNK")
         }
