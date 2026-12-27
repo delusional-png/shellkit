@@ -155,7 +155,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          PNK_APK="ShellKit-PNK-${TAG}-arm64.apk"
+          PNK_APK="ShellKit-PNK-Only-${TAG}-arm64.apk"
           cp release-artifacts/pnk/app-pnk-release.apk "$PNK_APK"
           ASSETS=("$PNK_APK")
           if [ -f release-artifacts/full/app-full-release.apk ]; then
