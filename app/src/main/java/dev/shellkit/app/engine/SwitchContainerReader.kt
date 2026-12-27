@@ -481,7 +481,7 @@ object SwitchContainerReader {
             )
         }
 
-        val titleKeys = parseTitleKeysFromTickets(channel, entries, keys)
+        val tickets = parseTicketsFromContainer(channel, entries)
         var detectedTid: String? = null
         var nacp: NacpInfo? = null
         var iconBytes: ByteArray? = null
@@ -490,6 +490,7 @@ object SwitchContainerReader {
         var addressSpaceBits: Int? = null
         var exefsTotalMemoryBytes: Long? = null
         var hasPatchProgramNca = false
+        var programNcaSeen = false
         var exefsModules: List<String> = emptyList()
         val romfsNames = mutableListOf<String>()
         var largestRomfsName: String? = null
@@ -507,26 +508,16 @@ object SwitchContainerReader {
 
             val bb = ByteBuffer.wrap(decHeader).order(ByteOrder.LITTLE_ENDIAN)
             val contentType = decHeader[0x205].toInt() and 0xFF
-            val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
+            if (contentType == 0) programNcaSeen = true
             val titleIdLong = bb.getLong(0x210)
             val titleIdHex = "%016X".format(titleIdLong)
             if (contentType == 0 || detectedTid == null) {
                 detectedTid = titleIdHex
             }
 
-            val cryptoType1 = decHeader[0x206].toInt() and 0xFF
-            val cryptoType2 = decHeader[0x220].toInt() and 0xFF
-            val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
-            val rightsId = decHeader.copyOfRange(0x230, 0x240)
-            val hasRightsId = rightsId.any { it.toInt() != 0 }
-
-            val bodyKey = if (hasRightsId) {
-                titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
-            } else {
-                decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
-            } ?: continue
-
             val sections = parseNcaSections(decHeader)
+            val bodyKey = resolveBodyKeyForNca(channel, entry.absoluteOffset, decHeader, sections, tickets, keys)
+                ?: continue
             for (sec in sections) {
                 if (sec.cryptoType != 3 && sec.cryptoType != 1) continue
                 val secBase = entry.absoluteOffset + sec.mediaStartOffset
@@ -604,6 +595,9 @@ object SwitchContainerReader {
             if (is64Bit == false) append(", arch=ARM32")
             if (nacp != null) append(", NACP=${nacp.title}")
             if (iconBytes != null) append(", icon extracted")
+            if (programNcaSeen && romfsNames.isEmpty() && mainBuildId == null) {
+                append(", program NCA failed to decrypt (check prod.keys/titlekek)")
+            }
         }
         return ContainerSurveyData(
             titleId = detectedTid,
@@ -640,7 +634,7 @@ object SwitchContainerReader {
         }
         if (entries.isEmpty()) return null
 
-        val titleKeys = parseTitleKeysFromTickets(channel, entries, keys)
+        val tickets = parseTicketsFromContainer(channel, entries)
         for (entry in entries) {
             if (!entry.name.lowercase(Locale.US).endsWith(".nca")) continue
             if (entry.size < 0xC00L) continue
@@ -652,20 +646,9 @@ object SwitchContainerReader {
             val contentType = decHeader[0x205].toInt() and 0xFF
             if (contentType != 0) continue // Program NCA only
 
-            val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
-            val cryptoType1 = decHeader[0x206].toInt() and 0xFF
-            val cryptoType2 = decHeader[0x220].toInt() and 0xFF
-            val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
-            val rightsId = decHeader.copyOfRange(0x230, 0x240)
-            val hasRightsId = rightsId.any { it.toInt() != 0 }
-
-            val bodyKey = if (hasRightsId) {
-                titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
-            } else {
-                decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
-            } ?: continue
-
             val sections = parseNcaSections(decHeader)
+            val bodyKey = resolveBodyKeyForNca(channel, entry.absoluteOffset, decHeader, sections, tickets, keys)
+                ?: continue
             var exefsModules: List<String> = emptyList()
             var mainExtracted = false
             var romfsSec: NcaSection? = null
@@ -750,7 +733,7 @@ object SwitchContainerReader {
             else -> emptyList()
         }
         if (entries.isEmpty()) return null
-        val titleKeys = parseTitleKeysFromTickets(channel, entries, keys)
+        val tickets = parseTicketsFromContainer(channel, entries)
         for (entry in entries) {
             if (!entry.name.lowercase(Locale.US).endsWith(".nca") || entry.size < 0xC00L) continue
             val encHeader = readBytesAtInternal(channel, entry.absoluteOffset, 0xC00) ?: continue
@@ -758,18 +741,10 @@ object SwitchContainerReader {
             val magic = String(decHeader, 0x200, 4, Charsets.US_ASCII)
             if (magic != "NCA3" && magic != "NCA2") continue
             if ((decHeader[0x205].toInt() and 0xFF) != 0) continue // Program NCA
-            val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
-            val cryptoType1 = decHeader[0x206].toInt() and 0xFF
-            val cryptoType2 = decHeader[0x220].toInt() and 0xFF
-            val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
-            val rightsId = decHeader.copyOfRange(0x230, 0x240)
-            val hasRightsId = rightsId.any { it.toInt() != 0 }
-            val bodyKey = if (hasRightsId) {
-                titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
-            } else {
-                decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
-            } ?: continue
-            for (sec in parseNcaSections(decHeader)) {
+            val sections = parseNcaSections(decHeader)
+            val bodyKey = resolveBodyKeyForNca(channel, entry.absoluteOffset, decHeader, sections, tickets, keys)
+                ?: continue
+            for (sec in sections) {
                 if ((sec.cryptoType == 3 || sec.cryptoType == 1) && sec.fsType == 0 && (sec.romfsSize > 0L || sec.hasSparse)) {
                     val sparse = if (sec.hasSparse) {
                         buildSparseReader(channel, entry.absoluteOffset, sec, bodyKey) ?: continue
@@ -1056,7 +1031,7 @@ object SwitchContainerReader {
         val baseHandle = if (baseChannel != null && baseFormat != null) {
             findBaseProgramRomfs(baseChannel, baseFormat, keys)
         } else null
-        val titleKeys = parseTitleKeysFromTickets(updateChannel, entries, keys)
+        val tickets = parseTicketsFromContainer(updateChannel, entries)
 
         val romfsNames = mutableListOf<String>()
         var largestName: String? = null
@@ -1076,23 +1051,19 @@ object SwitchContainerReader {
             if (magic != "NCA3" && magic != "NCA2") continue
             if ((decHeader[0x205].toInt() and 0xFF) != 0) continue
 
-            val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
             val cryptoType1 = decHeader[0x206].toInt() and 0xFF
             val cryptoType2 = decHeader[0x220].toInt() and 0xFF
             val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
             val rightsId = decHeader.copyOfRange(0x230, 0x240)
             val hasRightsId = rightsId.any { it.toInt() != 0 }
-            val bodyKey = if (hasRightsId) {
-                titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
-            } else {
-                decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
-            }
+            val sections = parseNcaSections(decHeader)
+            val bodyKey = resolveBodyKeyForNca(updateChannel, entry.absoluteOffset, decHeader, sections, tickets, keys)
             if (bodyKey == null) {
                 diagNotes.add("updKey=missing(rights=$hasRightsId,gen=$keyGen)")
                 continue
             }
 
-            for (sec in parseNcaSections(decHeader)) {
+            for (sec in sections) {
                 if (sec.fsType != 0) continue
                 if (sec.cryptoType == 4 && sec.hasBktr && sec.romfsSize > 0L) {
                     val bktr = buildBktrReader(updateChannel, entry.absoluteOffset, sec, bodyKey, baseHandle)
@@ -1167,7 +1138,7 @@ object SwitchContainerReader {
             else -> emptyList()
         }
         val baseHandle = findBaseProgramRomfs(baseChannel, baseFormat, keys)
-        val titleKeys = parseTitleKeysFromTickets(effUpdateChannel, entries, keys)
+        val tickets = parseTicketsFromContainer(effUpdateChannel, entries)
 
         for (entry in entries) {
             if (!entry.name.lowercase(Locale.US).endsWith(".nca") || entry.size < 0xC00L) continue
@@ -1177,19 +1148,9 @@ object SwitchContainerReader {
             if (magic != "NCA3" && magic != "NCA2") continue
             if ((decHeader[0x205].toInt() and 0xFF) != 0) continue
 
-            val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
-            val cryptoType1 = decHeader[0x206].toInt() and 0xFF
-            val cryptoType2 = decHeader[0x220].toInt() and 0xFF
-            val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
-            val rightsId = decHeader.copyOfRange(0x230, 0x240)
-            val hasRightsId = rightsId.any { it.toInt() != 0 }
-            val bodyKey = if (hasRightsId) {
-                titleKeys[bytesToHex(rightsId).lowercase(Locale.US)]
-            } else {
-                decryptNcaBodyKey(decHeader, keyGen, keyAreaIdx, keys)
-            } ?: continue
-
             val sections = parseNcaSections(decHeader)
+            val bodyKey = resolveBodyKeyForNca(effUpdateChannel, entry.absoluteOffset, decHeader, sections, tickets, keys)
+                ?: continue
             if (isMergedSingleContainer && sections.none { it.cryptoType == 4 && it.hasBktr && it.fsType == 0 && it.romfsSize > 0L }) {
                 continue
             }
@@ -1370,26 +1331,150 @@ object SwitchContainerReader {
         return out
     }
 
-    private fun parseTitleKeysFromTickets(
+    internal data class RawTicket(
+        val rightsIdHex: String,
+        val encTitleKey: ByteArray,
+        val tikKeyGenRaw: Int,
+        val rightsIdKeyGenRaw: Int,
+        val titleKeyType: Int,
+    )
+
+    internal fun parseRawTicketBytes(tik: ByteArray): RawTicket? {
+        if (tik.size < 0x200) return null
+        val sigLe = ByteBuffer.wrap(tik, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
+        val sigBe = ByteBuffer.wrap(tik, 0, 4).order(ByteOrder.BIG_ENDIAN).int
+        val dataOff = when {
+            sigLe == 0x00010004 || sigBe == 0x00010004 || sigLe == 0x00010001 || sigBe == 0x00010001 -> 0x140
+            sigLe == 0x00010003 || sigBe == 0x00010003 || sigLe == 0x00010000 || sigBe == 0x00010000 -> 0x240
+            sigLe == 0x00010005 || sigBe == 0x00010005 || sigLe == 0x00010002 || sigBe == 0x00010002 -> 0x80
+            else -> 0x140
+        }
+        if (tik.size < dataOff + 0x170) return null
+        val encTitleKey = tik.copyOfRange(dataOff + 0x40, dataOff + 0x50)
+        val titleKeyType = tik[dataOff + 0x141].toInt() and 0xFF
+        val tikKeyGenRaw = tik[dataOff + 0x145].toInt() and 0xFF
+        val rightsIdBytes = tik.copyOfRange(dataOff + 0x160, dataOff + 0x170)
+        val rightsIdHex = bytesToHex(rightsIdBytes).lowercase(Locale.US)
+        val rightsIdKeyGenRaw = rightsIdBytes[15].toInt() and 0xFF
+        return RawTicket(
+            rightsIdHex = rightsIdHex,
+            encTitleKey = encTitleKey,
+            tikKeyGenRaw = tikKeyGenRaw,
+            rightsIdKeyGenRaw = rightsIdKeyGenRaw,
+            titleKeyType = titleKeyType,
+        )
+    }
+
+    private fun parseTicketsFromContainer(
         channel: FileChannel,
         entries: List<PartitionEntry>,
-        keys: Map<String, ByteArray>,
-    ): Map<String, ByteArray> {
-        val out = mutableMapOf<String, ByteArray>()
+    ): Map<String, RawTicket> {
+        val out = mutableMapOf<String, RawTicket>()
         for (e in entries) {
             if (!e.name.lowercase(Locale.US).endsWith(".tik")) continue
-            if (e.size < 0x2C0L || e.size > 0x10000L) continue
+            if (e.size < 0x200L || e.size > 0x10000L) continue
             val tik = readBytesAtInternal(channel, e.absoluteOffset, e.size.toInt()) ?: continue
-            val encTitleKey = tik.copyOfRange(0x180, 0x190)
-            val rightsIdHex = bytesToHex(tik.copyOfRange(0x2A0, 0x2B0)).lowercase(Locale.US)
-            val keyGenRaw = tik[0x285].toInt() and 0xFF
-            val keyGen = if (keyGenRaw > 0) keyGenRaw - 1 else 0
-            val tkekName = "titlekek_%02x".format(keyGen)
-            val tkek = keys[tkekName] ?: continue
-            val dec = aesEcbDecrypt(encTitleKey, tkek) ?: continue
-            out[rightsIdHex] = dec
+            val parsed = parseRawTicketBytes(tik) ?: continue
+            out[parsed.rightsIdHex] = parsed
         }
         return out
+    }
+
+    private fun verifyBodyKeyAgainstSections(
+        channel: FileChannel,
+        ncaAbsOffset: Long,
+        sections: List<NcaSection>,
+        candidateKey: ByteArray,
+    ): Boolean {
+        for (sec in sections) {
+            if (sec.cryptoType != 3) continue
+            val secBase = ncaAbsOffset + sec.mediaStartOffset
+            if (sec.fsType == 1 && sec.pfs0Size > 0L) {
+                val head = readDecryptedSection(channel, secBase + sec.pfs0Offset, sec.pfs0Offset, 4, sec, candidateKey)
+                if (head != null && head.size == 4 && String(head, Charsets.US_ASCII) == "PFS0") {
+                    return true
+                }
+            } else if (sec.fsType == 0 && sec.romfsSize > 0L && !sec.hasSparse && !sec.hasCompression) {
+                val head = readDecryptedSection(channel, secBase + sec.romfsOffset, sec.romfsOffset, 8, sec, candidateKey)
+                if (head != null && head.size == 8) {
+                    val hdrSize = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).long
+                    if (hdrSize == 0x50L) return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun resolveBodyKeyForNca(
+        channel: FileChannel,
+        ncaAbsOffset: Long,
+        decHeader: ByteArray,
+        sections: List<NcaSection>,
+        tickets: Map<String, RawTicket>,
+        keys: Map<String, ByteArray>,
+    ): ByteArray? {
+        val keyAreaIdx = decHeader[0x207].toInt() and 0xFF
+        val cryptoType1 = decHeader[0x206].toInt() and 0xFF
+        val cryptoType2 = decHeader[0x220].toInt() and 0xFF
+        val ncaKeyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
+        val rightsId = decHeader.copyOfRange(0x230, 0x240)
+        val hasRightsId = rightsId.any { it.toInt() != 0 }
+
+        if (!hasRightsId) {
+            return decryptNcaBodyKey(decHeader, ncaKeyGen, keyAreaIdx, keys)
+        }
+
+        val rightsIdHex = bytesToHex(rightsId).lowercase(Locale.US)
+        val candidates = mutableListOf<ByteArray>()
+        fun addUnique(k: ByteArray?) {
+            if (k != null && k.size == 16 && candidates.none { it.contentEquals(k) }) {
+                candidates.add(k)
+            }
+        }
+
+        // 1. Direct pre-decrypted titlekey in keys map (if provided via title.keys / prod.keys)
+        addUnique(keys[rightsIdHex])
+
+        // 2. Ticket titlekey decrypted with candidate titlekek revisions (preferring NCA keyGen)
+        val tik = tickets[rightsIdHex]
+        if (tik != null) {
+            val preferredGens = linkedSetOf(
+                ncaKeyGen,
+                if (tik.tikKeyGenRaw > 0) tik.tikKeyGenRaw - 1 else 0,
+                if (tik.rightsIdKeyGenRaw > 0) tik.rightsIdKeyGenRaw - 1 else 0,
+                tik.tikKeyGenRaw,
+                tik.rightsIdKeyGenRaw,
+            )
+            for (g in preferredGens) {
+                val tkek = keys["titlekek_%02x".format(g)] ?: continue
+                addUnique(aesEcbDecrypt(tik.encTitleKey, tkek))
+            }
+            // Last-resort probe across any remaining loaded titlekek_XX keys for mis-tagged tickets
+            keys.entries
+                .filter { it.key.startsWith("titlekek_") && it.value.size == 16 }
+                .sortedBy { it.key }
+                .forEach { (_, tkek) ->
+                    addUnique(aesEcbDecrypt(tik.encTitleKey, tkek))
+                }
+        }
+
+        // 3. Standard key-area fallback (for converted NSPs that left rightsId non-zero)
+        addUnique(decryptNcaBodyKey(decHeader, ncaKeyGen, keyAreaIdx, keys))
+
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1) return candidates.first()
+
+        val hasVerifiableCtr = sections.any {
+            it.cryptoType == 3 && ((it.fsType == 1 && it.pfs0Size > 0L) || (it.fsType == 0 && it.romfsSize > 0L && !it.hasSparse && !it.hasCompression))
+        }
+        if (hasVerifiableCtr) {
+            for (cand in candidates) {
+                if (verifyBodyKeyAgainstSections(channel, ncaAbsOffset, sections, cand)) {
+                    return cand
+                }
+            }
+        }
+        return candidates.first()
     }
 
     private fun decryptNcaBodyKey(
@@ -1576,10 +1661,18 @@ object SwitchContainerReader {
         bodyKey: ByteArray,
     ): List<String> {
         val entries = readExefsEntries(channel, exefsBase, exefsSectionRelOffset, sec, bodyKey)
+        // Guard against Program NCA Logo partitions (NintendoLogo.png / StartupMovie.gif)
+        // being mistaken for ExeFS code modules when ExeFS itself failed to decrypt.
+        val hasCodeEntry = entries.any { (name, _, _) ->
+            val low = name.lowercase(Locale.US)
+            low == "main" || low == "main.npdm" || low == "rtld" || low == "sdk" || low.startsWith("subsdk")
+        }
+        if (!hasCodeEntry) return emptyList()
         val mods = entries.map { it.first }
             .filter { name ->
                 val low = name.lowercase(Locale.US)
-                low != "main.npdm" && low != "rtld" && !low.endsWith(".npdm")
+                low != "main.npdm" && low != "rtld" && !low.endsWith(".npdm") &&
+                    !low.endsWith(".png") && !low.endsWith(".gif") && !low.endsWith(".bmp")
             }
         // Order: main first, then subsdk0..subsdkN, then sdk, then any others
         return mods.sortedWith(

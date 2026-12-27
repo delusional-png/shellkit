@@ -1354,7 +1354,13 @@ class MainActivity : ComponentActivity() {
 
                 val dur2 = System.currentTimeMillis() - t2
                 if (!computed.supported) {
-                    val reason = computed.unsupportedReason ?: "Title format is not supported yet."
+                    val decryptFailed = allRomfs.isEmpty() &&
+                        containerInfo?.notes?.contains("failed to decrypt", ignoreCase = true) == true
+                    val reason = if (decryptFailed) {
+                        "Program NCA could not be decrypted (check that your prod.keys includes the required titlekek_XX / master keys for this dump)."
+                    } else {
+                        computed.unsupportedReason ?: "Title format is not supported yet."
+                    }
                     steps[2] = steps[2].copy(status = StepStatus.UNSUPPORTED, detail = reason, durationMs = dur2)
                     appendLog(LogLevel.WARN, "survey", "Unsupported title ($resolvedTid): $reason")
                     val report = UnsupportedReportInput(
