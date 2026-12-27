@@ -1,7 +1,10 @@
-### ShellKit PNK-Only (`v0.1.16-beta-pnk`) — What's New
-- **Fixed `.nsp` ticket titlekey decryption (`SwitchContainerReader`):**
-  - Supports RSA-2048, RSA-4096, and ECDSA ticket headers properly and resolves Program NCA titlekeys by preferring the NCA's own key generation with automatic fallback across ticket/rightsId keygen revisions and loaded `titlekek_XX` keys—verified directly against decrypted `PFS0`/RomFS headers.
-  - Fixes games like *Outlast 2* where a mismatched ticket keygen byte caused Program NCA ExeFS/RomFS decryption to silently fail.
-- **No false Logo `modules` & clearer decryption diagnostics:**
-  - Unencrypted boot Logo partitions (`NintendoLogo.png`, `StartupMovie.gif`) are no longer mistaken for ExeFS code modules.
-  - If a Program NCA fails to decrypt, ShellKit now reports a clear `prod.keys` / `titlekek` diagnostic instead of `"No built-in archive reader matched"`.
+### ShellKit PNK-Only (`v0.1.17-beta-pnk`) — What's New
+- **Fixed UI theme & surface color mismatch (phone & tablet):**
+  - Restored seamless `background` / `surface` / `outline` colors across the scrolled top bar, tablet navigation rail, phone bottom bar, and cards so all surfaces match cleanly while keeping every Phase 2–4 layout upgrade intact.
+  - Added a subtle ring track to the top-bar update spinner so it reads clearly while checking for updates.
+- **Faster parallel `J=2` / `J=4` RomFS reads:**
+  - Removed 4 redundant `synchronized` locks around positional `FileChannel.read(buf, pos)` in `SwitchContainerReader`, allowing multi-worker shader extraction to read in parallel without lock contention.
+- **Fixed Pause / Resume zombie worker & bouncing progress bar:**
+  - Tapping **Pause / Stop Build** now signals cooperative cancellation (`KeyboardInterrupt`) to the active Python `shader_split` workers and guards progress updates by run ID so a stopped build can never keep running in the background or overwrite a resumed build's progress.
+- **Cleaner crash log filtering:**
+  - Routine Android background RAM cleanup (`REASON_LOW_MEMORY` while idle/cached) is no longer reported as an active build crash; real foreground or active-build OOM exits are still captured with process importance metadata.
