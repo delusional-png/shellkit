@@ -1066,11 +1066,17 @@ object KitExporter {
         val engineFamily = when (kitEngine) {
             "ue4" -> "ue4"
             "ue5" -> "ue5"
-            "unity" -> "unity_2020"
-            "nintendo" -> "sead"
+            "unity" -> "unity"
+            "nintendo" -> "nintendo_sead"
             else -> "custom"
         }
-        val enginePreset = "${engineFamily}_v1"
+        val enginePreset = when (kitEngine) {
+            "ue4" -> "ue4_lean_v1"
+            "ue5" -> "ue5_lean_v1"
+            "unity" -> "unity_default_v1"
+            "nintendo" -> "nintendo_sead_v1"
+            else -> "default"
+        }
 
         val isUe = engineFamily == "ue4" || engineFamily == "ue5"
         val isUnity = engineFamily.startsWith("unity")
@@ -1142,6 +1148,43 @@ object KitExporter {
             append("needs_firmware_fonts = false\n")
             append("movie_nv12_colorspace = 0\n")
             append("avc_low_latency = true\n")
+            append("\n[policies.gpu]\n")
+            append("tex_residency = \"standard\"\n")
+            append("tex_upload_track = \"follow\"\n")
+            append("tex_linger = \"off\"\n")
+            append("tex_soft_mips = 0\n")
+            append("render_pass = \"dynamic\"\n")
+            append("barrier_mode = \"coalesced\"\n")
+            append("pso_prep = \"seeded_and_learned\"\n")
+            append("pso_async = \"async_skip_warm\"\n")
+            append("sparse_textures = \"auto\"\n")
+            append("render_cond = true\n")
+            append("gpu_timestamps = \"segment\"\n")
+            append("image_raw32 = false\n")
+            append("tbuf_copy = true\n")
+            append("mem_fileback = true\n")
+            append("pool_giveback = \"sync\"\n")
+            append("push_desc_qcom_old = true\n")
+            append("sb_gw = false\n")
+            append("fg_grid = false\n")
+            append("fg_compositor_rotate = false\n")
+            append("\n[policies.nvn]\n")
+            append("replay_threading = \"worker\"\n")
+            append("dirty_block_kb = 64\n")
+            append("vconv_range = true\n")
+            append("\n[policies.host]\n")
+            append("thread_pacing = \"power_save\"\n")
+            append("spin_budget_us = 25\n")
+            append("core_preempt = \"off\"\n")
+            append("alloc_big_align = true\n")
+            append("audio_clock = \"frames\"\n")
+            append("audio_feeder_ring = true\n")
+            append("ikb_appear_delay = 0\n")
+            append("ikb_word_guard = false\n")
+            append("\n[policies.power]\n")
+            append("gpu_floor = \"off\"\n")
+            append("adpf = \"hint_only\"\n")
+            append("thermal_cap_30fps = false\n")
             append("\n[metadata]\n")
             append("title_id = \"${parsed.titleId}\"\n")
             append("program_id = \"${parsed.titleId}\"\n")
@@ -1150,7 +1193,7 @@ object KitExporter {
             if (parsed.romfsMarker.isNotBlank()) {
                 append("romfs_marker = \"${sanitizeTomlString(parsed.romfsMarker)}\"\n")
             }
-            append("baseline = 0\n")
+            append("baseline = 4\n")
             if (parsed.builds.isEmpty()) {
                 append("builds = []\n")
             } else {

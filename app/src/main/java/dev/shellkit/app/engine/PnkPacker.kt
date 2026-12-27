@@ -761,7 +761,7 @@ object PnkPacker {
                 append("package = \"$vTag\"\n")
                 append("romfs_marker = \"${escapeToml(marker)}\"\n")
                 append("shader_note = \"${escapeToml(spec.gameName)} shaders\"\n")
-                append("baseline = 0\n")
+                append("baseline = 4\n")
                 append("builds = [\n")
                 append("    \"$vTag\\t${escapeToml(ver)}\\tmain=$mainId\",\n")
                 append("]\n")

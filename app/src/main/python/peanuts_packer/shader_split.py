@@ -3116,8 +3116,9 @@ def trinity_shaders(path, rel, packs, out):
                 scan_blob(data, label, out)
     return ('unreadable', first, lost) if lost else None
 
-UE3_TAG = bytes.fromhex('c1832a9e')   # an Unreal package's tag; Unreal Engine 3 has a positive file version after it (u16, Batman: Arkham Knight 0x360), or a whole-file chunk block size (0x10000/0x20000/0x40000, BioShock Infinite Startup.xxx); Unreal Engine 4 has a negative legacy version (i32)
-def ue3_package(head): return head[:4] == UE3_TAG and len(head) >= 8 and (0 < struct.unpack_from('<H', head, 4)[0] < 0x8000 or struct.unpack_from('<I', head, 4)[0] in (0x10000, 0x20000, 0x40000))
+UE3_TAG = bytes.fromhex('c1832a9e')   # an Unreal package's tag; Unreal Engine 3 has a positive file version after it (u16, Batman: Arkham Knight 0x360), or a whole-file chunk block size (0x10000/0x20000/0x40000/0x80000/0x100000, BioShock Infinite / Outlast 2); Unreal Engine 4 has a negative legacy version (i32)
+_UE3_WHOLE_BLOCKS = (0x10000, 0x20000, 0x40000, 0x80000, 0x100000)
+def ue3_package(head): return head[:4] == UE3_TAG and len(head) >= 8 and (0 < struct.unpack_from('<H', head, 4)[0] < 0x8000 or struct.unpack_from('<I', head, 4)[0] in _UE3_WHOLE_BLOCKS)
 
 def _ue3_block_decode(blk, u):
     """Decode one UE3 compressed chunk block (zlib, LZ4 block as in BioShock Infinite, else Oodle)."""
@@ -3137,7 +3138,7 @@ def ue3_body(d, label):
     compressed and raw size} and the blocks (Batman: Arkham Knight: blocks of 0x20000 bytes, Oodle Mermaid, 8C 0A; BioShock Infinite: LZ4 blocks, including whole-file compressed packages
     whose first chunk sits at offset 0 and 32 KB zero-padded tails; a block stored whole has its two sizes equal). Zlib and LZ4 blocks are decoded here,
     the others go to the game's own decoder (oodle). A package without chunks is returned as it is"""
-    whole = len(d) >= 16 and d[:4] == UE3_TAG and struct.unpack_from('<I', d, 4)[0] in (0x10000, 0x20000, 0x40000)
+    whole = len(d) >= 16 and d[:4] == UE3_TAG and struct.unpack_from('<I', d, 4)[0] in _UE3_WHOLE_BLOCKS
     i = 0 if whole else d.find(UE3_TAG, 4)
     if i < 0: return d
     out = [] if whole else [d[:i]]
@@ -5391,7 +5392,9 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
         # calls glslcCompile in a module it loads (Fire Emblem: Three Houses; profile_guess.py shader_sources). Captain Toad: Treasure Tracker imports it with agl's GLSL sources, but no module defines it
         cap = os.environ.get('DM_GLSLC_CAPTURE') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'glslc_capture')
         names = sorted(f for f in os.listdir(cap) if f.endswith('.glslc') and not f.startswith('._')) if os.path.isdir(cap) else []   # AppleDouble metadata beside captures on external drives
-        if not names and glsl_sources(img) and 'glslcCompile' in main_imports(img) and glslc_module(os.path.dirname(os.path.abspath(mainnso))):
+        _exefs_dir = os.path.dirname(os.path.abspath(mainnso))
+        _has_siblings = any(m != 'main' and os.path.exists(os.path.join(_exefs_dir, m)) for m in ('rtld', 'sdk', 'subsdk0', 'subsdk1', 'subsdk2', 'subsdk3', 'subsdk4', 'subsdk5', 'subsdk6', 'subsdk7', 'subsdk8', 'subsdk9', 'multimedia'))
+        if not names and glsl_sources(img) and 'glslcCompile' in main_imports(img) and (glslc_module(_exefs_dir) or not _has_siblings):
             print(f'[RED] main holds GLSL sources and imports glslcCompile, but there are no captured GLSLC outputs in {cap}: the shaders the game compiles at run time will have no translation', flush=True)
         for nm in names: found += glslc_shaders(open(os.path.join(cap, nm), 'rb').read(), f'/glslc_capture/{nm}')
         # Shaders the host saved because the map did not have them (DM_NVN_SHDUMP, nvn_dumps): <version dir>/nvn_shdump, or DM_NVN_SHDUMP_DIR. Taken last, after every

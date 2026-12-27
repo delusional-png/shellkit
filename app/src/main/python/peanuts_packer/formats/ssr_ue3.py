@@ -163,6 +163,34 @@ def _decode_at_hit(ss, d, label, hit, is_cs):
     return None
 
 
+def _decode_lz4_cs_at(ss, d, label, hit):
+    """Decode one UE3 headerless LZ4 compute shader record ([0x0c][0x05][comp+8:u32][ncode:u16][nctl:u32][pad:u16==0][lz4])."""
+    if hit + 14 > len(d) or d[hit:hit + 2] != b'\x0c\x05':
+        return None
+    comp8 = struct.unpack_from('<I', d, hit + 2)[0]
+    ncode = struct.unpack_from('<H', d, hit + 6)[0]
+    nctl = struct.unpack_from('<I', d, hit + 8)[0]
+    pad = struct.unpack_from('<H', d, hit + 12)[0]
+    c_len = comp8 - 8
+    if pad != 0 or not (0x10 <= c_len <= 0x40000) or not (0x80 <= ncode <= 0xf000) or (ncode & 0xff) != 0:
+        return None
+    if not (0x760 <= nctl <= 0x10000) or hit + 14 + c_len > len(d):
+        return None
+    try:
+        import lz4.block as _lz4b
+        dec = _lz4b.decompress(d[hit + 14:hit + 14 + c_len], uncompressed_size=ncode + nctl)
+    except Exception:
+        return None
+    if len(dec) != ncode + nctl or dec[ncode:ncode + 4] != ss.CTL_MAGIC:
+        return None
+    code, ctl = dec[:ncode], dec[ncode:]
+    if ss.CTL_MAGIC in code:
+        return None
+    if ss.check(label, 'cs', ctl, code) is None:
+        return f'{label}#UE3LZ4@{hit:x}', 'cs', ctl, code
+    return None
+
+
 def _extract_lz4_nvn(ss, d, label):
     out = []
     gfx_m, cs_m = ss.GFX_MAGIC, ss.CS_MAGIC
@@ -180,6 +208,14 @@ def _extract_lz4_nvn(ss, d, label):
         rec = _decode_at_hit(ss, d, label, hit, is_cs)
         if rec is not None:
             out.append(rec)
+    # Also scan for headerless LZ4 compute shaders (e.g. Outlast 2 GlobalShaderCache-Switch.bin)
+    cs_tag = b'\x0c\x05'
+    pos = d.find(cs_tag, 0)
+    while pos >= 0:
+        rec = _decode_lz4_cs_at(ss, d, label, pos)
+        if rec is not None:
+            out.append(rec)
+        pos = d.find(cs_tag, pos + 2)
     return out
 
 
@@ -188,6 +224,11 @@ def _extract_lz4_nvn_direct(ss, d, label, offsets):
     out = []
     gfx_m, cs_m = ss.GFX_MAGIC, ss.CS_MAGIC
     for hit in offsets:
+        if d[hit:hit + 2] == b'\x0c\x05':
+            rec = _decode_lz4_cs_at(ss, d, label, hit)
+            if rec is not None:
+                out.append(rec)
+            continue
         magic = d[hit:hit + 4]
         if magic not in (gfx_m, cs_m):
             continue
@@ -208,7 +249,7 @@ def scan(ss, path, rel, head, args, found, trees):
         try: body = ss.ue3_body(d, '/' + rel)
         except (SystemExit, Exception): body = d
     res = ss.ue3_shaders(body, '/' + rel)
-    if not res and (ss.GFX_MAGIC in body or ss.CS_MAGIC in body):
+    if not res and (ss.GFX_MAGIC in body or ss.CS_MAGIC in body or b'\x0c\x05' in body):
         res = _extract_lz4_nvn(ss, body, '/' + rel)
     found += res
     return rel, ss.uniq_keys(found), ss.var_pairs(found), trees

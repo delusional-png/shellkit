@@ -129,7 +129,9 @@ class KitExporterTest {
             assertTrue(zf.getEntry("profile/game.tsv") != null)
             val runtimeToml = zf.getInputStream(zf.getEntry("profile/runtime.toml")).bufferedReader().readText()
             assertTrue(runtimeToml.startsWith("format = \"pnk-runtime/1\"\n"))
-            assertTrue(runtimeToml.contains("[engine]\nfamily = \"ue4\"\npreset = \"ue4_v1\"\n"))
+            assertTrue(runtimeToml.contains("[engine]\nfamily = \"ue4\"\npreset = \"ue4_lean_v1\"\n"))
+            assertTrue(runtimeToml.contains("[policies.gpu]\n"))
+            assertTrue(runtimeToml.contains("baseline = 4\n"))
             assertTrue(runtimeToml.contains("package = \"v65536\"\n"))
             assertTrue(zf.getEntry("shaders/base/shader_map.tsv") != null)
         }

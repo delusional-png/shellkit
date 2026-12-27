@@ -1794,7 +1794,11 @@ class MainActivity : ComponentActivity() {
                     "$pnkFileName (${formatBytes(verifyResult.archiveSizeBytes)}) built and ready for another game.",
                 )
             }
-            statusBanner = "Built $pnkFileName. Workspace cleared and ready for another game."
+            statusBanner = if (glslcNotice != null) {
+                "Built $pnkFileName (Warning: runtime glslcCompile shaders detected — see card details)."
+            } else {
+                "Built $pnkFileName. Workspace cleared and ready for another game."
+            }
             return QueueItemStatus.BUILT
         } catch (ce: CancellationException) {
             if (activeBuildRunId.get() == currentRunId) {

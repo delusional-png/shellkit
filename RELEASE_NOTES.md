@@ -1,3 +1,12 @@
+### ShellKit PNK-Only (`v0.1.19-beta-pnk`) — What's New
+- **Complete Unreal Engine 3 shader extraction (512 KB chunks + headerless compute shaders):**
+  - Added `0x80000` (512 KB) and `0x100000` (1 MB) whole-file compressed UE3 package support in `shader_split.py`, unlocking thousands of previously skipped core/character shaders (e.g. `OLGame.xxx`, `Startup.xxx`, `Engine.xxx` in Outlast 2).
+  - Added headerless LZ4 compute shader extraction (`0x0c 0x05` records) in `ssr_ue3.py` for both full scans and direct-offset `#UE3LZ4@` scans (e.g. `GlobalShaderCache-Switch.bin` compute shaders).
+- **Updated `.pnk` runtime baseline & GPU policy defaults:**
+  - Aligned `KitExporter` and `PnkPacker` `profile/runtime.toml` output to `baseline = 4` (matching `engine_baseline = 4`), lean engine presets (`ue4_lean_v1`, `ue5_lean_v1`, `unity_default_v1`, `nintendo_sead_v1`), and full `[policies.gpu]` / `[policies.nvn]` / `[policies.host]` / `[policies.power]` defaults so Peanuts Native 0.2.3+ epoch-2–4 Vulkan fixes stay active.
+- **Visible runtime `glslcCompile` warning:**
+  - Fixed single-NSO (`main`-only) `glslcCompile` detection in `shader_split.py` and surfaced the runtime-shader warning directly in the status banner as well as the completion card so games with runtime-compiled GLSL shaders no longer appear as silent green builds.
+
 ### ShellKit PNK-Only (`v0.1.18-beta-pnk`) — What's New
 - **Built-in Unreal Engine 3 LZ4 shader support (no extra pack needed):**
   - Added native fast O(N) early-exit LZ4 NVN shader extraction (`#UE3LZ4@`) and safe fallback handling for non-chunked `.xxx` packages right into `ssr_ue3.py`, plus direct-offset support in `shader_split.py`.
