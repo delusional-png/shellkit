@@ -1,12 +1,51 @@
 # An Unreal Engine 3 global shader cache (BMSG) or package (ue3_body, ue3_shaders: Batman: Arkham Knight;
 # LZ4-compressed NVN [code][ctl] records: Outlast 2).
 # A reader of shader_split.py: shader_readers.py has the contract and the order
+import re
 import struct
 
 MAGICS = ((0, b'BMSG'), (0, bytes.fromhex('c1832a9e')))
 JOB = None
 
 _ZERO44 = b'\x00' * 44
+_CS_0C05_RE = re.compile(rb'\x0c\x05.{4}\x00.{5}\x00\x00', re.DOTALL)
+
+
+def _try_lz4_nvn_fast(d, hit, ctl_m):
+    """Fast native-C LZ4 decode via the UE3 [0x0c][stage][comp_total:u32][ncode:u16][nctl:u16] header (releases GIL)."""
+    try:
+        import lz4.block as _lz4b
+    except Exception:
+        return None
+    n = len(d)
+    for back in (1, 2, 3, 4):
+        s = hit - back
+        if s < 14:
+            continue
+        hi = d[s] >> 4
+        if back == 1 and not (4 <= hi < 15):
+            continue
+        if back > 1 and hi != 15:
+            continue
+        lo = max(0, s - 64)
+        for h in range(s - 14, lo - 1, -1):
+            if d[h] != 0x0c or d[h + 1] > 5:
+                continue
+            comp8, ncode, nctl = struct.unpack_from('<IHH', d, h + 2)
+            if not (0x80 <= ncode <= 0xf000) or (ncode & 0xff) != 0:
+                continue
+            if not (0x760 <= nctl <= 0xffff):
+                continue
+            c_len = comp8 - (s - (h + 6))
+            if not (0x10 <= c_len <= 0x40000) or s + c_len > n:
+                continue
+            try:
+                dec = _lz4b.decompress(d[s:s + c_len], uncompressed_size=ncode + nctl)
+            except Exception:
+                continue
+            if len(dec) == ncode + nctl and dec[ncode:ncode + 4] == ctl_m:
+                return dec[:ncode], dec[ncode:]
+    return None
 
 
 def _lz4_decode_nvn_record(src, start, gfx_m, cs_m, ctl_m, max_out=0x40000):
@@ -141,6 +180,13 @@ def _lz4_decode_nvn_record(src, start, gfx_m, cs_m, ctl_m, max_out=0x40000):
 
 def _decode_at_hit(ss, d, label, hit, is_cs):
     gfx_m, cs_m, ctl_m = ss.GFX_MAGIC, ss.CS_MAGIC, ss.CTL_MAGIC
+    fast = _try_lz4_nvn_fast(d, hit, ctl_m)
+    if fast is not None:
+        code, ctl = fast
+        if ctl_m not in code:
+            st = 'cs' if code[:4] == cs_m else ss.sph_stage(code)
+            if st and ss.check(label, st, ctl, code) is None:
+                return f'{label}#UE3LZ4@{hit:x}', st, ctl, code
     max_out = 0x10000 if is_cs else 0x40000
     for back in (1, 2, 3, 4):
         s = hit - back
@@ -209,13 +255,10 @@ def _extract_lz4_nvn(ss, d, label):
         if rec is not None:
             out.append(rec)
     # Also scan for headerless LZ4 compute shaders (e.g. Outlast 2 GlobalShaderCache-Switch.bin)
-    cs_tag = b'\x0c\x05'
-    pos = d.find(cs_tag, 0)
-    while pos >= 0:
-        rec = _decode_lz4_cs_at(ss, d, label, pos)
+    for m in _CS_0C05_RE.finditer(d):
+        rec = _decode_lz4_cs_at(ss, d, label, m.start())
         if rec is not None:
             out.append(rec)
-        pos = d.find(cs_tag, pos + 2)
     return out
 
 
