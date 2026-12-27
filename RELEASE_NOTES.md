@@ -1,3 +1,10 @@
+### ShellKit PNK-Only (`v0.1.20-beta-pnk`) — What's New
+- **3.2×–7.3× faster Unreal Engine 3 LZ4 shader extraction (cooler & true multi-core scaling):**
+  - Added a native C `lz4.block.decompress` fast path (`_try_lz4_nvn_fast`) and C regex `0x0c 0x05` compute-shader scan in `ssr_ue3.py` (with automatic fallback to the pure-Python decompressor when needed).
+  - Releases the Python GIL during decompression so parallel `J=4` builds actually scale across CPU cores instead of pegging a single core and heating up the device, while producing 100% bit-for-bit identical shaders.
+- **Streamlined CI builds:**
+  - Paused Full-edition APK compilation on default pushes/PRs and `-pnk` tags so releases build only the PNK-only APK by default, while keeping Full unit tests running on every commit and Full builds available on demand.
+
 ### ShellKit PNK-Only (`v0.1.19-beta-pnk`) — What's New
 - **Complete Unreal Engine 3 shader extraction (512 KB chunks + headerless compute shaders):**
   - Added `0x80000` (512 KB) and `0x100000` (1 MB) whole-file compressed UE3 package support in `shader_split.py`, unlocking thousands of previously skipped core/character shaders (e.g. `OLGame.xxx`, `Startup.xxx`, `Engine.xxx` in Outlast 2).
