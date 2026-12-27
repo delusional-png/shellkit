@@ -23,10 +23,10 @@ import dev.shellkit.app.ui.theme.ShellKitDimens
 @Composable
 fun ShellKitCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
     borderWidth: Dp = 1.dp,
-    tonalElevation: Dp = 1.dp,
+    tonalElevation: Dp = 0.dp,
     contentPadding: Dp = ShellKitDimens.CardPadding,
     animateSize: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,

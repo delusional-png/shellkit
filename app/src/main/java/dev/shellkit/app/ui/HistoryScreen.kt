@@ -161,8 +161,6 @@ fun HistoryScreen(
 
                 ShellKitCard(
                     modifier = Modifier.animateItem(),
-                    containerColor = cs.surfaceContainerLow,
-                    borderColor = cs.outlineVariant.copy(alpha = 0.65f),
                 ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

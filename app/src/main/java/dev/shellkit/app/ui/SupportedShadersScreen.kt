@@ -169,10 +169,10 @@ fun SupportedShadersScreen(
             items(activeToolPacks, key = { it.id }) { pack ->
                 Card(
                     modifier = Modifier.animateItem(),
-                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
                     border = BorderStroke(
                         1.dp,
-                        if (pack.enabled) successColor.copy(alpha = 0.65f) else cs.outlineVariant.copy(alpha = 0.65f),
+                        if (pack.enabled) successColor.copy(alpha = 0.65f) else cs.outline.copy(alpha = 0.45f),
                     ),
                     shape = RoundedCornerShape(16.dp),
                 ) {

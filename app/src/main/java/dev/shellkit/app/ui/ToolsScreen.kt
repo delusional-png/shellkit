@@ -149,7 +149,7 @@ fun ToolsScreen(
                             Surface(
                                 color = cs.surface,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, cs.outlineVariant),
+                                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                             ) {
                                 Row(

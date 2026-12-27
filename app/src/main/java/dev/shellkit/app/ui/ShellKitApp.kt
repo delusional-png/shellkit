@@ -289,7 +289,7 @@ fun ShellKitApp(
                     scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = cs.background,
-                        scrolledContainerColor = cs.surfaceContainer,
+                        scrolledContainerColor = cs.background,
                         titleContentColor = cs.onBackground,
                     ),
                     title = {
@@ -330,6 +330,7 @@ fun ShellKitApp(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp,
                                     color = cs.primary,
+                                    trackColor = cs.surfaceVariant,
                                 )
                             } else {
                                 Icon(
@@ -353,7 +354,7 @@ fun ShellKitApp(
             },
             bottomBar = {
                 if (!isWide) {
-                    NavigationBar(containerColor = cs.surfaceContainer) {
+                    NavigationBar(containerColor = cs.surface) {
                         visibleNavTabs.forEach { tab ->
                             val tabLabel = if (BuildConfig.PNK_ONLY && tab == AppTab.KITS) "PNK" else tab.label
                             NavigationBarItem(
@@ -376,7 +377,7 @@ fun ShellKitApp(
                     .padding(innerPadding)
             ) {
                 if (isWide) {
-                    NavigationRail(containerColor = cs.surfaceContainer) {
+                    NavigationRail(containerColor = cs.surface) {
                         Spacer(Modifier.height(12.dp))
                         visibleNavTabs.forEach { tab ->
                             val tabLabel = if (BuildConfig.PNK_ONLY && tab == AppTab.KITS) "PNK" else tab.label
@@ -756,7 +757,7 @@ private fun BuildScreen(
             item {
                 val warnColor = shellKitWarningColor()
                 ShellKitCard(
-                    containerColor = cs.surfaceContainerLow,
+                    containerColor = cs.surface,
                     borderColor = warnColor.copy(alpha = 0.55f),
                 ) {
                     Row(
@@ -809,7 +810,7 @@ private fun BuildScreen(
 
             if (pipeline.isRunning && !showInputsWhileRunning) {
                 ShellKitCard(
-                    containerColor = cs.surfaceContainerHigh,
+                    containerColor = cs.surface,
                     borderColor = cs.primary.copy(alpha = 0.45f),
                     contentPadding = ShellKitDimens.CompactPadding,
                 ) {

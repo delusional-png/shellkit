@@ -542,7 +542,7 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
             .scale(scale)
             .alpha(alpha),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation),
-        colors = CardDefaults.cardColors(containerColor = if (isActive) cs.surfaceContainerHigh else containerColor),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(if (isActive || isErrorState) 1.5.dp else 1.dp, borderColor),
         shape = RoundedCornerShape(ShellKitDimens.CardRadius),
     ) {

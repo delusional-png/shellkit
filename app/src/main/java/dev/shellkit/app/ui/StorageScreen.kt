@@ -173,7 +173,7 @@ internal fun StorageScreen(
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp)),
                     color = cs.primary,
-                    trackColor = cs.surfaceContainerHighest,
+                    trackColor = cs.surfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
