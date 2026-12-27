@@ -68,7 +68,7 @@ object AppUpdater {
     private fun matchesFlavorApk(name: String, isPnkOnly: Boolean): Boolean {
         if (!name.endsWith(".apk", ignoreCase = true)) return false
         return if (isPnkOnly) {
-            name.startsWith("ShellKit-PNK-Only-", ignoreCase = true)
+            name.startsWith("ShellKit-PNK-", ignoreCase = true)
         } else {
             name.startsWith("ShellKit-Full-", ignoreCase = true) ||
                 (name.startsWith("ShellKit-v", ignoreCase = true) && !name.contains("PNK", ignoreCase = true))
