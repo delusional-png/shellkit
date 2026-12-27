@@ -489,7 +489,7 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
         StepStatus.PENDING -> cs.outline.copy(alpha = 0.5f)
     }
     val containerColor = when (step.status) {
-        StepStatus.RUNNING -> cs.surfaceVariant
+        StepStatus.RUNNING -> cs.surface
         StepStatus.UNSUPPORTED, StepStatus.FAILED -> errSurface
         else -> cs.surface
     }

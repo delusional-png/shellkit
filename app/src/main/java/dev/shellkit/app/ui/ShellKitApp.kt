@@ -738,7 +738,7 @@ private fun BuildScreen(
         if (statusBanner != null) {
             item {
                 Surface(
-                    color = cs.surfaceVariant,
+                    color = cs.surface,
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth(),
@@ -746,7 +746,7 @@ private fun BuildScreen(
                     Text(
                         text = statusBanner,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant,
+                        color = cs.onSurface,
                         modifier = Modifier.padding(14.dp),
                     )
                 }

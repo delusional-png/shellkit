@@ -178,8 +178,9 @@ fun HistoryScreen(
                                 )
                             } else {
                                 Surface(
-                                    color = cs.surfaceVariant,
+                                    color = cs.surface,
                                     shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.45f)),
                                     modifier = Modifier.size(48.dp),
                                 ) {
                                     Row(

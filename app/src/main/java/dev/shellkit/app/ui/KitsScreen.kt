@@ -268,7 +268,7 @@ fun KitsScreen(
                             Surface(
                                 onClick = { selectedTitleId = prof.titleId },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) cs.surfaceVariant.copy(alpha = 0.55f) else cs.background,
+                                color = if (isSelected) cs.surface else cs.background,
                                 border = BorderStroke(
                                     width = if (isSelected) 1.5.dp else 1.dp,
                                     color = if (isSelected) cs.primary else cs.outline.copy(alpha = 0.45f),
