@@ -46,6 +46,15 @@ object PythonBridge {
         }.getOrDefault("unoodle-unavailable")
     }
 
+    fun requestShaderSplitCancel(context: Context) {
+        if (!Python.isStarted()) return
+        runCatching {
+            Python.getInstance()
+                .getModule("shellkit_py.runner")
+                .callAttr("request_cancel")
+        }
+    }
+
     fun runRealShaderSplit(
         context: Context,
         romfsSession: RomfsSession,

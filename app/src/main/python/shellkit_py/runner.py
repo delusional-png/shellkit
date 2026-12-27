@@ -8,6 +8,7 @@ import re
 import os
 import pathlib
 import sys
+import threading
 import traceback
 import zipfile
 
@@ -315,15 +316,47 @@ def _count_shader_rows(tsv_text: str) -> int:
     return count
 
 
+_GEN_LOCK = threading.Lock()
+_RUN_GEN = 0
+
+
+def request_cancel() -> int:
+    global _RUN_GEN
+    with _GEN_LOCK:
+        _RUN_GEN += 1
+        return _RUN_GEN
+
+
+def _next_run_gen() -> int:
+    return request_cancel()
+
+
+class _CancellableRomfsSession:
+    def __init__(self, inner, run_gen: int):
+        self._inner = inner
+        self._gen = run_gen
+
+    def readRange(self, path, offset, length):
+        if _RUN_GEN != self._gen:
+            raise KeyboardInterrupt("Build cancelled")
+        return self._inner.readRange(path, offset, length)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
 class _LiveLogStream(io.TextIOBase):
-    def __init__(self, sink_list, progress_cb=None):
+    def __init__(self, sink_list, progress_cb=None, run_gen: int | None = None):
         self._sink = sink_list
         self._cb = progress_cb
+        self._gen = run_gen
         self._buf = ""
         self._prog_re = re.compile(r"progress:\s*(\d+)\s*/\s*(\d+)")
         self._ue_re = re.compile(r"ue:\s*decoded\s*([\d,]+)\s*of\s*([\d,]+)")
 
     def write(self, s):
+        if self._gen is not None and _RUN_GEN != self._gen:
+            raise KeyboardInterrupt("Build cancelled")
         if not s:
             return 0
         self._buf += s
@@ -469,9 +502,11 @@ def run_real_shader_split(
             "unoodle": unoodle_info(native_lib_dir),
         })
 
-    # 1. Hook romfs._resolve for our zero-copy Kotlin RomfsSession.
+    # 1. Hook romfs._resolve for our zero-copy Kotlin RomfsSession with cooperative cancellation.
+    run_gen = _next_run_gen()
+    cancellable_session = _CancellableRomfsSession(romfs_session, run_gen)
     session_token = f"shellkit-romfs:{title_id.upper()}"
-    virtual_image = DirectRomfsImage(romfs_session, root_token=session_token)
+    virtual_image = DirectRomfsImage(cancellable_session, root_token=session_token)
     orig_resolve = romfs._resolve
 
     def _shellkit_resolve(path):
@@ -549,7 +584,7 @@ def run_real_shader_split(
     orig_argv = list(sys.argv)
     orig_stdout, orig_stderr = sys.stdout, sys.stderr
     captured_lines = []
-    live_stream = _LiveLogStream(captured_lines, progress_cb=progress_cb)
+    live_stream = _LiveLogStream(captured_lines, progress_cb=progress_cb, run_gen=run_gen)
     try:
         sys.stdout = live_stream
         sys.stderr = live_stream
@@ -642,6 +677,14 @@ def run_real_shader_split(
                             print(f"[diag] ue_member={sf} read_err={type(sfe).__name__}:{sfe}", flush=True)
             except Exception as pe:
                 print(f"[diag] ue_probe_err={type(pe).__name__}:{pe}", flush=True)
+    except KeyboardInterrupt:
+        return json.dumps({
+            "ok": False,
+            "cancelled": True,
+            "error": "Build cancelled by user",
+            "split_log": "\n".join(captured_lines[-30:]),
+            "unoodle": unoodle_info(native_lib_dir),
+        })
     except SystemExit as se:
         live_stream.flush()
         code = se.code if isinstance(se.code, int) else 1
@@ -663,7 +706,11 @@ def run_real_shader_split(
             "unoodle": unoodle_info(native_lib_dir),
         })
     finally:
-        live_stream.flush()
+        if _RUN_GEN == run_gen:
+            try:
+                live_stream.flush()
+            except KeyboardInterrupt:
+                pass
         sys.stdout, sys.stderr = orig_stdout, orig_stderr
         sys.argv = orig_argv
         romfs._resolve = orig_resolve
