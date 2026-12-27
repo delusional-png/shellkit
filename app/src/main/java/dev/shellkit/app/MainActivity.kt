@@ -92,6 +92,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import java.io.FileInputStream
 import java.util.zip.ZipInputStream
 
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var checkpointStore: PipelineCheckpointStore
 
     private var activeBuildJob: Job? = null
+    private val activeBuildRunId = AtomicLong(0L)
 
     private var keyStatus by mutableStateOf(KeyVault(File("")).status())
     private var storageSnapshot by mutableStateOf(CacheTracker(File(""), File("")).scan())
@@ -907,6 +909,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopActiveBuild() {
+        activeBuildRunId.incrementAndGet()
+        PythonBridge.requestShaderSplitCancel(this)
         activeBuildJob?.cancel()
         activeBuildJob = null
         BuildForegroundService.stop(this)
@@ -967,6 +971,7 @@ class MainActivity : ComponentActivity() {
         suppressNotification: Boolean,
     ): QueueItemStatus {
         if (pipelineState.isRunning) return QueueItemStatus.QUEUED
+        val currentRunId = activeBuildRunId.incrementAndGet()
 
         val fp = dumpFingerprint(dump)
         if (verifyOnly && verifiedDumpKey == fp) {
@@ -1503,6 +1508,7 @@ class MainActivity : ComponentActivity() {
                                                 workerCount = workerCount,
                                                 progressListener = object : ShaderSplitProgressListener {
                                                     override fun onProgress(pct: Float, message: String) {
+                                                        if (activeBuildRunId.get() != currentRunId) return
                                                         val clean = message.trim()
                                                         if (clean.contains("glslcCompile", ignoreCase = true) ||
                                                             clean.contains("no captured GLSLC outputs", ignoreCase = true)
@@ -1513,6 +1519,7 @@ class MainActivity : ComponentActivity() {
                                                             appendLog(LogLevel.INFO, "shader_split", clean)
                                                         }
                                                         runOnUiThread {
+                                                            if (activeBuildRunId.get() != currentRunId) return@runOnUiThread
                                                             val nextProgress = when {
                                                                 pct >= 0f -> pct.coerceIn(0.02f, 0.98f)
                                                                 clean.startsWith("stage:") -> null
