@@ -2325,6 +2325,13 @@ class MainActivity : ComponentActivity() {
                 if (latest.timestamp <= lastSeenTs) return
                 prefs.edit().putLong("last_exit_reason_ts", latest.timestamp).apply()
 
+                // Ignore routine OS background cleanup of an idle cached process (not an active OOM crash).
+                if (latest.reason == ApplicationExitInfo.REASON_LOW_MEMORY &&
+                    latest.importance >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+                ) {
+                    return
+                }
+
                 val reasonLabel = when (latest.reason) {
                     ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY (Out of RAM)"
                     ApplicationExitInfo.REASON_CRASH -> "CRASH (App Exception)"
@@ -2339,7 +2346,7 @@ class MainActivity : ComponentActivity() {
                 val pssMb = latest.pss / 1024L
                 val report = buildString {
                     appendLine("Android recorded an unexpected exit on the previous run:")
-                    appendLine("Reason: $reasonLabel (code=${latest.reason}, status=${latest.status})")
+                    appendLine("Reason: $reasonLabel (code=${latest.reason}, status=${latest.status}, importance=${latest.importance})")
                     appendLine("Memory at exit: RSS=${rssMb} MB, PSS=${pssMb} MB")
                     if (!latest.description.isNullOrBlank()) {
                         appendLine("Description: ${latest.description}")

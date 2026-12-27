@@ -48,7 +48,6 @@ class RomfsSession internal constructor(
     val mainNsoPath: String,
     private val customRomfsReader: ((Long, Int) -> ByteArray?)? = null,
 ) {
-    private val lock = Any()
     private val bodyKeySpec: SecretKeySpec? =
         if (cryptoType != 1 && bodyKey.size == 16) SecretKeySpec(bodyKey, "AES") else null
 
@@ -75,9 +74,7 @@ class RomfsSession internal constructor(
 
         val fileAbsOffset = romfsBase + dataRelOff + offset
         val sectionRel = romfsSectionRelOffset + dataRelOff + offset
-        val raw = synchronized(lock) {
-            SwitchContainerReader.readBytesAtInternal(channel, fileAbsOffset, clamped)
-        } ?: return null
+        val raw = SwitchContainerReader.readBytesAtInternal(channel, fileAbsOffset, clamped) ?: return null
         if (cryptoType == 1) return raw
         val absInNca = mediaStartOffset + sectionRel
         return SwitchContainerReader.aesCtrDecryptInternal(raw, bodyKey, sectionCtr, absInNca, bodyKeySpec)
@@ -136,7 +133,6 @@ object SwitchContainerReader {
         private val relocPhys: LongArray,
         private val relocIsZero: BooleanArray,
     ) {
-        private val lock = Any()
         private val keySpec: SecretKeySpec? =
             if (sec.cryptoType != 1 && bodyKey.size == 16) SecretKeySpec(bodyKey, "AES") else null
 
@@ -163,9 +159,7 @@ object SwitchContainerReader {
                 val k = minOf(rem.toLong(), relocEnd[idx] - cur).toInt()
                 if (!relocIsZero[idx]) {
                     val absInNca = physBase + relocPhys[idx] + (cur - relocVirt[idx])
-                    val raw = synchronized(lock) {
-                        readBytesAtInternal(channel, ncaAbsOffset + absInNca, k)
-                    } ?: return null
+                    val raw = readBytesAtInternal(channel, ncaAbsOffset + absInNca, k) ?: return null
                     val dec = if (sec.cryptoType == 1) {
                         raw
                     } else {
@@ -329,7 +323,6 @@ object SwitchContainerReader {
         val bodyKey: ByteArray,
         val sparseReader: SparseSectionReader? = null,
     ) {
-        private val lock = Any()
         private val keySpec: SecretKeySpec? =
             if (sec.cryptoType != 1 && bodyKey.size == 16) SecretKeySpec(bodyKey, "AES") else null
 
@@ -337,7 +330,7 @@ object SwitchContainerReader {
             if (length <= 0) return ByteArray(0)
             if (sparseReader != null) return sparseReader.readSection(sectionRelOffset, length)
             val fileOff = ncaAbsOffset + sec.mediaStartOffset + sectionRelOffset
-            val raw = synchronized(lock) { readBytesAtInternal(channel, fileOff, length) } ?: return null
+            val raw = readBytesAtInternal(channel, fileOff, length) ?: return null
             if (sec.cryptoType == 1) return raw
             val absInNca = sec.mediaStartOffset + sectionRelOffset
             return aesCtrDecryptInternal(raw, bodyKey, sec.sectionCtr, absInNca, keySpec)
@@ -362,7 +355,6 @@ object SwitchContainerReader {
         private val subEnd: LongArray,
         private val subCtrVal: IntArray,
     ) {
-        private val lock = Any()
         private val keySpec = SecretKeySpec(bodyKey, "AES")
 
         private fun findRelocIdx(v: Long): Int {
@@ -387,7 +379,7 @@ object SwitchContainerReader {
 
         private fun decryptPatchRun(physOff: Long, length: Int, ctrVal: Int): ByteArray? {
             val fileOff = updateNcaAbsOffset + sec.mediaStartOffset + physOff
-            val raw = synchronized(lock) { readBytesAtInternal(updateChannel, fileOff, length) } ?: return null
+            val raw = readBytesAtInternal(updateChannel, fileOff, length) ?: return null
             val ctr = sec.sectionCtr.copyOf()
             ctr[0] = (ctrVal and 0xFF).toByte()
             ctr[1] = ((ctrVal ushr 8) and 0xFF).toByte()
