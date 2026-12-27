@@ -1781,8 +1781,10 @@ class MainActivity : ComponentActivity() {
             statusBanner = "Built $pnkFileName. Workspace cleared and ready for another game."
             return QueueItemStatus.BUILT
         } catch (ce: CancellationException) {
-            BuildForegroundService.stop(this@MainActivity)
-            pipelineState = pipelineState.copy(isRunning = false)
+            if (activeBuildRunId.get() == currentRunId) {
+                BuildForegroundService.stop(this@MainActivity)
+                pipelineState = pipelineState.copy(isRunning = false)
+            }
             throw ce
         }
     }

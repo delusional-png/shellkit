@@ -4582,9 +4582,23 @@ class _Split:
         except KeyError: raise AttributeError(name) from None
 _SS = _Split()
 
+# Pure non-shader media, font, text, and UE3 texture-cache extensions skipped before opening/decrypting
+# over JNI (saves tens of thousands of AES-CTR round-trips and multi-hundred-MiB .tfc scans on Android).
+_SHELLKIT_SKIP_EXTS = frozenset((
+    '.wem', '.bnk', '.ogg', '.wav', '.mp3', '.flac', '.opus', '.m4a', '.aac', '.wma', '.adx', '.hca', '.awb', '.acb',
+    '.mp4', '.mkv', '.webm', '.avi', '.mov', '.bik', '.bk2', '.usm', '.ivf', '.ogv',
+    '.png', '.jpg', '.jpeg', '.bmp', '.tga', '.dds', '.webp', '.gif', '.ico', '.svg',
+    '.ttf', '.otf', '.woff', '.woff2', '.fnt',
+    '.tfc', '.nrr', '.locres', '.txt', '.ini', '.cfg', '.json', '.xml', '.csv', '.tsv', '.html', '.css', '.md', '.srt', '.vtt', '.sub',
+))
+
+def _shellkit_skip_media(rel_or_path):
+    return os.path.splitext(rel_or_path)[1].lower() in _SHELLKIT_SKIP_EXTS
+
 def scan_file_in(args):
     path, rel = args[:2]
     stem, ext = os.path.splitext(path)
+    if ext.lower() in _SHELLKIT_SKIP_EXTS: return rel, {}, set(), {}
     if ext in ('.data', '.patch', '.debug', '.nxpc') and os.path.exists(stem + '.dict'): return rel, {}, set(), {}   # read through its Next Level Games index (nlg_shaders)
     with open(path, 'rb') as f: head = f.read(16)
     found = Shaders(); trees = {}
@@ -5657,7 +5671,7 @@ def scan_jobs(files, want=None, mains=(), nros=(), ue_archived=False):   # PEANU
     # file it is given: only the wanted ones, since none of them needs another file (Mario Kart World's 206,326 RomFS files took 29 s here on a Mac and minutes on a
     # Windows PC before the targeted scan had printed anything)
     vc_jobs, vc2ks = shader_readers.ssr_vc2k.jobs(_SS, files, want)   # Visual Concepts 2K's archives (NBA 2K26: the 0A index over the .iff ZIPs and streams)
-    by_head = [f for f in (files if want is None else [f for f in files if f[1] in want]) if f[0] not in vc2ks]   # the archives 0A names are vc_jobs' only
+    by_head = [f for f in (files if want is None else [f for f in files if f[1] in want]) if f[0] not in vc2ks and not _shellkit_skip_media(f[1])]   # the archives 0A names are vc_jobs' only; skip pure media/audio/texture-cache files before opening
     # PEANUTS: Plan parallel jobs for selected Diablo III packages.
     d3_jobs, d3s = d3cpk_jobs(by_head)
     cr_jobs, cras = cra_jobs(by_head, nros=nros)
@@ -5676,7 +5690,7 @@ def scan_jobs(files, want=None, mains=(), nros=(), ue_archived=False):   # PEANU
     ue_skip = ue_archived_files(files, uep) if ue_archived else set()   # PEANUTS
     if ue_skip and want is None:
         print(f'split: {len(ue_skip):,} Unreal paks and containers ({sum(os.path.getsize(p) for p in ue_skip) / 2**30:.1f} GB) are not read: their shaders are in the decoded shader code archives', flush=True)
-    files = [(p, r) for p, r in files if p not in ue_skip and not linkdata_jobs(p, r) and p not in vc2ks and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in d3s and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats and p not in mvgls and p not in tts and p not in t2s and p not in bls and p not in tgs and p not in idcls]   # PEANUTS: and mvgls, and tts, and idcls
+    files = [(p, r) for p, r in files if not _shellkit_skip_media(r) and p not in ue_skip and not linkdata_jobs(p, r) and p not in vc2ks and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in d3s and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats and p not in mvgls and p not in tts and p not in t2s and p not in bls and p not in tgs and p not in idcls]   # PEANUTS: and mvgls, and tts, and idcls
     if want is not None: big, files = [j for j in big if j[1] in want], [f for f in files if f[1] in want]
     return big, files
 

@@ -38,6 +38,55 @@ class _SessionRawFile(io.RawIOBase):
 
     MAX_JVM_CHUNK = 4 * 1024 * 1024  # 4 MiB cap per JNI readRange to prevent Android JVM OOM on large .uexp files
 
+    def readall(self) -> bytes:
+        rem = self._size - self._pos
+        if rem <= 0:
+            return b""
+        if rem <= self.MAX_JVM_CHUNK:
+            chunk = self._session.readRange(self._rel_path, self._pos, rem)
+            if not chunk:
+                return b""
+            data = bytes(chunk)
+            self._pos += len(data)
+            return data
+        out = bytearray()
+        while self._pos < self._size:
+            want = min(self._size - self._pos, self.MAX_JVM_CHUNK)
+            chunk = self._session.readRange(self._rel_path, self._pos, want)
+            if not chunk:
+                break
+            data = bytes(chunk)
+            out.extend(data)
+            self._pos += len(data)
+        return bytes(out)
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            return self.readall()
+        rem = self._size - self._pos
+        if rem <= 0 or size == 0:
+            return b""
+        want = min(size, rem)
+        if want <= self.MAX_JVM_CHUNK:
+            chunk = self._session.readRange(self._rel_path, self._pos, want)
+            if not chunk:
+                return b""
+            data = bytes(chunk)
+            self._pos += len(data)
+            return data
+        out = bytearray()
+        left = want
+        while left > 0 and self._pos < self._size:
+            step = min(left, self._size - self._pos, self.MAX_JVM_CHUNK)
+            chunk = self._session.readRange(self._rel_path, self._pos, step)
+            if not chunk:
+                break
+            data = bytes(chunk)
+            out.extend(data)
+            self._pos += len(data)
+            left -= len(data)
+        return bytes(out)
+
     def readinto(self, buffer) -> int:
         rem = self._size - self._pos
         if rem <= 0:
