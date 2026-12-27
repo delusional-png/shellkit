@@ -62,16 +62,27 @@ jobs:
       - name: Determine build flavors
         id: flavors
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.build_full }}" = "true" ]; then
-            echo "build_full=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/v* ]] && [[ "${{ github.ref_name }}" != *-pnk ]]; then
-            echo "build_full=true" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "build_apk=true" >> "$GITHUB_OUTPUT"
+            echo "build_full=${{ inputs.build_full }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "build_apk=true" >> "$GITHUB_OUTPUT"
+            if [[ "${{ github.ref_name }}" != *-pnk ]]; then
+              echo "build_full=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "build_full=false" >> "$GITHUB_OUTPUT"
+            fi
           else
+            echo "build_apk=false" >> "$GITHUB_OUTPUT"
             echo "build_full=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run Full + PNK unit tests and assemble signed PNK release APK (default fast path)
-        if: steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full != 'true'
+      - name: Run Full + PNK unit tests only (main / PR)
+        if: steps.flavors.outputs.build_apk != 'true'
+        run: gradle testFullDebugUnitTest testPnkDebugUnitTest --no-daemon
+
+      - name: Run Full + PNK unit tests and assemble signed PNK release APK (tag / manual)
+        if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full != 'true'
         env:
           SHELLKIT_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           SHELLKIT_KEYSTORE_PASS: ${{ secrets.SHELLKIT_KEYSTORE_PASS }}
@@ -80,7 +91,7 @@ jobs:
         run: gradle testFullDebugUnitTest testPnkDebugUnitTest assemblePnkRelease --no-daemon
 
       - name: Run Full + PNK unit tests and assemble signed release APKs (Full + PNK)
-        if: steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full == 'true'
+        if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full == 'true'
         env:
           SHELLKIT_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           SHELLKIT_KEYSTORE_PASS: ${{ secrets.SHELLKIT_KEYSTORE_PASS }}
@@ -88,12 +99,12 @@ jobs:
           SHELLKIT_KEY_PASS: ${{ secrets.SHELLKIT_KEY_PASS }}
         run: gradle testFullDebugUnitTest testPnkDebugUnitTest assembleFullRelease assemblePnkRelease --no-daemon
 
-      - name: Run Full + PNK unit tests and assemble PNK debug APK (PR / no release secret)
-        if: steps.keystore.outputs.has_keystore != 'true'
+      - name: Run Full + PNK unit tests and assemble PNK debug APK (manual without keystore)
+        if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore != 'true'
         run: gradle testFullDebugUnitTest testPnkDebugUnitTest assemblePnkDebug --no-daemon
 
       - name: Upload signed Full release APK
-        if: steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full == 'true'
+        if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ShellKit-release-arm64
@@ -101,7 +112,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload signed PNK release APK
-        if: steps.keystore.outputs.has_keystore == 'true'
+        if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ShellKit-PNK-release-arm64
@@ -109,7 +120,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload PNK debug APK
-        if: steps.keystore.outputs.has_keystore != 'true'
+        if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ShellKit-PNK-debug-arm64
