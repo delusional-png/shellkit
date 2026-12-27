@@ -1,3 +1,14 @@
+### ShellKit PNK-Only (`v0.1.21-beta-pnk`) — What's New
+- **Built-in Switch Game Compressor & Decompressor (`.nsp` ↔ `.nsz`, `.xci` ↔ `.xcz`):**
+  - Added a dedicated, completely isolated **Compress** tab (available in both PNK-only and Full builds) so existing `.pnk` / shader extraction paths remain untouched.
+  - Auto-detects whether a picked file needs compressing or decompressing; decompressing `.nsz`/`.xcz` works even without `prod.keys`.
+  - Supports both **Solid** (smallest files, works with all installers) and **Block** (`NCZBLOCK` 1 MiB random-access blocks for emulators), with a zstd level slider (`1–18`, default `3`), native `zstd-jni` (16 KB page-size aligned for Android 15/16), and hardware AES-CTR.
+  - Writes safely to a `.tmp` file before finalizing so original game files are never modified, with optional **SHA-256 verification** on every NCA and foreground-service progress notifications for large games.
+- **Full Compression & Decompression Run Logging:**
+  - Automatically records detailed per-NCA compression ratios, throughput (MB/s), section counts, verification timings, and passthrough reasons into **History → Saved Logs**, with a one-tap **Share Log** button right on the result card.
+- **Updated First-Run Quick Tour:**
+  - Added a **Compress & Decompress Games** walkthrough slide to the first-run Quick Tour while keeping the PNK-only tour focused strictly on PNK-edition features.
+
 ### ShellKit PNK-Only (`v0.1.20-beta-pnk`) — What's New
 - **3.2×–7.3× faster Unreal Engine 3 LZ4 shader extraction (cooler & true multi-core scaling):**
   - Added a native C `lz4.block.decompress` fast path (`_try_lz4_nvn_fast`) and C regex `0x0c 0x05` compute-shader scan in `ssr_ue3.py` (with automatic fallback to the pure-Python decompressor when needed).
