@@ -1,12 +1,7 @@
-### ShellKit (`v0.1.15-beta` / `v0.1.15-beta-pnk`) — What's New
-- **Cleaner Material 3 UI & Smoother Motion:**
-  - Unified card styling, tonal depth, and theme-aware semantic colors across all screens (`Extract`, `History`, `Shaders`, `PNK`, and `Storage`).
-  - Added smooth tab transitions, animated list updates, off-main-thread game cover decoding, and 1-tap `Storage` access in the top bar.
-  - Active builds now survive screen rotation without resetting, and live step timers persist across tab switches.
-- **Privacy-First Logging & Cleaner Failure Cards:**
-  - External `.nsp` / `.xci` / `.nsz` / `.xcz` base and update filenames are no longer written to logs, saved log filenames, or GitHub issue templates—only internal container filenames (`.nca`, `.pak`, `.tsv`, etc.) are logged, with automatic redaction in `BuildLogger`.
-  - Removed the redundant `Copy Log` buttons across failure cards and saved logs (`Share Log` and `Report Failure & Request Fix on GitHub` remain available).
-- **Stronger Security, Archive Safety & Stability:**
-  - Switched extractor pack updates to atomic branch zip downloads with path-traversal, extension, and zip-bomb limits.
-  - Added streaming size caps on `.pnk`, profile zip, and history archive verification, plus Yaz0/Oodle safety caps in native C++ and Python.
-  - Hardened in-app updater HTTPS/redirect checks, fixed an Android 12+ background-service stop crash, and expanded automated Kotlin + Python contract tests for both Full and PNK-Only flavors.
+### ShellKit PNK-Only (`v0.1.16-beta-pnk`) — What's New
+- **Fixed `.nsp` ticket titlekey decryption (`SwitchContainerReader`):**
+  - Supports RSA-2048, RSA-4096, and ECDSA ticket headers properly and resolves Program NCA titlekeys by preferring the NCA's own key generation with automatic fallback across ticket/rightsId keygen revisions and loaded `titlekek_XX` keys—verified directly against decrypted `PFS0`/RomFS headers.
+  - Fixes games like *Outlast 2* where a mismatched ticket keygen byte caused Program NCA ExeFS/RomFS decryption to silently fail.
+- **No false Logo `modules` & clearer decryption diagnostics:**
+  - Unencrypted boot Logo partitions (`NintendoLogo.png`, `StartupMovie.gif`) are no longer mistaken for ExeFS code modules.
+  - If a Program NCA fails to decrypt, ShellKit now reports a clear `prod.keys` / `titlekek` diagnostic instead of `"No built-in archive reader matched"`.
