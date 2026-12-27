@@ -1,5 +1,6 @@
 ### ShellKit PNK-Only (`v0.1.21-beta-pnk`) — What's New
-- **Built-in Switch Game Compressor & Decompressor (`.nsp` ↔ `.nsz`, `.xci` ↔ `.xcz`):**
+- **Built-in Switch Game Compressor & Decompressor (`.nsp` ↔ `.nsz`, `.xci` ↔ `.xcz`) — Beta / Experimental:**
+  - ⚠️ **Experimental feature:** This first release of the compressor/decompressor may still have bugs or edge cases on certain games. Original game files are never modified, and bug reports (especially with the saved run log attached) are always welcome on the [ShellKit GitHub repo](https://github.com/delusional-png/shellkit/issues)!
   - Added a dedicated, completely isolated **Compress** tab (available in both PNK-only and Full builds) so existing `.pnk` / shader extraction paths remain untouched.
   - Auto-detects whether a picked file needs compressing or decompressing; decompressing `.nsz`/`.xcz` works even without `prod.keys`.
   - Supports both **Solid** (smallest files, works with all installers) and **Block** (`NCZBLOCK` 1 MiB random-access blocks for emulators), with a zstd level slider (`1–18`, default `3`), native `zstd-jni` (16 KB page-size aligned for Android 15/16), and hardware AES-CTR.
