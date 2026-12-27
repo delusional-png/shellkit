@@ -864,8 +864,8 @@ class MainActivity : ComponentActivity() {
         val options = compressState.options
         val opTag = if (fmt.isCompressed) "decompress-${fmt.extension}" else "compress-${fmt.extension}"
         buildLogger.startNewRun(opTag)
-        log(LogLevel.INFO, "NSZ", "=== ShellKit ${BuildConfig.VERSION_NAME} Switch Compressor ===")
-        log(LogLevel.INFO, "NSZ", "Input: ${selected.displayName} (${formatBytes(selected.sizeBytes)}, format=${fmt.label})")
+        buildLogger.log(LogLevel.INFO, "NSZ", "=== ShellKit ${BuildConfig.VERSION_NAME} Switch Compressor ===")
+        buildLogger.log(LogLevel.INFO, "NSZ", "Input: ${selected.displayName} (${formatBytes(selected.sizeBytes)}, format=${fmt.label})")
 
         compressCancelFlag.set(false)
         compressState = compressState.copy(isRunning = true, progress = null, lastResult = null)
@@ -881,7 +881,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val outFile = File(outDir, outName)
                     val freeSpace = runCatching { StatFs(outDir.absolutePath).availableBytes }.getOrDefault(-1L)
-                    log(LogLevel.INFO, "NSZ", "Output: ${outFile.absolutePath} (free=${if (freeSpace >= 0) formatBytes(freeSpace) else "unknown"})")
+                    buildLogger.log(LogLevel.INFO, "NSZ", "Output: ${outFile.absolutePath} (free=${if (freeSpace >= 0) formatBytes(freeSpace) else "unknown"})")
 
                     val keys = if (!fmt.isCompressed) keyVault.loadKeyMap() else emptyMap()
                     var lastUiMs = 0L
@@ -917,7 +917,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 },
-                                onLog = { msg -> log(LogLevel.INFO, "NSZ", msg) },
+                                onLog = { msg -> buildLogger.log(LogLevel.INFO, "NSZ", msg) },
                             )
                         }
                     } ?: NszResult(
@@ -929,7 +929,7 @@ class MainActivity : ComponentActivity() {
                         error = "Could not open selected file descriptor.",
                     )
                 } catch (e: Throwable) {
-                    log(LogLevel.ERROR, "NSZ", "Unexpected error: ${e.message ?: e.javaClass.simpleName}")
+                    buildLogger.log(LogLevel.ERROR, "NSZ", "Unexpected error: ${e.message ?: e.javaClass.simpleName}")
                     NszResult(
                         success = false,
                         operation = if (fmt.isCompressed) NszOperation.DECOMPRESS else NszOperation.COMPRESS,
@@ -958,7 +958,7 @@ class MainActivity : ComponentActivity() {
 
     private fun cancelCompressJob() {
         compressCancelFlag.set(true)
-        log(LogLevel.WARN, "NSZ", "Cancellation requested by user.")
+        buildLogger.log(LogLevel.WARN, "NSZ", "Cancellation requested by user.")
     }
 
     private fun checkForAppUpdate(manual: Boolean) {
