@@ -167,16 +167,20 @@ jobs:
           case "$TAG" in
             *-alpha*|*-beta*|*-rc*|*-pre*) PRE="--prerelease" ;;
           esac
+          NOTES_FILE="LATEST_RELEASE_NOTES.md"
+          if [ -s RELEASE_NOTES.md ]; then
+            awk '/^### /{c++} c==1' RELEASE_NOTES.md > "$NOTES_FILE"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
-            if [ -s RELEASE_NOTES.md ]; then
-              gh release edit "$TAG" --notes-file RELEASE_NOTES.md
+            if [ -s "$NOTES_FILE" ]; then
+              gh release edit "$TAG" --notes-file "$NOTES_FILE"
             fi
           else
-            if [ -s RELEASE_NOTES.md ]; then
+            if [ -s "$NOTES_FILE" ]; then
               gh release create "$TAG" "${ASSETS[@]}" $PRE \
                 --title "ShellKit ${TAG}" \
-                --notes-file RELEASE_NOTES.md
+                --notes-file "$NOTES_FILE"
             else
               gh release create "$TAG" "${ASSETS[@]}" $PRE \
                 --title "ShellKit ${TAG}" \
