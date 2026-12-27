@@ -121,6 +121,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("com.github.luben:zstd-jni:1.5.7-29@aar")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.github.luben:zstd-jni:1.5.7-29")
 }

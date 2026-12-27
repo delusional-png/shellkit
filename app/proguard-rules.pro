@@ -13,3 +13,7 @@
 # Keep data models & reporters intact for clean diagnostics and JSON/TOML handling
 -keep class dev.shellkit.app.data.** { *; }
 -keep class * implements dev.shellkit.app.engine.ShaderSplitProgressListener { *; }
+
+# Keep zstd-jni classes intact (native JNI lookup requires exact class/method names)
+-keep class com.github.luben.zstd.** { *; }
+-dontwarn com.github.luben.zstd.**

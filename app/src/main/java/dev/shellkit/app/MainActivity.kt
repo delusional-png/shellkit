@@ -78,9 +78,16 @@ import dev.shellkit.app.engine.ShaderExtractResult
 import dev.shellkit.app.engine.ShaderSplitProgressListener
 import dev.shellkit.app.engine.SurveyResult
 import dev.shellkit.app.engine.SwitchContainerReader
+import dev.shellkit.app.engine.nsz.NszCodec
+import dev.shellkit.app.engine.nsz.NszCompressionMode
+import dev.shellkit.app.engine.nsz.NszContainerType
+import dev.shellkit.app.engine.nsz.NszOperation
+import dev.shellkit.app.engine.nsz.NszOptions
+import dev.shellkit.app.engine.nsz.NszResult
 import dev.shellkit.app.service.BuildForegroundService
 import dev.shellkit.app.service.NotificationHelper
 import dev.shellkit.app.ui.BatchQueueItem
+import dev.shellkit.app.ui.CompressUiState
 import dev.shellkit.app.ui.QueueItemStatus
 import dev.shellkit.app.ui.SelectedDump
 import dev.shellkit.app.ui.ShellKitApp
@@ -92,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.io.FileInputStream
 import java.util.zip.ZipInputStream
@@ -159,6 +167,10 @@ class MainActivity : ComponentActivity() {
     private var downloadedUpdateApk: File? = null
     private var lastUpdateCheckElapsedMs: Long = 0L
 
+    private var compressState by mutableStateOf(CompressUiState())
+    private var activeCompressJob: Job? = null
+    private val compressCancelFlag = AtomicBoolean(false)
+
     private val prefs by lazy { getSharedPreferences("shellkit_prefs", Context.MODE_PRIVATE) }
 
     private val notifPermissionLauncher = registerForActivityResult(
@@ -201,6 +213,42 @@ class MainActivity : ComponentActivity() {
             updateDump = resolveDump(uri)
             lastBuiltDumpKey = null
             statusBanner = null
+        }
+    }
+
+    private val pickCompressFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            persistReadGrant(uri)
+            val dump = resolveDump(uri)
+            compressState = compressState.copy(
+                selectedFile = dump,
+                detectedFormat = NszContainerType.UNKNOWN,
+                suggestedOutputName = "",
+                progress = null,
+                lastResult = null,
+            )
+            lifecycleScope.launch {
+                val fmt = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                            FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                                NszCodec.detectFormat(ch, dump.displayName)
+                            }
+                        } ?: NszContainerType.UNKNOWN
+                    }.getOrDefault(NszContainerType.UNKNOWN)
+                }
+                val outName = if (fmt != NszContainerType.UNKNOWN) {
+                    NszCodec.suggestedOutputName(dump.displayName, fmt)
+                } else {
+                    ""
+                }
+                compressState = compressState.copy(
+                    detectedFormat = fmt,
+                    suggestedOutputName = outName,
+                )
+            }
         }
     }
 
@@ -751,6 +799,32 @@ class MainActivity : ComponentActivity() {
                     onDismissUpdateBanner = { dismissUpdateBannerForCurrentVersion() },
                     onDownloadAndInstallUpdate = { downloadAndInstallAppUpdate() },
                     onDismissUpdateDialog = { showUpdateDialog = false },
+                    compressState = compressState,
+                    onPickCompressFile = { pickCompressFileLauncher.launch(arrayOf("*/*")) },
+                    onClearCompressFile = {
+                        if (!compressState.isRunning) {
+                            compressState = CompressUiState(options = compressState.options)
+                        }
+                    },
+                    onSelectCompressMode = { mode ->
+                        compressState = compressState.copy(options = compressState.options.copy(mode = mode))
+                    },
+                    onCompressLevelChange = { lvl ->
+                        compressState = compressState.copy(options = compressState.options.copy(zstdLevel = lvl))
+                    },
+                    onToggleCompressVerify = { enabled ->
+                        compressState = compressState.copy(options = compressState.options.copy(verifyOutput = enabled))
+                    },
+                    onStartCompress = { startCompressJob() },
+                    onCancelCompress = { cancelCompressJob() },
+                    onShareCompressedOutput = { path ->
+                        val f = File(path)
+                        if (f.isFile) {
+                            shareExportedFile(f, "Share ${f.name}")
+                        } else {
+                            statusBanner = "Output file not found at $path"
+                        }
+                    },
                 )
             }
         }
@@ -764,7 +838,128 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun isExtractionOrBuildBusy(): Boolean = pipelineState.isRunning || kitExportBusy
+    private fun isExtractionOrBuildBusy(): Boolean = pipelineState.isRunning || kitExportBusy || compressState.isRunning
+
+    private fun resolveCompressedOutputDir(): File {
+        val publicDownloads = runCatching {
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        }.getOrNull()
+        val candidate = if (publicDownloads != null) {
+            File(publicDownloads, "ShellKit_Compressed")
+        } else {
+            File(filesDir, "compressed")
+        }
+        return if (runCatching { candidate.mkdirs(); candidate.canWrite() }.getOrDefault(false)) {
+            candidate
+        } else {
+            File(filesDir, "compressed").apply { mkdirs() }
+        }
+    }
+
+    private fun startCompressJob() {
+        val selected = compressState.selectedFile ?: return
+        val fmt = compressState.detectedFormat
+        if (fmt == NszContainerType.UNKNOWN || compressState.isRunning) return
+
+        val options = compressState.options
+        val opTag = if (fmt.isCompressed) "decompress-${fmt.extension}" else "compress-${fmt.extension}"
+        buildLogger.startNewRun(opTag)
+        log(LogLevel.INFO, "NSZ", "=== ShellKit ${BuildConfig.VERSION_NAME} Switch Compressor ===")
+        log(LogLevel.INFO, "NSZ", "Input: ${selected.displayName} (${formatBytes(selected.sizeBytes)}, format=${fmt.label})")
+
+        compressCancelFlag.set(false)
+        compressState = compressState.copy(isRunning = true, progress = null, lastResult = null)
+        val opTitle = if (fmt.isCompressed) "Decompressing ${selected.displayName}" else "Compressing ${selected.displayName}"
+        BuildForegroundService.updateProgress(this, opTitle, "Starting...", 0, 100)
+
+        activeCompressJob = lifecycleScope.launch {
+            val result: NszResult = withContext(Dispatchers.IO) {
+                try {
+                    val outDir = resolveCompressedOutputDir()
+                    val outName = compressState.suggestedOutputName.ifBlank {
+                        NszCodec.suggestedOutputName(selected.displayName, fmt)
+                    }
+                    val outFile = File(outDir, outName)
+                    val freeSpace = runCatching { StatFs(outDir.absolutePath).availableBytes }.getOrDefault(-1L)
+                    log(LogLevel.INFO, "NSZ", "Output: ${outFile.absolutePath} (free=${if (freeSpace >= 0) formatBytes(freeSpace) else "unknown"})")
+
+                    val keys = if (!fmt.isCompressed) keyVault.loadKeyMap() else emptyMap()
+                    var lastUiMs = 0L
+                    var lastNotifMs = 0L
+
+                    contentResolver.openFileDescriptor(selected.uri, "r")?.use { pfd ->
+                        FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                            NszCodec.convertAuto(
+                                inputChannel = ch,
+                                inputFileName = selected.displayName,
+                                outputFile = outFile,
+                                keys = keys,
+                                options = options,
+                                cancelFlag = compressCancelFlag,
+                                onProgress = { progress ->
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastUiMs >= 150L || progress.fraction >= 0.999f) {
+                                        lastUiMs = now
+                                        runOnUiThread {
+                                            compressState = compressState.copy(progress = progress)
+                                        }
+                                    }
+                                    if (now - lastNotifMs >= 1000L) {
+                                        lastNotifMs = now
+                                        val pct = (progress.fraction * 100f).toInt().coerceIn(0, 100)
+                                        val speedTxt = if (progress.speedBytesPerSec > 0L) " · ${formatBytes(progress.speedBytesPerSec)}/s" else ""
+                                        BuildForegroundService.updateProgress(
+                                            this@MainActivity,
+                                            opTitle,
+                                            "${progress.phase} ($pct%)$speedTxt",
+                                            pct,
+                                            100,
+                                        )
+                                    }
+                                },
+                                onLog = { msg -> log(LogLevel.INFO, "NSZ", msg) },
+                            )
+                        }
+                    } ?: NszResult(
+                        success = false,
+                        operation = if (fmt.isCompressed) NszOperation.DECOMPRESS else NszOperation.COMPRESS,
+                        inputFormat = fmt,
+                        outputFormat = fmt.targetFormat,
+                        inputBytes = selected.sizeBytes,
+                        error = "Could not open selected file descriptor.",
+                    )
+                } catch (e: Throwable) {
+                    log(LogLevel.ERROR, "NSZ", "Unexpected error: ${e.message ?: e.javaClass.simpleName}")
+                    NszResult(
+                        success = false,
+                        operation = if (fmt.isCompressed) NszOperation.DECOMPRESS else NszOperation.COMPRESS,
+                        inputFormat = fmt,
+                        outputFormat = fmt.targetFormat,
+                        inputBytes = selected.sizeBytes,
+                        error = e.message ?: e.javaClass.simpleName,
+                    )
+                }
+            }
+
+            BuildForegroundService.stop(this@MainActivity)
+            refreshSavedLogs()
+            compressState = compressState.copy(
+                isRunning = false,
+                progress = null,
+                lastResult = result,
+            )
+            statusBanner = if (result.success) {
+                "${result.operation.label} complete: ${File(result.outputPath ?: "").name}"
+            } else {
+                result.error
+            }
+        }
+    }
+
+    private fun cancelCompressJob() {
+        compressCancelFlag.set(true)
+        log(LogLevel.WARN, "NSZ", "Cancellation requested by user.")
+    }
 
     private fun checkForAppUpdate(manual: Boolean) {
         if (isCheckingUpdate) return
