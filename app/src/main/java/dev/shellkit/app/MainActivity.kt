@@ -979,7 +979,11 @@ class MainActivity : ComponentActivity() {
         }
 
         try {
-            buildLogger.startNewRun(if (verifyOnly) "verify-${dump.displayName}" else dump.displayName)
+            val dumpExt = dump.displayName.substringAfterLast('.', "dump")
+                .lowercase()
+                .takeIf { it in setOf("nsp", "xci", "nsz", "xcz", "nup") }
+                ?: "dump"
+            buildLogger.startNewRun(if (verifyOnly) "verify-$dumpExt" else "extract-$dumpExt")
             refreshSavedLogs()
             hasLogs = true
             appendLog(LogLevel.INFO, "engine", "Native backend: ${NativeBridge.backendLabel}")
@@ -1233,10 +1237,10 @@ class MainActivity : ComponentActivity() {
                         appendLog(
                             LogLevel.INFO,
                             "crypto",
-                            "Update inspected: ${selectedUpdate.displayName} (tag=$updateVersionTag, ver=$updateDisplayVersion, main=${updateBuildId ?: "unknown"}, romfs=${updInfo.romfsEntries.size})${if (updInfo.romfsEntries.isEmpty() && updInfo.notes.isNotBlank()) " — ${updInfo.notes}" else ""}",
+                            "Update container inspected (tag=$updateVersionTag, ver=$updateDisplayVersion, main=${updateBuildId ?: "unknown"}, romfs=${updInfo.romfsEntries.size})${if (updInfo.romfsEntries.isEmpty() && updInfo.notes.isNotBlank()) " — ${updInfo.notes}" else ""}",
                         )
                     } else {
-                        appendLog(LogLevel.WARN, "crypto", "Could not inspect Update file ${selectedUpdate.displayName}; building Base profile only.")
+                        appendLog(LogLevel.WARN, "crypto", "Could not inspect Update container; building Base profile only.")
                     }
                 }
 
@@ -1886,7 +1890,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openGameIssueReport() {
-        val gameHint = baseDump?.displayName?.substringBeforeLast('.') ?: ""
+        val gameHint = pipelineState.unsupportedReport?.gameName?.takeIf { it.isNotBlank() }
+            ?: pipelineState.completedTitleId?.takeIf { it.isNotBlank() }
+            ?: ""
         val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
         val editionLabel = if (BuildConfig.PNK_ONLY) "PNK-Only" else "Full"
         val url = SupportReporter.buildGameBugIssueUrl(
@@ -1904,7 +1910,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyGameIssueTemplate() {
-        val gameHint = baseDump?.displayName?.substringBeforeLast('.') ?: ""
+        val gameHint = pipelineState.unsupportedReport?.gameName?.takeIf { it.isNotBlank() }
+            ?: pipelineState.completedTitleId?.takeIf { it.isNotBlank() }
+            ?: ""
         val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
         val editionLabel = if (BuildConfig.PNK_ONLY) "PNK-Only" else "Full"
         val body = SupportReporter.buildGameBugTemplate(
@@ -2028,8 +2036,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyAiFixPrompt() {
-        val gameHint = baseDump?.displayName?.substringBeforeLast('.')
-            ?: pipelineState.completedTitleId
+        val gameHint = pipelineState.unsupportedReport?.gameName?.takeIf { it.isNotBlank() }
+            ?: pipelineState.completedTitleId?.takeIf { it.isNotBlank() }
             ?: ""
         val logText = if (hasLogs) runCatching { buildLogger.exportText() }.getOrDefault("") else ""
         val activePacks = toolPacks.filter { it.enabled }.map { it.name }

@@ -32,11 +32,12 @@ class BuildLogger(private val logsDir: File) {
     fun startNewRun(runLabel: String): File {
         logsDir.mkdirs()
         entries.clear()
+        val cleanLabel = redactSensitive(runLabel)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val safeLabel = runLabel.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40)
+        val safeLabel = cleanLabel.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40)
         val file = File(logsDir, "run-$stamp-$safeLabel.log")
         currentFile = file
-        log(LogLevel.INFO, "pipeline", "Started run: $runLabel")
+        log(LogLevel.INFO, "pipeline", "Started run: $cleanLabel")
         log(LogLevel.INFO, "env", environmentSummary())
         return file
     }
@@ -170,6 +171,11 @@ class BuildLogger(private val logsDir: File) {
         )
         private val CONTENT_URI_PATTERN = Regex("content://[^\\s\"']+")
         private val KEY_CONTEXT_PATTERN = Regex("(?i)\\b(prod\\.keys|title\\.keys|master_key|header_key|aes_key|key_area|titlekek)\\b")
+        // Redact external Switch dump filenames (.nsp/.xci/.nsz/.xcz) including multi-word names,
+        // while keeping internal container entries (.nca, .cnmt, .pak, .bin, .tsv, etc.) intact.
+        private val EXTERNAL_DUMP_NAME = Regex(
+            "(?i)(^|:\\s*|[\"'/\\\\(])([^:\\r\\n\"'/\\\\|]+?)\\.(nsp|xci|nsz|xcz)(?=\\b|[\\s\"')\\],;:|]|$)"
+        )
 
         fun environmentSummary(): String {
             val edition = if (BuildConfig.PNK_ONLY) "PNK-Only" else "Full"
@@ -202,6 +208,9 @@ class BuildLogger(private val logsDir: File) {
             }
             out = LOCAL_STORAGE_PATH.replace(out, "[LOCAL_PATH]")
             out = CONTENT_URI_PATTERN.replace(out, "[CONTENT_URI]")
+            out = EXTERNAL_DUMP_NAME.replace(out) { match ->
+                match.groupValues[1] + "[REDACTED_DUMP]." + match.groupValues[3].lowercase(Locale.US)
+            }
             if (KEY_CONTEXT_PATTERN.containsMatchIn(out)) {
                 out = LONG_HEX_SECRET.replace(out, "[REDACTED]")
             }
