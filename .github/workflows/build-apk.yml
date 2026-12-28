@@ -33,6 +33,7 @@ jobs:
             app/src/main/python/peanuts_packer/*.py \
             app/src/main/python/peanuts_packer/formats/*.py
           python3 app/src/test/python/test_runner_contract.py
+          python3 app/src/test/python/test_cpck_zip.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

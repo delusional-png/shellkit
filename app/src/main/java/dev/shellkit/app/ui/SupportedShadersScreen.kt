@@ -68,6 +68,12 @@ private val BUILTIN_SHADER_FAMILIES = listOf(
         notes = "Supports UE5 IoStore container markers and streaming shader index extraction.",
     ),
     SupportedShaderFamily(
+        engine = "CryEngine (Crysis Remastered)",
+        archiveMarkers = ".pak (ZIP), .fxcb (CPCK v10)",
+        shaderFormats = "CPCK v10 LZSS-compressed NVN shader caches",
+        notes = "Built-in CryEngine CPCK v10 .fxcb extraction with per-entry ZIP resilience for terraintexture.pak.",
+    ),
+    SupportedShaderFamily(
         engine = "Crystal Dynamics Tiger",
         archiveMarkers = ".tiger (bigfile*.tiger)",
         shaderFormats = ".drm / Tiger shader streams",

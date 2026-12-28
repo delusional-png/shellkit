@@ -1698,13 +1698,18 @@ def zip_jobs(files, parts=64):
 
 def zip_shaders(path, rel, names, out):
     """A range of zip members (zip_jobs), each inflated and scanned like a loose file: scan_blob, then whole GLSLC outputs (Portal's .nvsb files: a 0x60-byte 'NVSB' header, then one
-    GLSLC output of a vertex and a pixel shader)"""
-    import zipfile
+    GLSLC output of a vertex and a pixel shader). Corrupt or bad-CRC members (e.g. CryEngine terraintexture.pak .raw tiles) are reported and skipped without discarding neighbouring ZIP entries."""
+    import zipfile, zlib
+    is_terrain_pak = os.path.basename(rel).lower() == 'terraintexture.pak'
     with open(path, 'rb') as source, zipfile.ZipFile(source) as z:
         for nm in names:
-            d = zip_member(z, nm); n = len(out)
-            scan_blob(d, f'/{rel}/{nm}', out)
-            if len(out) == n and d[:4] != b'MSHD' and b'\x91\x68\x86\x19' in d: out += glslc_shaders(d, f'/{rel}/{nm}', need=False)
+            if _shellkit_skip_media(nm) or (is_terrain_pak and nm.lower().endswith('.raw')): continue
+            try:
+                d = zip_member(z, nm); n = len(out)
+                scan_blob(d, f'/{rel}/{nm}', out)
+                if len(out) == n and d[:4] != b'MSHD' and b'\x91\x68\x86\x19' in d: out += glslc_shaders(d, f'/{rel}/{nm}', need=False)
+            except (zipfile.BadZipFile, zlib.error, EOFError, OSError, SystemExit) as e:
+                print(f'[RED] {unreadable_why(e, f"{rel}/{nm}")} (skipped)', flush=True)
 
 def pgdat_members(d, label):
     """A PlatinumGames DAT archive: 'DAT\\0', u32 file count, then the offsets of five tables: file offsets (u32 each), extensions (4 bytes each), names (u32 name length, then one name of that
@@ -3967,6 +3972,111 @@ def nndx_shader(d, label):
     if st != 'cs' and sph_stage(code) != st: red(f'{label}: NNDXDHSC stage differs from the graphics header')
     return (f'{label}#NNDX', st, ctl, code)
 
+def cpck_lzss_decode(data, limit):
+    """CryEngine CPCK v10 bounded LZSS decoder (4096-byte ring buffer prefilled with 0x20 up to 4078)."""
+    if len(data) < 4: return None
+    size = struct.unpack_from('<I', data, 0)[0]
+    src = memoryview(data)[4:]
+    src_len = len(src)
+    if size == 0 or size > limit or size > src_len * 18: return None
+    ring = bytearray(4096)
+    ring[:4078] = b' ' * 4078
+    out = bytearray(size)
+    pos = 0
+    out_pos = 0
+    while out_pos < size:
+        if pos >= src_len: return None
+        flags = src[pos]; pos += 1
+        for bit in range(8):
+            if out_pos == size: break
+            if pos >= src_len: return None
+            low = src[pos]; pos += 1
+            if flags & (1 << bit):
+                ring[(4078 + out_pos) & 4095] = low
+                out[out_pos] = low; out_pos += 1
+            else:
+                if pos >= src_len: return None
+                high = src[pos]; pos += 1
+                start = low | ((high & 0xf0) << 4)
+                count = (high & 15) + 3
+                if count > size - out_pos: return None
+                for i in range(count):
+                    b = ring[(start + i) & 4095]
+                    ring[(4078 + out_pos) & 4095] = b
+                    out[out_pos] = b; out_pos += 1
+    return bytes(out) if pos == src_len else None
+
+def cpck_stage(data, label):
+    """Extract the single Maxwell graphics stage (vs/ps) from a decoded CryEngine CPCK v10 record."""
+    if len(data) < 2 or data[1] not in (0, 1): red(f'{label}: invalid CPCK stage')
+    expected = 'vs' if data[1] == 0 else 'ps'
+    found = None
+    pos = 0x62
+    n = len(data)
+    while True:
+        at = data.find(GFX_MAGIC, pos)
+        if at < 0: break
+        pos = at + 1
+        desc_off = at - 0x60
+        nlen = struct.unpack_from('<I', data, desc_off + 0x54)[0]
+        if nlen < 0x90 or desc_off + 0x60 + nlen + 0x880 > n: continue
+        offset = 0x60 + nlen
+        code = data[desc_off + 0x60 : desc_off + offset]
+        ctl = data[desc_off + offset : desc_off + offset + 0x880]
+        if (struct.unpack_from('<I', data, desc_off + 0x10)[0] != offset + 0x880
+            or struct.unpack_from('<I', data, desc_off + 0x58)[0] != 0x880
+            or struct.unpack_from('<I', data, desc_off + 0x5c)[0] != offset
+            or struct.unpack_from('<I', ctl, 0x20)[0] != 0x880
+            or struct.unpack_from('<I', ctl, 0x704)[0] != nlen
+            or sph_stage(code) != expected
+            or check(label, expected, ctl, code)):
+            continue
+        if found is not None: red(f'{label}: ambiguous CPCK stage')
+        found = (ctl, code)
+    if found is None: red(f'{label}: missing CPCK stage')
+    return (label, expected, found[0], found[1])
+
+def cpck_shaders(d, label, left=None):
+    """CryEngine CPCK v10 .fxcb shader cache reader (Crysis 1/2/3 Remastered on Switch)."""
+    if len(d) < 16 or struct.unpack_from('<I', d, 4)[0] != 10:
+        red(f'{label}: invalid CPCK v10 directory')
+    count, dir_off = struct.unpack_from('<II', d, 8)
+    if dir_off < 16 or dir_off > len(d) or (len(d) - dir_off) % 12 != 0 or count != (len(d) - dir_off) // 12:
+        red(f'{label}: invalid CPCK v10 directory')
+    entries = {}
+    for row_off in range(dir_off, len(d), 12):
+        _, packed, at = struct.unpack_from('<3I', d, row_off)
+        old = entries.get(at)
+        if old is not None and old != packed:
+            red(f'{label}: invalid CPCK v10 directory')
+        entries[at] = packed
+    budget = left[1] if left is not None else NEST * len(d)
+    max_entry = 64 << 20
+    stages = []
+    end = 16
+    for at in sorted(entries):
+        packed = entries[at]
+        sz = packed & 0xffffff
+        if at < end or at >= dir_off or sz == 0 or sz > dir_off - at:
+            red(f'{label}: invalid CPCK v10 directory')
+        end = at + sz
+        tag = packed >> 24
+        if tag == 0x20: continue
+        if tag not in (0x0c, 0x8c):
+            red(f'{label}: invalid CPCK v10 directory')
+        name = f'{label}#CPCK@{at:#x}'
+        chunk = d[at:end]
+        if len(chunk) < 4: red(f'{label}: invalid CPCK v10 directory')
+        dec_size = struct.unpack_from('<I', chunk, 0)[0]
+        if dec_size > min(max_entry, budget):
+            red(f'{name}: CPCK exceeds scan budget')
+        budget -= dec_size
+        if left is not None: left[1] = budget
+        raw = cpck_lzss_decode(chunk, dec_size)
+        if raw is None: red(f'{name}: invalid CPCK LZSS stream')
+        stages.append(cpck_stage(raw, name))
+    return stages
+
 NEST = 16   # archives in archives scan_blob opens (SARC, PlatinumGames' DAT): real files nest a few. A damaged or crafted one could nest one per header's length, or have every
             # member point at the same inner archive, its work doubling with each level. Two budgets of NEST times the file bound the work: left[0], the members a file's archives open,
             # each counted by what it takes up in its archive, and left[1], what its Yaz0 members expand to. Counting a Yaz0 member by what it expands to in the first budget paid twice
@@ -3975,6 +4085,7 @@ NEST = 16   # archives in archives scan_blob opens (SARC, PlatinumGames' DAT): r
 def scan_blob(d, label, out, depth=0, left=None):
     if depth > NEST: red(f'{label}: archives nested more than {NEST} deep')
     had = len(out)   # the shaders found before this blob: bigant_shaders reads it only when no reader below found one in it (the standalone SLCT scan included)
+    if d[:4] == b'CPCK' and label.lower().endswith('.fxcb'): out.extend(cpck_shaders(d, label, left)); return
     if d[:8] == b'NNDXDHSC': out.append(nndx_shader(d, label)); return   # PEANUTS(upstream-candidate): a Level-5 single-stage object
     if d[:4] == b'SHN!': out.extend(shn_shaders(d, label)); return
     if d[:8] == SUMO_MUX:
@@ -4057,7 +4168,7 @@ def pixel_input_cover(shaders):
     return cover
 
 # PEANUTS: Diablo III records contain one stage each; Big Ant's blob pairs its vertex and pixel shaders only per draw (AO Tennis 2: 178 vertex, 1,815 pixel, no pair table).
-SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#BIGANT@') + shader_readers.SINGLE_STAGE   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#CPCK@', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#BIGANT@') + shader_readers.SINGLE_STAGE   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # Unreal Engine 3's shader caches (ue3_shaders, '#UE3@'); MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage

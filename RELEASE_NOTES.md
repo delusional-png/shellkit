@@ -1,3 +1,10 @@
+### ShellKit PNK (`v0.1.22-beta-pnk`) — What's New
+- **Built-in CryEngine shader extraction (`CPCK` v10 `.fxcb` caches):**
+  - Added a built-in CryEngine `CPCK` v10 LZSS `.fxcb` shader cache reader to `shader_split.py` (fixing 0 RomFS shader extraction on *Crysis Remastered* and other CryEngine Switch titles) and wired `#CPCK@` single-stage pairing into `SINGLE_STAGE`.
+  - Listed CryEngine (`.pak` / `CPCK` v10 `.fxcb`) in the **Shaders** tab's built-in formats.
+- **Resilient & faster ZIP `.pak` scanning:**
+  - `zip_shaders()` now skips non-shader media files and CryEngine `terraintexture.pak` `.raw` tiles, and isolates per-member ZIP/CRC errors so a single damaged entry never discards neighbouring shaders in the same `.pak`.
+
 ### ShellKit PNK (`v0.1.21-beta-pnk`) — What's New
 - **Built-in Switch Game Compressor & Decompressor (`.nsp` ↔ `.nsz`, `.xci` ↔ `.xcz`) — Beta / Experimental:**
   - ⚠️ **Experimental feature:** This first release of the compressor/decompressor may still have bugs or edge cases on certain games. Original game files are never modified, and bug reports (especially with the saved run log attached) are always welcome on the [ShellKit GitHub repo](https://github.com/delusional-png/shellkit/issues)!
