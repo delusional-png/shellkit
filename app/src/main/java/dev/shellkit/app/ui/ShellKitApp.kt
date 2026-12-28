@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -122,7 +121,6 @@ import dev.shellkit.app.ui.theme.shellKitWarningColor
 
 enum class AppTab(val label: String, val icon: ImageVector) {
     BUILD("Extract", Icons.Rounded.Build),
-    COMPRESS("Compress", Icons.Rounded.Compress),
     HISTORY("History", Icons.Rounded.History),
     SHADERS("Shaders", Icons.Rounded.AutoAwesome),
     KITS("Kits", Icons.Rounded.Inventory2),
@@ -268,15 +266,6 @@ fun ShellKitApp(
     onDismissUpdateBanner: () -> Unit = {},
     onDownloadAndInstallUpdate: () -> Unit = {},
     onDismissUpdateDialog: () -> Unit = {},
-    compressState: CompressUiState = CompressUiState(),
-    onPickCompressFile: () -> Unit = {},
-    onClearCompressFile: () -> Unit = {},
-    onSelectCompressMode: (dev.shellkit.app.engine.nsz.NszCompressionMode) -> Unit = {},
-    onCompressLevelChange: (Int) -> Unit = {},
-    onToggleCompressVerify: (Boolean) -> Unit = {},
-    onStartCompress: () -> Unit = {},
-    onCancelCompress: () -> Unit = {},
-    onShareCompressedOutput: (String) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.BUILD) }
@@ -519,20 +508,6 @@ fun ShellKitApp(
                             onCopyAiFixPrompt = onCopyAiFixPrompt,
                             verifyIntegrityBeforeExtract = verifyIntegrityBeforeExtract,
                             onToggleVerifyIntegrity = onToggleVerifyIntegrity,
-                        )
-                        AppTab.COMPRESS -> CompressScreen(
-                            state = compressState,
-                            keyStatus = keyStatus,
-                            onPickKeys = onPickKeys,
-                            onPickFile = onPickCompressFile,
-                            onClearFile = onClearCompressFile,
-                            onSelectMode = onSelectCompressMode,
-                            onLevelChange = onCompressLevelChange,
-                            onToggleVerify = onToggleCompressVerify,
-                            onStart = onStartCompress,
-                            onCancel = onCancelCompress,
-                            onShareOutput = onShareCompressedOutput,
-                            onShareLog = onShareLogs,
                         )
                         AppTab.HISTORY -> HistoryScreen(
                             entries = historyEntries,
