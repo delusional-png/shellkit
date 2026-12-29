@@ -516,7 +516,7 @@ object PnkPacker {
         val modulesLine = spec.exefsModules
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.equals("rtld", ignoreCase = true) && !it.equals("main.npdm", ignoreCase = true) }
-            .ifEmpty { listOf("main", "subsdk0", "sdk") }
+            .ifEmpty { if (spec.noNvnShaders) listOf("main", "sdk") else listOf("main", "subsdk0", "sdk") }
             .joinToString(" ")
         val shaderGroups = when {
             spec.noNvnShaders -> "/=romfs"

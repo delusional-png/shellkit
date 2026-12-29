@@ -425,15 +425,15 @@ def _detect_no_nvn_graphics(main_nso_path: str, romfs_entries=None):
         if has_egl:
             has_gl_shader = (b"glShaderSource" in img)
             has_gm = any(
-                str(e).lower().endswith(("game.win", "data.win", "game.unx"))
+                str(e).replace("\\", "/").rsplit("/", 1)[-1].lower() in ("game.win", "data.win", "game.unx")
                 for e in (romfs_entries or ())
             )
             if has_gl_shader or has_gm:
                 tag = "GameMaker Studio / OpenGL ES" if has_gm else "OpenGL ES / EGL"
                 return "gl", f"{tag}: main imports EGL without nvnBootstrapLoader (no NVN shaders)"
         return None, ""
-    except Exception:
-        return None, ""
+    except Exception as exc:
+        return None, f"probe error: {type(exc).__name__}: {exc}"
 
 
 def _find_gpu_driver_subsdks(main_nso_path: str):
@@ -833,6 +833,8 @@ def run_real_shader_split(
             except Exception:
                 romfs_list = []
         gfx_api, gfx_reason = _detect_no_nvn_graphics(main_nso_path, romfs_entries=romfs_list)
+        if gfx_api is None and gfx_reason:
+            captured_lines.append(f"[diag] no-nvn {gfx_reason}")
         if gfx_api in ("gl", "vulkan"):
             excluded_mods = _find_gpu_driver_subsdks(main_nso_path)
             api_label = "OpenGL ES / EGL" if gfx_api == "gl" else "Vulkan"

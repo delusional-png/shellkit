@@ -1,3 +1,14 @@
+### ShellKit PNK (`v0.1.25-beta-pnk`) — What's New
+- **Added GameMaker Studio 2 / OpenGL ES & Vulkan (`no NVN shaders`) profile support:**
+  - Switch GameMaker Studio 2 games (such as *Star of Providence* `010077001CCE8000` and *Well Dweller*) render through OpenGL ES (EGL) and compile GLSL shaders at runtime instead of shipping precompiled NVN shader binaries.
+  - When `shader_split` finds 0 NVN shaders, ShellKit now inspects `main`'s NSO imports to verify whether the game renders purely via OpenGL ES (EGL) or Vulkan (without `nvnBootstrapLoader`) and exports a valid Peanuts Native profile with `"no NVN shaders"` in `game.tsv` (`shader_note`) and `/=romfs` in `shader_groups`. Broken NVN extractions still refuse as before.
+  - Automatically scans sibling `subsdk*` modules and strips NVIDIA's Switch GPU drivers (`NintendoSDK_OpenGL` / `NintendoSDK_Vulkan`, typically `subsdk0`) from `game.tsv` `modules` while keeping helper modules like `subsdk1` intact.
+  - Added exact basename recognition for Switch's `game.win` container alongside `data.win` / `game.unx`, clearing the false *"Unrecognized container (.ogg)"* pre-check warning.
+- **What to Watch:**
+  - **In ShellKit logs:** Look for `[diag] graphics=gl no_nvn_shaders=True exclude_modules=['subsdk0']` and `Excluded Switch GPU driver module(s) from game.tsv: subsdk0` to confirm NVIDIA's Switch GL driver was stripped cleanly.
+  - **In Peanuts Native Android:** Prepare should pass the 0-shader split check automatically thanks to `"no NVN shaders"` in `game.tsv`. If a GameMaker title shows a black screen or crashes at launch, share the boot log so any runtime NRO (such as `.nrr/YYSwitchOutputLib.nrs`) or GLES extension mismatch can be checked.
+  - **Testing unsupported games on-device:** You can also check out [Peanuts Native Stray](https://github.com/delusional-png/peanuts-native-stray/releases) (experimental fork with an in-app `.pnk` maker and extra runtime fixes for unsupported games).
+
 ### ShellKit PNK (`v0.1.24-beta-pnk`) — What's New
 - **Fixed merged SuperXCI (`Base + Update + DLC`) & sparse-base BKTR RomFS survey:**
   - `SwitchContainerReader.inspectContainer()` now automatically runs the BKTR (`cryptoType == 4`) RomFS fallback whenever a single merged `.xci`/`.nsp` has a sparse base and its RomFS lives inside an embedded update NCA (fixing false *"Unsupported title (custom)"* rejections on 96-NCA merged SuperXCIs such as *BlazBlue Entropy Effect X* `01003DA0254A4000`).

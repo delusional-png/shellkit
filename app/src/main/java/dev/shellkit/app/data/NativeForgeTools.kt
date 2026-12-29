@@ -556,7 +556,10 @@ object ShaderFormatPreflight {
         Triple("Yacht Club (.yc)", "ycd", { p -> p.endsWith(".yc") }),
         Triple("Capcom (.arc)", "ssr_arc", { p -> p.endsWith(".arc") }),
         Triple("Godot (.pck)", "ssr_godot", { p -> p.endsWith(".pck") }),
-        Triple("GameMaker Studio (game.win / data.win)", "gles-no-nvn", { p -> p.endsWith("game.win") || p.endsWith("data.win") || p.endsWith("game.unx") }),
+        Triple("GameMaker Studio (game.win / data.win)", "gles-no-nvn", { p ->
+            val base = p.replace('\\', '/').substringAfterLast('/')
+            base == "game.win" || base == "data.win" || base == "game.unx"
+        }),
         Triple("FNA / MonoGame (.xnb)", "ssr_xnb", { p -> p.endsWith(".xnb") }),
         Triple("Raw NVN / GLSLC / SPIR-V", "nvn / spv", { p -> p.endsWith(".spv") || p.endsWith(".nvn") || p.endsWith(".fxbnvn") || p.endsWith(".shbin") || p.endsWith(".glsl") }),
     )

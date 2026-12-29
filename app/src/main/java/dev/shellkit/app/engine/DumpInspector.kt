@@ -370,8 +370,8 @@ object DumpInspector {
                 l.endsWith("data/boot.config")
         }
         val markerGameMaker = entryNames.firstOrNull {
-            val l = it.lowercase(Locale.US)
-            l.endsWith("game.win") || l.endsWith("data.win") || l.endsWith("game.unx")
+            val base = it.replace('\\', '/').substringAfterLast('/').lowercase(Locale.US)
+            base == "game.win" || base == "data.win" || base == "game.unx"
         }
         val markerNintendo = entryNames.firstOrNull {
             val l = it.lowercase(Locale.US)

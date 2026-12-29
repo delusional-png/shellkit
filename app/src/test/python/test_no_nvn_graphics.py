@@ -74,6 +74,12 @@ def main():
         api4, _ = runner._detect_no_nvn_graphics(str(sdl_main), ["data.pak"])
         assert api4 is None, f"Expected None for vkGetInstanceProcAddr-only, got {api4}"
 
+        # 4b. EGL without glShaderSource + non-matching basename (minigame.win) -> None
+        egl_only = td / "main_egl_only"
+        egl_only.write_bytes(make_minimal_nso(["eglGetProcAddress"]))
+        api4b, _ = runner._detect_no_nvn_graphics(str(egl_only), ["sub/minigame.win"])
+        assert api4b is None, f"Expected None for minigame.win false match, got {api4b}"
+
         # 5. GPU driver subsdk exclusion (subsdk0=NintendoSDK_OpenGL, subsdk1=NintendoSDK_movie, subsdk2=NintendoSDK_Vulkan)
         (td / "subsdk0").write_bytes(make_minimal_nso([], b"NintendoSDK_OpenGL-22_2_0\x00"))
         (td / "subsdk1").write_bytes(make_minimal_nso([], b"NintendoSDK_movie-22_2_0\x00"))
