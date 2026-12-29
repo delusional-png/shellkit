@@ -2013,8 +2013,8 @@ class MainActivity : ComponentActivity() {
                     runCatching { UpstreamProfileClient.fetchExistingGameTsv(resolvedTitleId) }.getOrNull()
                 }
                 val filteredModules = if (shaderRes.excludeModules.isNotEmpty()) {
-                    val drop = shaderRes.excludeModules.map { it.lowercase(Locale.US) }.toSet()
-                    val kept = survey.exefsModules.filterNot { it.lowercase(Locale.US) in drop }
+                    val drop = shaderRes.excludeModules.map { it.lowercase(java.util.Locale.US) }.toSet()
+                    val kept = survey.exefsModules.filterNot { it.lowercase(java.util.Locale.US) in drop }
                     appendLog(
                         LogLevel.INFO,
                         "pnk",
