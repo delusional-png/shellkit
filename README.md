@@ -1,5 +1,7 @@
 # ShellKit
 
+[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white)](https://discord.gg/pd3ETevFWq)
+
 **Experimental, unofficial** standalone Android (`arm64-v8a`) Switch `.pnk` kit & shader extractor for [Peanuts Native](https://github.com/igawa6/peanuts-native).
 
 ShellKit lets you extract shaders and build `.pnk` kits directly on Android from your own `.nsp` or `.xci` dumps + `prod.keys` — no PC required.
@@ -13,6 +15,11 @@ ShellKit lets you extract shaders and build `.pnk` kits directly on Android from
 >   - **Report here (`delusional-png/shellkit`):** shader format support, extraction errors, or `.pnk` building bugs (use **Report Issue on GitHub** / **Request Support** in the app).
 >   - **Wait for official Peanuts Native:** if a game crashes or glitches because it needs a specific engine, graphics, audio, or runtime code change inside the Peanuts Native app itself, ShellKit cannot fix that — you will need to wait for an official Peanuts Native update.
 > - **No copyrighted files:** ShellKit contains no encryption keys, firmware, or game files and never downloads any. Bring your own `prod.keys` and legally dumped Switch 1 games.
+
+---
+
+## Community & Reports
+Join the **[ShellKits Discord Server](https://discord.gg/pd3ETevFWq)** for game compatibility reports, bug reports, clean `.pnk` profiles, and format requests *(strictly no ROMs, game dumps, or keys)*.
 
 ---
 
