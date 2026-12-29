@@ -24,8 +24,8 @@ android {
         applicationId = "dev.shellkit.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 23 + ciRunNumber
-        versionName = "0.1.23-beta"
+        versionCode = 24 + ciRunNumber
+        versionName = "0.1.24-beta"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

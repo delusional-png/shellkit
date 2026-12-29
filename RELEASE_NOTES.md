@@ -1,3 +1,12 @@
+### ShellKit PNK (`v0.1.24-beta-pnk`) — What's New
+- **Fixed merged SuperXCI (`Base + Update + DLC`) & sparse-base BKTR RomFS survey:**
+  - `SwitchContainerReader.inspectContainer()` now automatically runs the BKTR (`cryptoType == 4`) RomFS fallback whenever a single merged `.xci`/`.nsp` has a sparse base and its RomFS lives inside an embedded update NCA (fixing false *"Unsupported title (custom)"* rejections on 96-NCA merged SuperXCIs such as *BlazBlue Entropy Effect X* `01003DA0254A4000`).
+  - Paired each BKTR update NCA with its exact matching base Title ID (`expectedBaseTid`) during survey so multi-program SuperXCIs don't mismatch bases, and guarded separate Base + Update inspection so it never runs duplicate BKTR passes or logs stale diagnostics.
+- **What to Watch:**
+  - **Newer Switch firmware keys (`prod.keys`):** For late-2025/2026 titles (such as *BlazBlue Entropy Effect X* `~ion20250925.31`), make sure your `prod.keys` includes the latest `master_key` / `titlekek` entries. If an embedded BKTR update NCA can't be decrypted, ShellKit will now log the exact `updKey=missing(rights=...,gen=...)` or `sec(...)` diagnostic in the run log instead of failing silently as `custom`.
+  - **Unity shader extraction:** Once the merged SuperXCI RomFS decrypts, Unity games like *BlazBlue Entropy Effect X* will proceed straight into standard Unity shader extraction automatically.
+  - **Testing unsupported games on-device:** You can also check out [Peanuts Native Stray](https://github.com/delusional-png/peanuts-native-stray/releases) (experimental fork with a built-in in-app `.pnk` maker and extra runtime fixes for unsupported games).
+
 ### ShellKit PNK (`v0.1.23-beta-pnk`) — What's New
 - **Fixed compressed & decompressed files not showing up in Downloads (Android 10–16 Scoped Storage):**
   - On Android 10+ devices, the **Compress** tab now publishes finished `.nsp`, `.xci`, `.nsz`, and `.xcz` outputs directly to public `Downloads/ShellKit_Compressed/` via Android `MediaStore.Downloads` (with live saving progress and automatic cleanup of the internal staging file) so files appear immediately in file managers, Peanuts Native, and other apps without needing extra storage permissions.
