@@ -1,3 +1,9 @@
+### ShellKit PNK (`v0.1.23-beta-pnk`) — What's New
+- **Fixed compressed & decompressed files not showing up in Downloads (Android 10–16 Scoped Storage):**
+  - On Android 10+ devices, the **Compress** tab now publishes finished `.nsp`, `.xci`, `.nsz`, and `.xcz` outputs directly to public `Downloads/ShellKit_Compressed/` via Android `MediaStore.Downloads` (with live saving progress and automatic cleanup of the internal staging file) so files appear immediately in file managers, Peanuts Native, and other apps without needing extra storage permissions.
+  - On older devices with direct Downloads write access, ShellKit now triggers `MediaScannerConnection` right after completion so newly written files are indexed immediately.
+  - Fixed **Share Output** on the Compress result card to share the published `MediaStore` URI directly and added `compressed/` to `FileProvider` paths so fallback sharing never fails.
+
 ### ShellKit PNK (`v0.1.22-beta-pnk`) — What's New
 - **Built-in CryEngine shader extraction (`CPCK` v10 `.fxcb` caches):**
   - Added a built-in CryEngine `CPCK` v10 LZSS `.fxcb` shader cache reader to `shader_split.py` (fixing 0 RomFS shader extraction on *Crysis Remastered* and other CryEngine Switch titles) and wired `#CPCK@` single-stage pairing into `SINGLE_STAGE`.

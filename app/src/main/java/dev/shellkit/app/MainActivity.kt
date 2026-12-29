@@ -5,10 +5,13 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.provider.MediaStore
 import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
@@ -83,6 +86,7 @@ import dev.shellkit.app.engine.nsz.NszCompressionMode
 import dev.shellkit.app.engine.nsz.NszContainerType
 import dev.shellkit.app.engine.nsz.NszOperation
 import dev.shellkit.app.engine.nsz.NszOptions
+import dev.shellkit.app.engine.nsz.NszProgress
 import dev.shellkit.app.engine.nsz.NszResult
 import dev.shellkit.app.service.BuildForegroundService
 import dev.shellkit.app.service.NotificationHelper
@@ -818,11 +822,26 @@ class MainActivity : ComponentActivity() {
                     onStartCompress = { startCompressJob() },
                     onCancelCompress = { cancelCompressJob() },
                     onShareCompressedOutput = { path ->
-                        val f = File(path)
-                        if (f.isFile) {
-                            shareExportedFile(f, "Share ${f.name}")
+                        val uriStr = compressState.lastResult?.outputUri
+                        if (!uriStr.isNullOrBlank()) {
+                            runCatching {
+                                val uri = Uri.parse(uriStr)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/octet-stream"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                startActivity(Intent.createChooser(intent, "Share ${File(path).name}"))
+                            }.onFailure { err ->
+                                statusBanner = "Could not share output: ${err.message ?: err.javaClass.simpleName}"
+                            }
                         } else {
-                            statusBanner = "Output file not found at $path"
+                            val f = File(path)
+                            if (f.isFile) {
+                                shareExportedFile(f, "Share ${f.name}", mimeType = "application/octet-stream")
+                            } else {
+                                statusBanner = "Output file not found at $path"
+                            }
                         }
                     },
                 )
@@ -856,6 +875,62 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun publishCompressedToPublicDownloads(
+        sourceFile: File,
+        displayName: String,
+        onCopyProgress: (Long) -> Unit,
+    ): Pair<String, Uri>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val relPath = "${Environment.DIRECTORY_DOWNLOADS}/ShellKit_Compressed"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = runCatching {
+            contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return null
+
+        return try {
+            val buf = ByteArray(4 * 1024 * 1024)
+            var copied = 0L
+            contentResolver.openOutputStream(uri, "w")?.use { out ->
+                FileInputStream(sourceFile).use { inp ->
+                    while (true) {
+                        if (compressCancelFlag.get()) {
+                            throw java.util.concurrent.CancellationException("Cancelled while saving to Downloads")
+                        }
+                        val n = inp.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        copied += n
+                        onCopyProgress(copied)
+                    }
+                }
+                out.flush()
+            } ?: error("Could not open MediaStore Downloads output stream.")
+
+            val doneValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            contentResolver.update(uri, doneValues, null, null)
+
+            val actualName = runCatching {
+                contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull().orEmpty().ifBlank { displayName }
+
+            runCatching { sourceFile.delete() }
+            "Downloads/ShellKit_Compressed/$actualName" to uri
+        } catch (e: Throwable) {
+            runCatching { contentResolver.delete(uri, null, null) }
+            buildLogger.log(LogLevel.WARN, "NSZ", "Could not publish to public Downloads/ShellKit_Compressed: ${e.message ?: e.javaClass.simpleName}")
+            null
+        }
+    }
+
     private fun startCompressJob() {
         val selected = compressState.selectedFile ?: return
         val fmt = compressState.detectedFormat
@@ -875,7 +950,9 @@ class MainActivity : ComponentActivity() {
         activeCompressJob = lifecycleScope.launch {
             val result: NszResult = withContext(Dispatchers.IO) {
                 try {
+                    val internalStagingDir = File(filesDir, "compressed")
                     val outDir = resolveCompressedOutputDir()
+                    val isDirectPublicDir = outDir.absolutePath != internalStagingDir.absolutePath
                     val outName = compressState.suggestedOutputName.ifBlank {
                         NszCodec.suggestedOutputName(selected.displayName, fmt)
                     }
@@ -887,7 +964,7 @@ class MainActivity : ComponentActivity() {
                     var lastUiMs = 0L
                     var lastNotifMs = 0L
 
-                    contentResolver.openFileDescriptor(selected.uri, "r")?.use { pfd ->
+                    val rawResult = contentResolver.openFileDescriptor(selected.uri, "r")?.use { pfd ->
                         FileInputStream(pfd.fileDescriptor).channel.use { ch ->
                             NszCodec.convertAuto(
                                 inputChannel = ch,
@@ -928,6 +1005,77 @@ class MainActivity : ComponentActivity() {
                         inputBytes = selected.sizeBytes,
                         error = "Could not open selected file descriptor.",
                     )
+
+                    if (rawResult.success && !rawResult.outputPath.isNullOrBlank()) {
+                        val writtenFile = File(rawResult.outputPath)
+                        if (isDirectPublicDir) {
+                            runCatching {
+                                MediaScannerConnection.scanFile(
+                                    this@MainActivity,
+                                    arrayOf(writtenFile.absolutePath),
+                                    arrayOf("application/octet-stream"),
+                                    null,
+                                )
+                            }
+                            rawResult
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && writtenFile.isFile) {
+                            val totalOut = writtenFile.length().coerceAtLeast(1L)
+                            val copyStartMs = System.currentTimeMillis()
+                            var lastCopyUiMs = 0L
+                            runOnUiThread {
+                                compressState = compressState.copy(
+                                    progress = NszProgress(
+                                        phase = "Saving to Downloads",
+                                        currentEntry = outName,
+                                        bytesProcessed = 0L,
+                                        totalBytes = totalOut,
+                                        outputBytesWritten = 0L,
+                                    ),
+                                )
+                            }
+                            BuildForegroundService.updateProgress(
+                                this@MainActivity,
+                                opTitle,
+                                "Saving to Downloads/ShellKit_Compressed...",
+                                99,
+                                100,
+                            )
+                            val published = publishCompressedToPublicDownloads(writtenFile, outName) { copied ->
+                                val now = System.currentTimeMillis()
+                                if (now - lastCopyUiMs >= 150L || copied >= totalOut) {
+                                    lastCopyUiMs = now
+                                    val elapsed = (now - copyStartMs).coerceAtLeast(1L)
+                                    val bps = (copied * 1000L) / elapsed
+                                    runOnUiThread {
+                                        compressState = compressState.copy(
+                                            progress = NszProgress(
+                                                phase = "Saving to Downloads",
+                                                currentEntry = outName,
+                                                bytesProcessed = copied,
+                                                totalBytes = totalOut,
+                                                outputBytesWritten = copied,
+                                                speedBytesPerSec = bps,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            if (published != null) {
+                                val (publicLabel, publicUri) = published
+                                buildLogger.log(LogLevel.INFO, "NSZ", "Published to public Downloads: $publicLabel")
+                                rawResult.copy(
+                                    outputPath = publicLabel,
+                                    outputUri = publicUri.toString(),
+                                )
+                            } else {
+                                rawResult
+                            }
+                        } else {
+                            rawResult
+                        }
+                    } else {
+                        rawResult
+                    }
                 } catch (e: Throwable) {
                     buildLogger.log(LogLevel.ERROR, "NSZ", "Unexpected error: ${e.message ?: e.javaClass.simpleName}")
                     NszResult(
@@ -2256,14 +2404,14 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
-    private fun shareExportedFile(file: File, chooserTitle: String) {
+    private fun shareExportedFile(file: File, chooserTitle: String, mimeType: String = "application/zip") {
         if (!file.exists()) {
             statusBanner = "File not found: ${file.name}"
             return
         }
         val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/zip"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

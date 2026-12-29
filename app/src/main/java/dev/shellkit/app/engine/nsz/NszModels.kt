@@ -61,6 +61,7 @@ data class NszResult(
     val inputFormat: NszContainerType,
     val outputFormat: NszContainerType,
     val outputPath: String? = null,
+    val outputUri: String? = null,
     val inputBytes: Long = 0L,
     val outputBytes: Long = 0L,
     val compressedNcaCount: Int = 0,
