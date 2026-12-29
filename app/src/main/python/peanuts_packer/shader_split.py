@@ -1755,6 +1755,30 @@ def pg_sized_shader(d, label):
     if why: red(f'{label} ({st}): {why}')
     return [(f'{label}#PGSO', st, ctl, code)]
 
+def ncso_sized_shader(d, label):
+    """Control-first sized NVN shader object (.ncso, e.g. GRANDIA HD Collection):
+    u32 control length (>= 0x760, 4-byte aligned), NVN control section (starts with CTL_MAGIC 0x98761234),
+    then either [u32 code length][code area] or raw [code area] matching control +0x704.
+    Strictly validated via glslc_stage() + check() so non-shader blobs return [] silently."""
+    if len(d) < 0x764: return []
+    nctl = struct.unpack_from('<I', d, 0)[0]
+    if nctl < 0x760 or (nctl & 3) or 4 + nctl >= len(d) or d[4:8] != CTL_MAGIC: return []
+    ctl = d[4:4 + nctl]
+    after = 4 + nctl
+    code = None
+    if after + 4 < len(d):
+        ncode = struct.unpack_from('<I', d, after)[0]
+        if ncode >= 0x80 and after + 4 + ncode == len(d):
+            code = d[after + 4:after + 4 + ncode]
+    if code is None and len(d) - after >= 0x80:
+        code_len = struct.unpack_from('<I', ctl, 0x704)[0]
+        if 0x80 <= code_len <= len(d) - after:
+            code = d[after:after + code_len]
+    if code is None: return []
+    st = glslc_stage(ctl, code)
+    if st is None or check(label, st, ctl, code): return []
+    return [(f'{label}#NCSO', st, ctl, code)]
+
 MTARC, MTSPK = b'ARC\0', b'SPK\0'
 # PEANUTS(upstream-candidate) begin: detect both ARC v7 entry widths, ARC v9, and stream SPK records.
 def _zlib_header(d):
@@ -4130,6 +4154,7 @@ def scan_blob(d, label, out, depth=0, left=None):
         return
     if d[:4] in PG_STAGES and len(d) >= 0x18 and d[(o := struct.unpack_from('<I', d, 0xc)[0]):o + 4] == CTL_MAGIC: out.extend(pg_shader(d, label)); return
     if shaders := pg_sized_shader(d, label): out.extend(shaders); return
+    if shaders := ncso_sized_shader(d, label): out.extend(shaders); return
     if (shaders := viper_shader(d, label)) is not None: out.extend(shaders); return   # Star Fox's shader binaries
     if d[:4] == b'VIPR':   # Star Fox's resource containers: two of them wrap the engine's NDSR upscaler networks (ounce-nvn2-upper_left_ndsr.bin), 40 shaders each, as a file inside
         for m in re.finditer(b'NDSR', d):
@@ -4168,7 +4193,7 @@ def pixel_input_cover(shaders):
     return cover
 
 # PEANUTS: Diablo III records contain one stage each; Big Ant's blob pairs its vertex and pixel shaders only per draw (AO Tennis 2: 178 vertex, 1,815 pixel, no pair table).
-SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#CPCK@', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#BIGANT@') + shader_readers.SINGLE_STAGE   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#CPCK@', '#NCSO', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#BIGANT@') + shader_readers.SINGLE_STAGE   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # Unreal Engine 3's shader caches (ue3_shaders, '#UE3@'); MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage
@@ -5901,6 +5926,8 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
                                         ('phx PMAP', any('#PMAP@' in r[4] for r in rows)), ('MSHD', any('#MSHD#' in r[4] for r in rows)), ('GLSLC', any('#GLSLC@' in r[4] for r in rows)), ('RE Engine SDF', any('#SDF#' in r[4] for r in rows)),
                                         ('MT Framework SPK', any('#MTSPK@' in r[4] for r in rows)), ('MonoGame MGFX', any('#MGFX@' in r[4] for r in rows)),
                                         ('PlatinumGames shader objects', any('#PGSO' in r[4] for r in rows)),
+                                        ('CryEngine CPCK v10', any('#CPCK@' in r[4] for r in rows)),
+                                        ('NVN sized shader objects (.ncso)', any('#NCSO' in r[4] for r in rows)),
                                         ('Snowdrop shader objects', any('#SNOWDROP@' in r[4] for r in rows)),
                                         ('Needle', any('#NEEDLE@' in r[4] for r in rows)),
                                         *((kind, any(tag in r[4] for r in rows)) for kind, tag in shader_readers.KINDS),   # the registry's readers, in its order

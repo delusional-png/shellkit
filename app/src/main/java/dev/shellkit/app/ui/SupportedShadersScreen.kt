@@ -74,6 +74,12 @@ private val BUILTIN_SHADER_FAMILIES = listOf(
         notes = "Built-in CryEngine CPCK v10 .fxcb extraction with per-entry ZIP resilience for terraintexture.pak.",
     ),
     SupportedShaderFamily(
+        engine = "NVN Standalone Objects (.ncso)",
+        archiveMarkers = ".ncso (e.g. GRANDIA HD Collection)",
+        shaderFormats = "Control-first sized NVN shader binaries",
+        notes = "Extracts standalone [u32 ctl_len][NVN control][code] shader objects directly from RomFS.",
+    ),
+    SupportedShaderFamily(
         engine = "Crystal Dynamics Tiger",
         archiveMarkers = ".tiger (bigfile*.tiger)",
         shaderFormats = ".drm / Tiger shader streams",

@@ -196,6 +196,35 @@ def main() -> None:
         ss.zip_shaders(str(tt_path), "gamec1c/levels/harbor/terraintexture.pak", ["tile5_6.raw"], out_tt)
         assert len(out_tt) == 0
 
+        # 6. Control-first .ncso standalone NVN shader objects (GRANDIA HD Collection layout)
+        vs_code = _build_nvn_gfx_code("vs", b"\x11" * 0x180)
+        ps_code = _build_nvn_gfx_code("ps", b"\x22" * 0x180)
+        vs_ctl = _build_nvn_ctl(len(vs_code))
+        ps_ctl = _build_nvn_ctl(len(ps_code))
+        # Layout A: [u32 nctl][ctl][u32 ncode][code]
+        ncso_vs_a = struct.pack("<I", len(vs_ctl)) + vs_ctl + struct.pack("<I", len(vs_code)) + vs_code
+        ncso_ps_a = struct.pack("<I", len(ps_ctl)) + ps_ctl + struct.pack("<I", len(ps_code)) + ps_code
+        out_ncso = ss.Shaders()
+        ss.scan_blob(ncso_vs_a, "/shader_v.ncso", out_ncso)
+        ss.scan_blob(ncso_ps_a, "/shader_p.ncso", out_ncso)
+        assert len(out_ncso) == 2
+        assert sorted(s for _, s, _ in out_ncso.seen) == ["ps", "vs"]
+        assert all(w.endswith("#NCSO") for w, _, _ in out_ncso.seen)
+        ncso_keys = ss.uniq_keys(out_ncso)
+        ncso_pairs, ncso_cover = ss.separable_pairs(ncso_keys)
+        assert len(ncso_keys) == 2 and len(ncso_cover) == 1 and len(ncso_pairs) == 1
+
+        # Layout B: [u32 nctl][ctl][code] (no u32 ncode prefix)
+        ncso_vs_b = struct.pack("<I", len(vs_ctl)) + vs_ctl + vs_code
+        out_ncso_b = ss.Shaders()
+        ss.scan_blob(ncso_vs_b, "/shader_v_raw.ncso", out_ncso_b)
+        assert len(out_ncso_b) == 1 and out_ncso_b.seen[0][1] == "vs"
+
+        # Negative test: truncated .ncso must return 0 shaders without raising
+        out_ncso_bad = ss.Shaders()
+        ss.scan_blob(ncso_vs_a[:-16], "/bad.ncso", out_ncso_bad)
+        assert len(out_ncso_bad) == 0
+
     print("test_cpck_zip: OK")
 
 

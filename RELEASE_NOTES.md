@@ -4,6 +4,13 @@
   - Listed CryEngine (`.pak` / `CPCK` v10 `.fxcb`) in the **Shaders** tab's built-in formats.
 - **Resilient & faster ZIP `.pak` scanning:**
   - `zip_shaders()` now skips non-shader media files and CryEngine `terraintexture.pak` `.raw` tiles, and isolates per-member ZIP/CRC errors so a single damaged entry never discards neighbouring shaders in the same `.pak`.
+- **Multi-program SuperXCI (`1G+1U`) & `.ncso` shader support:**
+  - Fixed `SwitchContainerReader` on multi-title collections and merged `(1G+1U)` SuperXCIs (such as *GRANDIA HD Collection*) so BKTR update NCAs pair with their exact matching base Title ID and `openProgramRomfsSession()` / `surveyContainer()` select the primary game Program NCA instead of locking onto a tiny menu launcher stub.
+  - Added a built-in control-first NVN `.ncso` shader object reader (`[u32 ctl_len][NVN control][code]`, `#NCSO`) to `shader_split.py` and listed it in the **Shaders** tab.
+- **Clearer runtime-GLSLC (`glslcCompile`) guidance:**
+  - When a game has 0 precompiled shaders because it compiles GLSL at runtime via `glslcCompile` (such as *Shovel Knight: Treasure Trove*), ShellKit now explains this directly instead of showing a generic 0-shader error, and points to [Peanuts Native Stray](https://github.com/delusional-png/peanuts-native-stray) for testing unsupported games.
+- **Built-in Switch Game Compressor & Decompressor (`.nsp` ↔ `.nsz`, `.xci` ↔ `.xcz`) kept:**
+  - Restored and kept the isolated **Compress** tab and NSZ/XCZ compression & decompression engine in `v0.1.22-beta-pnk`.
 
 ### ShellKit PNK (`v0.1.21-beta-pnk`) — What's New
 - **Built-in Switch Game Compressor & Decompressor (`.nsp` ↔ `.nsz`, `.xci` ↔ `.xcz`) — Beta / Experimental:**

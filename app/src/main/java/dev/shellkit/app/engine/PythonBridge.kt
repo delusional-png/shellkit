@@ -91,14 +91,25 @@ object PythonBridge {
                 .toString()
             val obj = JSONObject(raw)
             val splitLog = obj.optString("split_log", "").trim()
+            val isRuntimeGlslc = splitLog.contains("glslcCompile", ignoreCase = true) ||
+                splitLog.contains("no captured GLSLC outputs", ignoreCase = true)
             if (!obj.optBoolean("ok", false)) {
-                val baseErr = obj.optString("error", "Shader extraction failed.")
+                val rawErr = obj.optString("error", "Shader extraction failed.")
+                val baseErr = if (isRuntimeGlslc && rawErr.contains("0 shaders", ignoreCase = true)) {
+                    "0 precompiled shaders were found: this game compiles GLSL shaders at runtime via glslcCompile (no offline binaries in RomFS). For unsupported games, check out Peanuts Native Stray (github.com/delusional-png/peanuts-native-stray) or wait for runtime GLSL capture support."
+                } else {
+                    rawErr
+                }
                 val fullErr = if (splitLog.isNotEmpty()) "$baseErr\n\n--- shader_split log ---\n$splitLog" else baseErr
                 throw IllegalStateException(fullErr)
             }
             val count = obj.optInt("shader_count", 0)
             if (count <= 0) {
-                val baseErr = "0 shaders were extracted; refusing to export an empty profile."
+                val baseErr = if (isRuntimeGlslc) {
+                    "0 precompiled shaders were found: this game compiles GLSL shaders at runtime via glslcCompile (no offline binaries in RomFS). For unsupported games, check out Peanuts Native Stray (github.com/delusional-png/peanuts-native-stray) or wait for runtime GLSL capture support."
+                } else {
+                    "0 shaders were extracted; refusing to export an empty profile."
+                }
                 val fullErr = if (splitLog.isNotEmpty()) "$baseErr\n\n--- shader_split log ---\n$splitLog" else baseErr
                 throw IllegalStateException(fullErr)
             }

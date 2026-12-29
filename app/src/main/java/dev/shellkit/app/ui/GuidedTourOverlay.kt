@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
@@ -67,8 +68,13 @@ private val TOUR_SLIDES = if (dev.shellkit.app.BuildConfig.PNK_ONLY) {
             body = "Open the PNK tab to package any extracted profile into a verified .pnk v1 kit, saved in Download/ShellKit_Kits/pnk-kits/.",
         ),
         TourSlide(
+            icon = Icons.Rounded.Compress,
+            title = "4. Compress & Decompress Games",
+            body = "Use the Compress tab to shrink .nsp or .xci games into .nsz/.xcz (Solid or Block) or decompress them back. Original files are never modified, outputs are SHA-256 verified, and full run logs are saved in History. Decompressing works even without prod.keys.",
+        ),
+        TourSlide(
             icon = Icons.Rounded.Extension,
-            title = "4. Shaders & Drop-In Fixes",
+            title = "5. Shaders & Drop-In Fixes",
             body = "If a game uses an unsupported shader container, import a drop-in Shader Fix in the Shaders tab without rebuilding ShellKit.",
         ),
     )
@@ -95,8 +101,13 @@ private val TOUR_SLIDES = if (dev.shellkit.app.BuildConfig.PNK_ONLY) {
             body = "Use the Tools tab to search igawa6/peanuts-native profiles and PRs, load an existing game.tsv to update a game, analyze playtest .log files, zip .keys, or inspect profile zips.",
         ),
         TourSlide(
+            icon = Icons.Rounded.Compress,
+            title = "5. Compress & Decompress Games",
+            body = "Use the Compress tab to shrink .nsp or .xci games into .nsz/.xcz (Solid or Block) or decompress them back with SHA-256 verification and full saved logs in History.",
+        ),
+        TourSlide(
             icon = Icons.Rounded.Extension,
-            title = "5. Custom Shader Packs",
+            title = "6. Custom Shader Packs",
             body = "You can import custom shader support packs in the Shaders tab to add extra archive readers without rebuilding ShellKit.",
         ),
     )
