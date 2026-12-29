@@ -29,12 +29,6 @@ Join the **[ShellKits Discord Server](https://discord.gg/pd3ETevFWq)** for game 
 
 ---
 
-## Editions
-- **ShellKit PNK (`dev.shellkit.app.pnk`):** Streamlined edition focused on extracting games and building/exporting `.pnk` kits directly on your device.
-- **ShellKit Full (`dev.shellkit.app`):** Includes full `dm/games/<TID>/` profile export and extra profile/log inspection tools.
-
----
-
 ## Features
 
 ### 1. Direct `.pnk` v1 Kit Building & Export
