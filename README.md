@@ -13,8 +13,14 @@ ShellKit lets you extract shaders and build `.pnk` kits directly on Android from
 > - **Expect bugs:** you may hit errors while building a `.pnk`, while building/preparing the game, or in-game crashes and visual glitches.
 > - **What to report where:**
 >   - **Report here (`delusional-png/shellkit`):** shader format support, extraction errors, or `.pnk` building bugs (use **Report Issue on GitHub** / **Request Support** in the app).
->   - **Wait for official Peanuts Native:** if a game crashes or glitches because it needs a specific engine, graphics, audio, or runtime code change inside the Peanuts Native app itself, ShellKit cannot fix that — you will need to wait for an official Peanuts Native update.
+>   - **Need engine or shader-tool fixes?** If a game crashes or glitches because it needs an engine, graphics, audio, or shader-tool change inside Peanuts Native itself, ShellKit cannot fix that — you can wait for an official Peanuts Native update, or try **[Peanuts Native — PNK Maker (`peanuts-native-stray`)](https://github.com/delusional-png/peanuts-native-stray)** where those runtime and shader-tool fixes can be added and tested directly.
 > - **No copyrighted files:** ShellKit contains no encryption keys, firmware, or game files and never downloads any. Bring your own `prod.keys` and legally dumped Switch 1 games.
+
+---
+
+## ShellKit vs. Peanuts Native (PNK Maker)
+- **Use ShellKit** if you want to stay on the **official Peanuts Native** release with your existing APK and game library, and generate `.pnk` kits/shaders for unsupported titles without switching apps. Keep in mind that ShellKit alone cannot guarantee playability when a game needs upstream engine or shader-tool changes.
+- **Use [Peanuts Native — PNK Maker (`peanuts-native-stray`)](https://github.com/delusional-png/peanuts-native-stray)** if a game needs runtime, graphics, or shader-tool fixes to actually become playable. That fork is built for faster bug diagnosis, isolated per-game tool overlays, and quick engine-side fixes so new game support can be added directly.
 
 ---
 
