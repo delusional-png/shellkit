@@ -369,6 +369,10 @@ object DumpInspector {
                 l.endsWith("unity default resources") ||
                 l.endsWith("data/boot.config")
         }
+        val markerGameMaker = entryNames.firstOrNull {
+            val l = it.lowercase(Locale.US)
+            l.endsWith("game.win") || l.endsWith("data.win") || l.endsWith("game.unx")
+        }
         val markerNintendo = entryNames.firstOrNull {
             val l = it.lowercase(Locale.US)
             l.endsWith(".spv") || l.endsWith(".shbin") || l.endsWith(".bnsh") ||
@@ -376,8 +380,7 @@ object DumpInspector {
                 l.endsWith(".bfres") || l.endsWith(".zs") || l.endsWith(".fxbnvn") ||
                 l.endsWith(".nvn") || l.endsWith(".glsl") || l.endsWith(".shb") ||
                 l.endsWith(".cpk") || l.endsWith(".arc") || l.endsWith(".pck") ||
-                l.endsWith(".xnb") || l.endsWith(".yc") || l.endsWith(".nushdb") ||
-                l.endsWith("data.win") || l.endsWith("game.unx")
+                l.endsWith(".xnb") || l.endsWith(".yc") || l.endsWith(".nushdb")
         }
 
         val engine: String
@@ -405,6 +408,10 @@ object DumpInspector {
             markerUnity != null -> {
                 engine = "unity"
                 marker = normalizeRomfsMarker(markerUnity)
+            }
+            markerGameMaker != null -> {
+                engine = "gamemaker"
+                marker = normalizeRomfsMarker(markerGameMaker)
             }
             markerNintendo != null -> {
                 engine = "nintendo"

@@ -105,9 +105,9 @@ private val BUILTIN_SHADER_FAMILIES = listOf(
     ),
     SupportedShaderFamily(
         engine = "Other Built-in Formats (49 Readers)",
-        archiveMarkers = ".cpk, .arc, .pck, .yc, .xnb, data.win",
-        shaderFormats = "CRI, Capcom, Godot, GameMaker, Yacht Club, MonoGame",
-        notes = "Auto-detected via Peanuts Native's 49 built-in container readers with Bink 1/2 video fast-skip.",
+        archiveMarkers = ".cpk, .arc, .pck, .yc, .xnb, game.win, data.win",
+        shaderFormats = "CRI, Capcom, Godot, GameMaker (OpenGL ES), Yacht Club, MonoGame",
+        notes = "Auto-detected via Peanuts Native's 49 built-in container readers plus OpenGL ES / Vulkan no-NVN-shader profile support.",
     ),
 )
 

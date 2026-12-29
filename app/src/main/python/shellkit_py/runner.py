@@ -397,6 +397,72 @@ class _LiveLogStream(io.TextIOBase):
             pass
 
 
+def _detect_no_nvn_graphics(main_nso_path: str, romfs_entries=None):
+    """Detect games that render via OpenGL ES (EGL) or Vulkan without NVN (e.g. GameMaker Studio 2).
+
+    Mirrors Peanuts Native's profile_guess.py `shader_sources()` rules:
+    - Never returns True if `main` imports `nvnBootstrapLoader` (protects NVN games like Absolum that link EGL unused).
+    - OpenGL ES (`gl`): imports `eglCreateWindowSurface` or `eglGetProcAddress` AND either references `glShaderSource`
+      in `main` or ships a GameMaker container (`game.win`, `data.win`, `game.unx`).
+    - Vulkan (`vulkan`): imports Vulkan functions (`vk[A-Z]*` other than `vkGetInstanceProcAddr`) without NVN.
+    Returns `(graphics_api, reason)` where `graphics_api` is `"gl"`, `"vulkan"`, or `None`.
+    """
+    import re
+    try:
+        from peanuts_packer import nso as _nso, nso_syms as _nso_syms
+        if not main_nso_path or not os.path.isfile(main_nso_path):
+            return None, ""
+        m = _nso.load(pathlib.Path(main_nso_path).read_bytes(), str(main_nso_path))
+        img = bytes(m.image)
+        syms = _nso_syms.dynsyms(img)
+        imports = {s for s, defined, _ in syms if not defined}
+        if "nvnBootstrapLoader" in imports:
+            return None, ""
+        vk_count = sum(1 for s in imports if re.match(r"vk[A-Z]", s) and s != "vkGetInstanceProcAddr")
+        if vk_count > 0:
+            return "vulkan", f"main imports {vk_count} Vulkan functions and no nvnBootstrapLoader"
+        has_egl = ("eglCreateWindowSurface" in imports) or ("eglGetProcAddress" in imports)
+        if has_egl:
+            has_gl_shader = (b"glShaderSource" in img)
+            has_gm = any(
+                str(e).lower().endswith(("game.win", "data.win", "game.unx"))
+                for e in (romfs_entries or ())
+            )
+            if has_gl_shader or has_gm:
+                tag = "GameMaker Studio / OpenGL ES" if has_gm else "OpenGL ES / EGL"
+                return "gl", f"{tag}: main imports EGL without nvnBootstrapLoader (no NVN shaders)"
+        return None, ""
+    except Exception:
+        return None, ""
+
+
+def _find_gpu_driver_subsdks(main_nso_path: str):
+    """Return sibling subsdk* module names that are NVIDIA Switch GPU drivers (NintendoSDK_OpenGL / NintendoSDK_Vulkan).
+
+    Peanuts Native's profile_guess.py (`GPU_DRIVERS`) never loads these because they talk to NvRm,
+    which the Android host does not implement.
+    """
+    import re
+    excluded = []
+    try:
+        from peanuts_packer import nso as _nso
+        if not main_nso_path or not os.path.isfile(main_nso_path):
+            return excluded
+        parent = pathlib.Path(main_nso_path).parent
+        for p in sorted(parent.iterdir()):
+            if not p.is_file() or not p.name.startswith("subsdk"):
+                continue
+            try:
+                m = _nso.load(p.read_bytes(), str(p))
+                if re.search(rb"NintendoSDK_(?:OpenGL|Vulkan)-[0-9_]+", bytes(m.image)):
+                    excluded.append(p.name)
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return excluded
+
+
 def run_real_shader_split(
     romfs_session,
     main_nso_path: str,
@@ -760,6 +826,39 @@ def run_real_shader_split(
 
     shader_count = _count_shader_rows(shader_map)
     if shader_count <= 0:
+        romfs_list = list(getattr(virtual_image, "files", {}).keys()) if hasattr(virtual_image, "files") else []
+        if not romfs_list:
+            try:
+                romfs_list = list(romfs_session.listFiles())
+            except Exception:
+                romfs_list = []
+        gfx_api, gfx_reason = _detect_no_nvn_graphics(main_nso_path, romfs_entries=romfs_list)
+        if gfx_api in ("gl", "vulkan"):
+            excluded_mods = _find_gpu_driver_subsdks(main_nso_path)
+            api_label = "OpenGL ES / EGL" if gfx_api == "gl" else "Vulkan"
+            if not shader_map.strip():
+                shader_map = f"# no NVN shaders ({api_label}; compiled at runtime)\n"
+            captured_lines.append(
+                f"[diag] graphics={gfx_api} no_nvn_shaders=True exclude_modules={excluded_mods} ({gfx_reason})"
+            )
+            override_note = f" (overrides: {', '.join(overridden_packs)})" if overridden_packs else ""
+            return json.dumps({
+                "ok": True,
+                "used_reader": "peanuts-shader_split+no-nvn",
+                "shader_count": 0,
+                "no_nvn_shaders": True,
+                "graphics_api": gfx_api,
+                "exclude_modules": excluded_mods,
+                "shader_map_tsv": shader_map,
+                "shader_facts_tsv": shader_facts,
+                "shader_pairs_tsv": shader_pairs,
+                "pso_pairs_tsv": pso_pairs,
+                "shader_files_tsv": shader_files,
+                "workers_used": workers,
+                "unoodle": unoodle_info(native_lib_dir),
+                "split_log": "\n".join(captured_lines[-30:]),
+                "notes": f"0 NVN shaders ({api_label} — no NVN shaders; compiled natively at runtime){override_note}.",
+            })
         return json.dumps({
             "ok": False,
             "shader_count": 0,

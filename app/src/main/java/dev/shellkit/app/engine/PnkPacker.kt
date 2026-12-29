@@ -31,6 +31,8 @@ data class PnkBuildSpec(
     val upstreamGameTsv: String? = null,
     val addressSpaceBits: Int? = null,
     val exefsTotalMemoryBytes: Long? = null,
+    val noNvnShaders: Boolean = false,
+    val graphicsApi: String? = null,
 )
 
 data class PnkVerifyResult(
@@ -131,12 +133,19 @@ object PnkPacker {
         if (!Regex("^[0-9A-F]{16}$").matches(titleId)) {
             return Result.failure(IllegalArgumentException("Invalid 16-hex Title ID: $titleId"))
         }
-        val normalizedShaders = normalizeShaderMap(spec.shaderIndexTsv)
-        val shaderDataRows = countShaderDataRows(normalizedShaders)
-        if (shaderDataRows == 0) {
+        val rawNormalizedShaders = normalizeShaderMap(spec.shaderIndexTsv)
+        val shaderDataRows = countShaderDataRows(rawNormalizedShaders)
+        if (shaderDataRows == 0 && !spec.noNvnShaders) {
             return Result.failure(
                 IllegalArgumentException("No real shaders were extracted; refusing to export an empty profile.")
             )
+        }
+        val normalizedShaders = if (shaderDataRows == 0 && spec.noNvnShaders) {
+            val apiLabel = if (spec.graphicsApi.equals("vulkan", ignoreCase = true)) "Vulkan" else "OpenGL ES / EGL"
+            if (rawNormalizedShaders.trimStart().startsWith("#")) rawNormalizedShaders
+            else "# no NVN shaders ($apiLabel; compiled at runtime)\n"
+        } else {
+            rawNormalizedShaders
         }
         val gameTsv = buildProvisionalGameTsv(spec)
         val prefix = "games/$titleId"
@@ -235,14 +244,16 @@ object PnkPacker {
                     ?: return PnkVerifyResult(false, "shader_map.tsv exceeds 32 MiB limit.", size, entries.size)
                 val mapText = mapBytes.toString(Charsets.UTF_8)
                 val shaderRows = countShaderDataRows(mapText)
-                if (shaderRows <= 0) {
+                val isNoNvn = gameText.contains("no nvn shaders", ignoreCase = true)
+                if (shaderRows <= 0 && !isNoNvn) {
                     return PnkVerifyResult(false, "shader_map.tsv has 0 shader rows.", size, entries.size)
                 }
                 val hasFilesTsv = entries.any { it.name.endsWith("/shader_files.tsv") }
                 val filesNote = if (hasFilesTsv) ", shader_files.tsv included" else ""
+                val shaderDesc = if (shaderRows <= 0 && isNoNvn) "no NVN shaders (runtime GL/VK)" else "$shaderRows shaders"
                 PnkVerifyResult(
                     passed = true,
-                    summary = "Verified Peanuts Native Profile (${entries.size} files, $shaderRows shaders$filesNote).",
+                    summary = "Verified Peanuts Native Profile (${entries.size} files, $shaderDesc$filesNote).",
                     archiveSizeBytes = size,
                     entryCount = entries.size,
                 )
@@ -263,12 +274,19 @@ object PnkPacker {
             )
         }
 
-        val normalizedShaders = normalizeShaderMap(spec.shaderIndexTsv)
-        val shaderDataRows = countShaderDataRows(normalizedShaders)
-        if (shaderDataRows == 0) {
+        val rawNormalizedShaders = normalizeShaderMap(spec.shaderIndexTsv)
+        val shaderDataRows = countShaderDataRows(rawNormalizedShaders)
+        if (shaderDataRows == 0 && !spec.noNvnShaders) {
             return Result.failure(
                 IllegalArgumentException("No real shaders were extracted; refusing to build an empty .pnk.")
             )
+        }
+        val normalizedShaders = if (shaderDataRows == 0 && spec.noNvnShaders) {
+            val apiLabel = if (spec.graphicsApi.equals("vulkan", ignoreCase = true)) "Vulkan" else "OpenGL ES / EGL"
+            if (rawNormalizedShaders.trimStart().startsWith("#")) rawNormalizedShaders
+            else "# no NVN shaders ($apiLabel; compiled at runtime)\n"
+        } else {
+            rawNormalizedShaders
         }
 
         val payload = linkedMapOf<String, ByteArray>()
@@ -404,7 +422,8 @@ object PnkPacker {
                     ?: payload["shaders/base/shader_map.tsv"]
                     ?: return@runCatching PnkVerifyResult(false, "Missing profile/shader_map.tsv.", size, entries.size)
                 val shaderRows = countShaderDataRows(shaderMapBytes.toString(Charsets.UTF_8))
-                if (shaderRows == 0) {
+                val isNoNvn = gameTsvText.contains("no nvn shaders", ignoreCase = true)
+                if (shaderRows == 0 && !isNoNvn) {
                     return@runCatching PnkVerifyResult(false, "shader_map.tsv has 0 shader rows.", size, entries.size)
                 }
 
@@ -421,9 +440,10 @@ object PnkPacker {
                     }
                 }
 
+                val shaderDesc = if (shaderRows == 0 && isNoNvn) "no NVN shaders (runtime GL/VK)" else "$shaderRows shader rows"
                 PnkVerifyResult(
                     passed = true,
-                    summary = "Verified .pnk v1 (${entries.size} entries, $shaderRows shader rows, game.tsv + runtime.toml valid).",
+                    summary = "Verified .pnk v1 (${entries.size} entries, $shaderDesc, game.tsv + runtime.toml valid).",
                     archiveSizeBytes = size,
                     entryCount = entries.size,
                 )
@@ -498,9 +518,10 @@ object PnkPacker {
             .filter { it.isNotEmpty() && !it.equals("rtld", ignoreCase = true) && !it.equals("main.npdm", ignoreCase = true) }
             .ifEmpty { listOf("main", "subsdk0", "sdk") }
             .joinToString(" ")
-        val shaderGroups = when (engine) {
-            "ue4", "ue5" -> "ShaderArchive-Global-=global ShaderArchive-=game /Content/Paks/=paks /Content/Shaders/=shaders"
-            "unity" -> "/Data/=data /StreamingAssets/=assets"
+        val shaderGroups = when {
+            spec.noNvnShaders -> "/=romfs"
+            engine == "ue4" || engine == "ue5" -> "ShaderArchive-Global-=global ShaderArchive-=game /Content/Paks/=paks /Content/Shaders/=shaders"
+            engine == "unity" -> "/Data/=data /StreamingAssets/=assets"
             else -> "/Shader/=shaders"
         }
 
@@ -551,7 +572,8 @@ object PnkPacker {
                         append("mem_alias\t0x10000000\n")
                         append("mem_stack\t0x10000000\n")
                         append("app_pool\t0xCD500000\n")
-                        append("sys_resource\t0x2000000\n")
+                        val isGameMaker = spec.engineFamily.equals("gamemaker", ignoreCase = true)
+                        append("sys_resource\t${if (isGameMaker) "0x0" else "0x2000000"}\n")
                         spec.addressSpaceBits?.takeIf { it in setOf(36, 39) }?.let {
                             append("address_space\t$it\n")
                         }
@@ -562,7 +584,12 @@ object PnkPacker {
                     append("mem_used\t0x${memUsedBytes.toString(16).uppercase(Locale.US)}\n")
                 }
                 append("shader_groups\t$shaderGroups\n")
-                append("shader_note\t$cleanName shaders ($engine)\n")
+                if (spec.noNvnShaders) {
+                    val apiLabel = if (spec.graphicsApi.equals("vulkan", ignoreCase = true)) "Vulkan" else "OpenGL ES / EGL"
+                    append("shader_note\t$cleanName ($apiLabel; no NVN shaders — compiled at runtime)\n")
+                } else {
+                    append("shader_note\t$cleanName shaders ($engine)\n")
+                }
             }
         )
     }

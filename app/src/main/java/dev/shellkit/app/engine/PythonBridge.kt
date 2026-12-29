@@ -104,7 +104,16 @@ object PythonBridge {
                 throw IllegalStateException(fullErr)
             }
             val count = obj.optInt("shader_count", 0)
-            if (count <= 0) {
+            val noNvnShaders = obj.optBoolean("no_nvn_shaders", false)
+            val graphicsApi = obj.optString("graphics_api", "").ifBlank { null }
+            val excludeModules = mutableListOf<String>()
+            obj.optJSONArray("exclude_modules")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val m = arr.optString(i, "").trim()
+                    if (m.isNotEmpty()) excludeModules.add(m)
+                }
+            }
+            if (count <= 0 && !noNvnShaders) {
                 val baseErr = if (isRuntimeGlslc) {
                     "0 precompiled shaders were found: this game compiles GLSL shaders at runtime via glslcCompile (no offline binaries in RomFS). For unsupported games, check out Peanuts Native Stray (github.com/delusional-png/peanuts-native-stray) or wait for runtime GLSL capture support."
                 } else {
@@ -122,6 +131,9 @@ object PythonBridge {
                 psoPairsTsv = obj.optString("pso_pairs_tsv", "").ifBlank { null },
                 shaderFilesTsv = obj.optString("shader_files_tsv", "").ifBlank { null },
                 isRealExtraction = true,
+                noNvnShaders = noNvnShaders,
+                graphicsApi = graphicsApi,
+                excludeModules = excludeModules,
             )
         }
     }

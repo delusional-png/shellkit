@@ -94,11 +94,13 @@ object PnkInspector {
         val modules = kv["modules"]?.split(Regex("\\s+"))?.filter { it.isNotBlank() }.orEmpty()
         val effectiveMap = if (hasProfileShaderMap) profileShaderMap else legacyShaderMap
         val shaderRows = PnkPacker.countShaderDataRows(effectiveMap)
-        val fastReady = kitValid && hasProfileShaderMap && shaderRows > 0
+        val isNoNvn = kv["shader_note"]?.contains("no nvn shaders", ignoreCase = true) == true
+        val fastReady = kitValid && hasProfileShaderMap && (shaderRows > 0 || isNoNvn)
 
         val summary = when {
             !kitValid -> "Invalid or missing kit.toml (not a valid .pnk v1 archive)."
             !hasProfileShaderMap -> "Missing profile/shader_map.tsv — Peanuts Native will fall back to slow full-scan."
+            shaderRows <= 0 && isNoNvn -> "Ready for Peanuts Native (no NVN shaders — OpenGL ES / Vulkan runtime shaders)."
             shaderRows <= 0 -> "profile/shader_map.tsv has 0 shader rows — Peanuts Native cannot use targeted split."
             else -> "Ready for Peanuts Native targeted split + fast ooz Oodle decoding ($shaderRows shaders)."
         }

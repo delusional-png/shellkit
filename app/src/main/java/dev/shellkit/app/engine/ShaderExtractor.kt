@@ -14,6 +14,9 @@ data class ShaderExtractResult(
     val psoPairsTsv: String? = null,
     val shaderFilesTsv: String? = null,
     val isRealExtraction: Boolean = false,
+    val noNvnShaders: Boolean = false,
+    val graphicsApi: String? = null,
+    val excludeModules: List<String> = emptyList(),
 )
 
 object ShaderExtractor {

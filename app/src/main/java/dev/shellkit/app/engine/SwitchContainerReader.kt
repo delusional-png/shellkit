@@ -1780,7 +1780,36 @@ object SwitchContainerReader {
                 copied += buf.size
             }
         }
-        return outFile.length() == size
+        if (outFile.length() != size) return false
+        // Best-effort extract sibling subsdk* NSOs (<= 48 MiB) so Python can identify and exclude
+        // NVIDIA GPU driver modules (NintendoSDK_OpenGL / NintendoSDK_Vulkan) from game.tsv.
+        val parentDir = outFile.parentFile
+        if (parentDir != null) {
+            for ((subName, subRelOff, subSize) in entries) {
+                if (!subName.startsWith("subsdk") || subSize <= 0L || subSize > 48L * 1024L * 1024L) continue
+                val subOut = File(parentDir, subName)
+                runCatching {
+                    var subCopied = 0L
+                    FileOutputStream(subOut).use { fos ->
+                        while (subCopied < subSize) {
+                            val want = minOf(chunkSize.toLong(), subSize - subCopied).toInt()
+                            val buf = readDecryptedSection(
+                                channel = channel,
+                                fileOffset = exefsBase + subRelOff + subCopied,
+                                sectionRelOffset = exefsSectionRelOffset + subRelOff + subCopied,
+                                length = want,
+                                sec = sec,
+                                bodyKey = bodyKey,
+                            ) ?: break
+                            fos.write(buf)
+                            subCopied += buf.size
+                        }
+                    }
+                    if (subOut.length() != subSize) subOut.delete()
+                }.onFailure { subOut.delete() }
+            }
+        }
+        return true
     }
 
     private fun readMainNsoBuildId(

@@ -1936,7 +1936,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            if (shaderExtractError != null || shaderRes.shaderEntryCount <= 0 || survey.romfsMarker.isNullOrBlank()) {
+            if (shaderExtractError != null || (shaderRes.shaderEntryCount <= 0 && !shaderRes.noNvnShaders) || survey.romfsMarker.isNullOrBlank()) {
                 val err = shaderExtractError ?: if (survey.romfsMarker.isNullOrBlank()) {
                     "No verified RomFS marker found for this dump. Refusing to export an incomplete profile."
                 } else {
@@ -2012,6 +2012,18 @@ class MainActivity : ComponentActivity() {
                 } else {
                     runCatching { UpstreamProfileClient.fetchExistingGameTsv(resolvedTitleId) }.getOrNull()
                 }
+                val filteredModules = if (shaderRes.excludeModules.isNotEmpty()) {
+                    val drop = shaderRes.excludeModules.map { it.lowercase(Locale.US) }.toSet()
+                    val kept = survey.exefsModules.filterNot { it.lowercase(Locale.US) in drop }
+                    appendLog(
+                        LogLevel.INFO,
+                        "pnk",
+                        "Excluded Switch GPU driver module(s) from game.tsv: ${shaderRes.excludeModules.joinToString(", ")}",
+                    )
+                    kept
+                } else {
+                    survey.exefsModules
+                }
                 val spec = PnkBuildSpec(
                     titleId = resolvedTitleId,
                     gameName = survey.gameName,
@@ -2021,7 +2033,7 @@ class MainActivity : ComponentActivity() {
                     romfsMarker = survey.romfsMarker,
                     shaderIndexTsv = shaderRes.indexTsv,
                     extraFiles = extraFiles,
-                    exefsModules = survey.exefsModules,
+                    exefsModules = filteredModules,
                     shaderFactsTsv = shaderRes.shaderFactsTsv,
                     shaderPairsTsv = shaderRes.shaderPairsTsv,
                     psoPairsTsv = shaderRes.psoPairsTsv,
@@ -2032,6 +2044,8 @@ class MainActivity : ComponentActivity() {
                     updateBuildId = updateBuildId,
                     addressSpaceBits = survey.addressSpaceBits,
                     exefsTotalMemoryBytes = survey.exefsTotalMemoryBytes,
+                    noNvnShaders = shaderRes.noNvnShaders,
+                    graphicsApi = shaderRes.graphicsApi,
                 )
                 val packed = PnkPacker.packProfileZip(spec, pnkFile, privateDir)
                 if (packed.isFailure) {
