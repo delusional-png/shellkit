@@ -442,6 +442,7 @@ object SwitchContainerReader {
         channel: FileChannel,
         format: DumpFormat,
         keys: Map<String, ByteArray>,
+        allowSelfBktrFallback: Boolean = true,
     ): ContainerSurveyData {
         val headerKey = keys["header_key"]
         if (headerKey == null || headerKey.size != 32) {
@@ -607,7 +608,7 @@ object SwitchContainerReader {
                 append(", program NCA failed to decrypt (check prod.keys/titlekek)")
             }
         }
-        return ContainerSurveyData(
+        val plain = ContainerSurveyData(
             titleId = detectedTid,
             gameName = nacp?.title?.ifBlank { null },
             displayVersion = nacp?.displayVersion?.ifBlank { null },
@@ -621,6 +622,18 @@ object SwitchContainerReader {
             addressSpaceBits = addressSpaceBits,
             exefsTotalMemoryBytes = exefsTotalMemoryBytes,
         )
+        return if (allowSelfBktrFallback && romfsNames.isEmpty() && programNcaSeen) {
+            inspectBktrFallback(
+                plain = plain,
+                baseChannel = channel,
+                baseFormat = format,
+                updateChannel = channel,
+                updateFormat = format,
+                keys = keys,
+            )
+        } else {
+            plain
+        }
     }
 
     /**
@@ -1046,9 +1059,26 @@ object SwitchContainerReader {
         updateFormat: DumpFormat,
         keys: Map<String, ByteArray>,
     ): ContainerSurveyData {
-        val plain = inspectContainer(updateChannel, updateFormat, keys)
+        val plain = inspectContainer(updateChannel, updateFormat, keys, allowSelfBktrFallback = false)
         if (plain.romfsEntries.isNotEmpty()) return plain
+        return inspectBktrFallback(
+            plain = plain,
+            baseChannel = baseChannel,
+            baseFormat = baseFormat,
+            updateChannel = updateChannel,
+            updateFormat = updateFormat,
+            keys = keys,
+        )
+    }
 
+    private fun inspectBktrFallback(
+        plain: ContainerSurveyData,
+        baseChannel: FileChannel?,
+        baseFormat: DumpFormat?,
+        updateChannel: FileChannel,
+        updateFormat: DumpFormat,
+        keys: Map<String, ByteArray>,
+    ): ContainerSurveyData {
         val headerKey = keys["header_key"] ?: return plain
         if (headerKey.size != 32) return plain
         val entries = when (updateFormat) {
@@ -1057,20 +1087,12 @@ object SwitchContainerReader {
             else -> emptyList()
         }
         if (entries.isEmpty()) return plain
-        val baseHandle = if (baseChannel != null && baseFormat != null) {
-            findBaseProgramRomfs(baseChannel, baseFormat, keys)
-        } else null
         val tickets = parseTicketsFromContainer(updateChannel, entries)
 
         val romfsNames = mutableListOf<String>()
         var largestName: String? = null
         var largestSize = -1L
         val diagNotes = mutableListOf<String>()
-        if (baseHandle != null) {
-            diagNotes.add("baseRomfs=${if (baseHandle.sparseReader != null) "sparse" else "plain"}")
-        } else {
-            diagNotes.add("baseRomfs=none")
-        }
 
         for (entry in entries) {
             if (!entry.name.lowercase(Locale.US).endsWith(".nca") || entry.size < 0xC00L) continue
@@ -1080,6 +1102,9 @@ object SwitchContainerReader {
             if (magic != "NCA3" && magic != "NCA2") continue
             if ((decHeader[0x205].toInt() and 0xFF) != 0) continue
 
+            val bb = ByteBuffer.wrap(decHeader).order(ByteOrder.LITTLE_ENDIAN)
+            val updateTitleIdLong = bb.getLong(0x210)
+            val expectedBaseTid = updateTitleIdLong and -0x1000L
             val cryptoType1 = decHeader[0x206].toInt() and 0xFF
             val cryptoType2 = decHeader[0x220].toInt() and 0xFF
             val keyGen = maxOf(cryptoType1, cryptoType2).let { if (it > 0) it - 1 else 0 }
@@ -1095,9 +1120,15 @@ object SwitchContainerReader {
             for (sec in sections) {
                 if (sec.fsType != 0) continue
                 if (sec.cryptoType == 4 && sec.hasBktr && sec.romfsSize > 0L) {
+                    val baseHandle = if (baseChannel != null && baseFormat != null) {
+                        findBaseProgramRomfs(baseChannel, baseFormat, keys, targetBaseTitleId = expectedBaseTid)
+                    } else null
                     val bktr = buildBktrReader(updateChannel, entry.absoluteOffset, sec, bodyKey, baseHandle)
                     if (bktr == null) {
-                        diagNotes.add("bktr=fail(rOff=${sec.bktrRelocOffset},rSz=${sec.bktrRelocSize},sOff=${sec.bktrSubsecOffset},sSz=${sec.bktrSubsecSize},comp=${sec.hasCompression})")
+                        val baseTag = if (baseHandle != null) {
+                            if (baseHandle.sparseReader != null) "sparse" else "plain"
+                        } else "none"
+                        diagNotes.add("bktr=fail(base=$baseTag,rOff=${sec.bktrRelocOffset},rSz=${sec.bktrRelocSize},sOff=${sec.bktrSubsecOffset},sSz=${sec.bktrSubsecSize},comp=${sec.hasCompression})")
                         continue
                     }
                     val rawReader: (Long, Int) -> ByteArray? = { relOff, len ->
