@@ -520,18 +520,32 @@ fun KitsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Convert .pnk to Build Kit (.zip)",
+                            text = "Convert .pnk / Completed .pnk to Build Kit (.zip)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = cs.onSurface,
                         )
                         Text(
-                            text = "For Peanuts Native 0.2.2 (no .pnk support yet): pick any .pnk file to generate an unsigned Build Kit using your selected target (${profileBinTarget.label}) without changing the .pnk.",
+                            text = "Pick any .pnk kit or completed .pnk kit (from ShellKit, Peanuts PNK Maker fork, or 0.2.2 dev) to generate an unsigned Build Kit (.zip) for your chosen target.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                        ) {
+                            ProfileBinTarget.entries.forEach { target ->
+                                FilterChip(
+                                    selected = profileBinTarget == target,
+                                    onClick = { profileBinTarget = target },
+                                    label = { Text(target.label) },
+                                )
+                            }
+                        }
                         Text(
-                            text = "Heads-up: ShellKit .pnk v1 kits convert losslessly. Third-party .pnk kits or kits built for higher versions (pnk/2+ or Peanuts Native > 0.2.3) may lose extra features like custom readers, binary patches, or runtime.toml-only tweaks since 0.2.2 Build Kits only support game.tsv, shader TSVs, and profile.bin.",
+                            text = "Supports profile/game.tsv, completed .pnk shader sets & pipeline keys, and runtime.toml-only .pnk kits (synthesizes game.tsv + profile.bin automatically).",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )

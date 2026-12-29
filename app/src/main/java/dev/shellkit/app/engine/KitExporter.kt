@@ -852,6 +852,7 @@ object KitExporter {
         var totalUnpacked = 0L
         val skippedV2Modules = linkedSetOf<String>()
         var kitTomlText: String? = null
+        var runtimeTomlText: String? = null
 
         try {
             ZipFile(pnkFile).use { zf ->
@@ -869,6 +870,13 @@ object KitExporter {
                         }
                         continue
                     }
+                    if (name == "profile/runtime.toml" || name == "runtime.toml") {
+                        val rb = zf.getInputStream(entry).use { it.readBytes() }
+                        if (rb.size <= 1024 * 1024) {
+                            runtimeTomlText = rb.toString(Charsets.UTF_8)
+                        }
+                        continue
+                    }
                     val topMod = name.substringBefore('/', "")
                     if (topMod in setOf("patches", "readers", "content", "mods", "anchors", "display", "presets")) {
                         skippedV2Modules += topMod
@@ -876,8 +884,9 @@ object KitExporter {
                     }
 
                     val targetName: String? = when {
-                        name == "profile/game.tsv" || name == "game.tsv" -> "game.tsv"
+                        name == "profile/game.tsv" || name == "ondevice/profile/game.tsv" || name == "game.tsv" -> "game.tsv"
                         name == "profile/smoke.tsv" || name == "smoke.tsv" -> "smoke.tsv"
+                        name == "seeds/vk_pipelines.keys" || name == "vk_pipelines.keys" -> "vk_pipelines.keys"
                         name.startsWith("shaders/") && lower.endsWith(".tsv") -> {
                             val base = name.substringAfterLast('/')
                             if (base.isNotEmpty() && !base.contains("..")) base else null
@@ -892,15 +901,27 @@ object KitExporter {
                         ".pnk archive exceeds safe unpack limit."
                     }
                     val dest = File(stageDir, targetName)
-                    if (!dest.exists() || name == "profile/game.tsv") {
+                    val preferNew = !dest.exists() ||
+                        name == "profile/game.tsv" ||
+                        (name.startsWith("shaders/") && bytes.size > dest.length())
+                    if (preferNew) {
                         dest.writeBytes(bytes)
                     }
                     if (targetName == "game.tsv") hasGameTsv = true
                 }
             }
 
+            if (!hasGameTsv && (kitTomlText != null || runtimeTomlText != null)) {
+                val synthesized = synthesizeGameTsvFromToml(kitTomlText, runtimeTomlText)
+                if (synthesized != null) {
+                    File(stageDir, "game.tsv").writeText(synthesized, Charsets.UTF_8)
+                    hasGameTsv = true
+                    extraWarnings += "Synthesized game.tsv from kit.toml / runtime.toml (no profile/game.tsv was bundled in ${pnkFile.name})."
+                }
+            }
+
             require(hasGameTsv) {
-                "No profile/game.tsv found inside ${pnkFile.name}. Only .pnk archives with game.tsv can be converted."
+                "No profile/game.tsv (or kit.toml + runtime.toml) found inside ${pnkFile.name}."
             }
 
             if (kitTomlText != null) {
@@ -918,10 +939,12 @@ object KitExporter {
                 }
                 val source = Regex("""(?m)^\s*source\s*=\s*"([^"]+)"""").find(kitTomlText!!)?.groupValues?.get(1)?.trim()
                 val authors = Regex("""(?m)^\s*authors\s*=\s*\[(.*)\]""").find(kitTomlText!!)?.groupValues?.get(1)?.trim()
-                val isShellKitOrigin = (source?.contains("ShellKit", ignoreCase = true) == true) ||
+                val isKnownOrigin = (source?.contains("ShellKit", ignoreCase = true) == true) ||
+                    (source?.contains("PNK Maker", ignoreCase = true) == true) ||
+                    (source?.contains("Peanuts", ignoreCase = true) == true) ||
                     (authors?.contains("ShellKit", ignoreCase = true) == true)
-                if (!isShellKitOrigin) {
-                    extraWarnings += "Heads-up: third-party .pnk kit detected — only game.tsv, shader TSVs, and synthesized profile.bin carry over (any runtime.toml-only tweaks or 0.2.3+ extras are skipped)."
+                if (!isKnownOrigin) {
+                    extraWarnings += "Heads-up: third-party .pnk kit detected — game.tsv, shader TSVs, pipeline keys, and synthesized profile.bin carry over (runtime.toml-only extras are skipped)."
                 }
             }
 
@@ -943,6 +966,41 @@ object KitExporter {
         } finally {
             stageDir.deleteRecursively()
         }
+    }
+
+    private fun synthesizeGameTsvFromToml(kitToml: String?, runtimeToml: String?): String? {
+        val combined = listOfNotNull(kitToml, runtimeToml).joinToString("\n")
+        val titleId = Regex("""(?m)^\s*title_id\s*=\s*"([0-9a-fA-F]{16})"""")
+            .find(combined)?.groupValues?.get(1)?.uppercase(Locale.US)
+            ?: return null
+        val programId = Regex("""(?m)^\s*program_id\s*=\s*"([0-9a-fA-F]{16})"""")
+            .find(combined)?.groupValues?.get(1)?.uppercase(Locale.US)
+            ?: titleId
+        val name = Regex("""(?m)^\s*name\s*=\s*"([^"]+)"""")
+            .find(combined)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "Game $titleId"
+        val modulesRaw = Regex("""(?m)^\s*modules\s*=\s*\[([^\]]*)\]""")
+            .find(combined)?.groupValues?.get(1)
+        val modules = if (modulesRaw != null) {
+            Regex(""""([^"]+)"""").findAll(modulesRaw).map { it.groupValues[1].trim() }
+                .filter { it.isNotEmpty() }.toList()
+        } else {
+            emptyList()
+        }
+        val romfsMarker = Regex("""(?m)^\s*romfs_marker\s*=\s*"([^"]+)"""")
+            .find(combined)?.groupValues?.get(1)?.trim().orEmpty()
+        val opMode = Regex("""(?m)^\s*op_mode\s*=\s*"?([01])"?""")
+            .find(combined)?.groupValues?.get(1)?.trim() ?: "0"
+
+        val sb = StringBuilder()
+        sb.append("title_id\t").append(titleId).append('\n')
+        if (programId != titleId) sb.append("program_id\t").append(programId).append('\n')
+        sb.append("name\t").append(name).append('\n')
+        sb.append("modules\t").append(if (modules.isNotEmpty()) modules.joinToString(" ") else "main sdk").append('\n')
+        if (romfsMarker.isNotEmpty()) sb.append("romfs_marker\t").append(romfsMarker).append('\n')
+        sb.append("op_mode\t").append(opMode).append('\n')
+        return sb.toString()
     }
 
     private fun parseGameTsv(bytes: ByteArray): ParsedGameTsv {
