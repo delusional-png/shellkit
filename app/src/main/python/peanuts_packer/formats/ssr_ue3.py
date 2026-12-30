@@ -285,7 +285,11 @@ def takes(ss, path, rel, head, args):
     return head[:4] == b'BMSG' or ss.ue3_package(head)   # a package: the tag and a positive file version (UE3)
 
 
+import threading
+
+_UE3_DIAG_LOCK = threading.Lock()
 _UE3_DIAG_SEEN = 0
+_OODLE_HDRS = (b'\x8c\x06', b'\x8c\x0a', b'\x8c\x0c', b'\x8c\x05', b'\xcc\x06', b'\xcc\x0a', b'\xcc\x0c')
 
 
 def scan(ss, path, rel, head, args, found, trees):
@@ -307,27 +311,58 @@ def scan(ss, path, rel, head, args, found, trees):
     if not res and b'BNSH' in body:
         try: res = ss.bnsh_shaders(body, 0, '/' + rel)
         except (SystemExit, Exception): res = []
-    if not res and _UE3_DIAG_SEEN < 3 and ('shader' in rel.lower() or body_err is not None):
-        _UE3_DIAG_SEEN += 1
-        c_ctl = body.count(ss.CTL_MAGIC)
-        c_gfx = body.count(ss.GFX_MAGIC)
-        c_cs = body.count(ss.CS_MAGIC)
-        c_lslg = body.count(b'LSLG')
-        c_bnsh = body.count(b'BNSH')
-        c_dnbc = body.count(b'DNBC')
-        c_dksh = body.count(b'DKSH')
-        c_spv = body.count(b'\x03\x02\x23\x07')
-        extra = ''
-        if c_ctl:
-            o = body.find(ss.CTL_MAGIC)
-            pre = body[max(0, o - 16):o].hex()
-            post = body[o:min(len(body), o + 36)].hex()
-            extra = f' ctl@{o:#x} pre={pre} post={post}'
-        elif c_gfx:
-            o = body.find(ss.GFX_MAGIC)
-            extra = f' gfx@{o:#x} around={body[max(0, o - 12):min(len(body), o + 24)].hex()}'
-        else:
-            extra = f' head32={body[:32].hex()}'
-        print(f'[diag] ue3 {rel}: raw={len(d)} body={len(body)} err={body_err} ctl={c_ctl} gfx={c_gfx} cs={c_cs} lslg={c_lslg} bnsh={c_bnsh} dnbc={c_dnbc} dksh={c_dksh} spv={c_spv}{extra}', flush=True)
+    if not res and ('shader' in rel.lower() or body_err is not None):
+        emit_diag = False
+        with _UE3_DIAG_LOCK:
+            if _UE3_DIAG_SEEN < 3:
+                _UE3_DIAG_SEEN += 1
+                emit_diag = True
+        if emit_diag:
+            name = rel.rsplit('/', 1)[-1][:44]
+            err_s = (str(body_err)[:36] if body_err is not None else 'None')
+            c_ctl = body.count(ss.CTL_MAGIC)
+            c_gfx = body.count(ss.GFX_MAGIC)
+            c_cs = body.count(ss.CS_MAGIC)
+            c_lslg = body.count(b'LSLG')
+            c_bnsh = body.count(b'BNSH')
+            c_dnbc = body.count(b'DNBC')
+            c_dksh = body.count(b'DKSH')
+            c_spv = body.count(b'\x03\x02\x23\x07')
+            line1 = (
+                f'[diag] ue3 {name}: raw={len(d)} body={len(body)} err={err_s} '
+                f'ctl={c_ctl} gfx={c_gfx} cs={c_cs} lslg={c_lslg} '
+                f'bnsh={c_bnsh} dnbc={c_dnbc} dksh={c_dksh} spv={c_spv}'
+            )
+            c_zlib = body.count(b'\x78\x9c') + body.count(b'\x78\xda')
+            c_zstd = body.count(b'\x28\xb5\x2f\xfd')
+            c_ood = sum(body.count(m) for m in _OODLE_HDRS)
+            c_nvn = body.count(b'NVN') + body.count(b'nvn')
+            c_glsl = body.count(b'#version') + body.count(b'GLSL')
+            hit_lbl = 'head32'
+            snip = body[:32]
+            for pat, tag, start_at in (
+                (ss.CTL_MAGIC, 'ctl', 0),
+                (ss.GFX_MAGIC, 'gfx', 0),
+                (b'LSLG', 'lslg', 0),
+                (b'BNSH', 'bnsh', 0),
+                (b'DNBC', 'dnbc', 0),
+                (b'NVN', 'nvn', 0),
+                (b'#version', 'glsl', 0),
+                (b'Shader', 'shdr', 256),
+                (b'Material', 'mat', 256),
+            ):
+                o = body.find(pat, start_at)
+                if o >= 0:
+                    s0 = max(0, o - 12)
+                    snip = body[s0:s0 + 48]
+                    hit_lbl = f'{tag}@{o:#x}'
+                    break
+            line2 = (
+                f'[diag] ue3+ zlib={c_zlib} zstd={c_zstd} ood={c_ood} '
+                f'nvn={c_nvn} glsl={c_glsl} {hit_lbl}={snip.hex()}'
+            )
+            with _UE3_DIAG_LOCK:
+                print(line1, flush=True)
+                print(line2, flush=True)
     found += res
     return rel, ss.uniq_keys(found), ss.var_pairs(found), trees

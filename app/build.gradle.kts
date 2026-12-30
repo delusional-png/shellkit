@@ -47,10 +47,10 @@ android {
         }
         create("pnk") {
             dimension = "edition"
-            applicationIdSuffix = ".pnk"
-            versionNameSuffix = "-pnk"
+            applicationIdSuffix = ".pnk.diag"
+            versionNameSuffix = "-diag"
             buildConfigField("boolean", "PNK_ONLY", "true")
-            resValue("string", "app_name", "ShellKit PNK")
+            resValue("string", "app_name", "ShellKit Diag")
         }
     }
 

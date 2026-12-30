@@ -463,6 +463,184 @@ def _find_gpu_driver_subsdks(main_nso_path: str):
     return excluded
 
 
+
+def _write_diag_zip(
+    work: pathlib.Path,
+    title_id: str,
+    romfs_session,
+    main_nso_path: str,
+    native_lib_dir: str,
+    captured_lines: list,
+    gfx_api,
+    gfx_reason: str,
+):
+    """Bundle manifest, full scan log, extension stats, and up to 3 small shader sample files into a <=6 MiB zip."""
+    import collections
+    import time
+    import zipfile as _zf
+
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    tid = (title_id or "UNKNOWN").upper()
+    zip_name = f"ShellKit_Diag_{tid}_{ts}.zip"
+    zip_path = work / zip_name
+
+    # List RomFS files + sizes cheaply (no bulk readRange)
+    entries = []
+    ext_counts = collections.Counter()
+    try:
+        raw_list = list(romfs_session.listFiles())
+    except Exception:
+        raw_list = []
+    for raw_p in sorted(raw_list):
+        rel = str(raw_p).replace("\\", "/").strip("/")
+        if not rel:
+            continue
+        try:
+            sz = int(romfs_session.fileSize(rel))
+        except Exception:
+            sz = -1
+        entries.append((rel, sz))
+        base = rel.rsplit("/", 1)[-1]
+        ext = ("." + base.rsplit(".", 1)[1].lower()) if "." in base else "<noext>"
+        ext_counts[ext] += 1
+
+    def _is_interesting(rel: str) -> bool:
+        low = rel.lower()
+        return any(k in low for k in (
+            "shader", "material", ".glsl", ".hlsl", ".bnsh", ".bfsha", ".sharc",
+            ".fxbnvn", ".nvn", ".spv", ".dksh", ".dnbc", ".xxx", ".upk", ".pak",
+            ".ucas", ".utoc", ".bin", ".zip", ".cache",
+        ))
+
+    skip_sample_exts = (
+        ".json", ".txt", ".pem", ".md", ".xml", ".png", ".jpg", ".jpeg",
+        ".ogg", ".wav", ".mp3", ".mp4", ".bik", ".bk2", ".webm", ".ttf",
+        ".otf", ".csv", ".tsv", ".ini", ".cfg",
+    )
+
+    # Read 16-byte headers for up to 40 interesting files
+    manifest_lines = [f"# ShellKit Diagnostic RomFS Manifest ({tid})", f"# total_files={len(entries)}"]
+    hdr_checked = 0
+    for rel, sz in entries:
+        hdr_hex = ""
+        if hdr_checked < 40 and sz > 0 and _is_interesting(rel) and not rel.lower().endswith(skip_sample_exts):
+            try:
+                b = romfs_session.readRange(rel, 0, min(16, sz))
+                hdr_hex = bytes(b).hex() if b else ""
+            except Exception as exc:
+                hdr_hex = f"ERR:{type(exc).__name__}"
+            hdr_checked += 1
+        manifest_lines.append(f"{sz:>12d}\t{hdr_hex:<32s}\t{rel}")
+
+    # Pick up to 3 small sample files (<= 2 MiB each) prioritizing shader/material files
+    candidates = []
+    for rel, sz in entries:
+        if sz <= 0 or sz > (2 * 1024 * 1024):
+            continue
+        low = rel.lower()
+        if low.endswith(skip_sample_exts):
+            continue
+        if "shader" in low or ".material" in low or low.endswith((".glsl", ".bnsh", ".sharc", ".fxbnvn", ".spv", ".dksh", ".dnbc")):
+            prio = 0
+        elif "material" in low or low.endswith((".xxx", ".upk", ".cache")):
+            prio = 1
+        elif _is_interesting(low):
+            prio = 2
+        else:
+            continue
+        candidates.append((prio, sz, rel))
+    candidates.sort()
+    chosen = candidates[:3]
+
+    # Check if we can also decompress UE3 *_shaders.xxx samples
+    ue3_mod = None
+    try:
+        import shader_split as _ss_mod
+        ue3_mod = _ss_mod
+    except Exception:
+        ue3_mod = None
+
+    MAX_ZIP_RAW = 6 * 1024 * 1024
+    raw_added = 0
+    sample_notes = []
+
+    def _read_all(rel: str, sz: int) -> bytes:
+        out = bytearray()
+        pos = 0
+        while pos < sz:
+            step = min(sz - pos, 512 * 1024)
+            chunk = romfs_session.readRange(rel, pos, step)
+            if not chunk:
+                break
+            data = bytes(chunk)
+            out.extend(data)
+            pos += len(data)
+        return bytes(out)
+
+    # Check main NSO size + glslc/nvn/egl/vk strings briefly
+    nso_summary = f"main_nso_path={main_nso_path or 'none'}"
+    if main_nso_path and os.path.isfile(main_nso_path):
+        try:
+            nsz = os.path.getsize(main_nso_path)
+            nso_summary = f"main_nso_bytes={nsz}"
+        except Exception:
+            pass
+
+    report_lines = [
+        f"ShellKit Diagnostic Bundle",
+        f"title_id={tid}",
+        f"timestamp={ts}",
+        f"unoodle={unoodle_info(native_lib_dir)}",
+        nso_summary,
+        f"romfs_files={len(entries)}",
+        f"no_nvn_api={gfx_api}",
+        f"no_nvn_reason={gfx_reason}",
+        "",
+        "=== Top Extensions ===",
+    ]
+    for ext, cnt in ext_counts.most_common(25):
+        report_lines.append(f"{ext}: {cnt}")
+
+    report_lines.extend(["", "=== Samples Included ==="])
+    try:
+        with _zf.ZipFile(zip_path, "w", compression=_zf.ZIP_DEFLATED) as zf:
+            for prio, sz, rel in chosen:
+                if raw_added + sz > MAX_ZIP_RAW:
+                    sample_notes.append(f"SKIPPED (zip cap): {rel} ({sz} B)")
+                    continue
+                try:
+                    data = _read_all(rel, sz)
+                    safe_rel = "samples/" + rel.lstrip("/").replace("..", "_")
+                    zf.writestr(safe_rel, data)
+                    raw_added += len(data)
+                    sample_notes.append(f"ADDED: {rel} ({len(data)} B) -> {safe_rel}")
+                    # If UE3 package, also dump decompressed body if it fits
+                    if ue3_mod is not None and data[:4] == getattr(ue3_mod, "UE3_TAG", b"\xc1\x83\x2a\x9e"):
+                        try:
+                            body = ue3_mod.ue3_body(data, "/" + rel)
+                            if body and len(body) <= (3 * 1024 * 1024) and (raw_added + len(body) <= MAX_ZIP_RAW + (2 * 1024 * 1024)):
+                                dec_rel = safe_rel + ".decompressed.bin"
+                                zf.writestr(dec_rel, body)
+                                raw_added += len(body)
+                                sample_notes.append(f"DECOMPRESSED: {rel} ({len(body)} B) -> {dec_rel}")
+                        except (SystemExit, Exception) as dex:
+                            sample_notes.append(f"DECOMPRESS_ERR: {rel}: {type(dex).__name__}: {dex}")
+                except Exception as exc:
+                    sample_notes.append(f"READ_ERR: {rel}: {type(exc).__name__}: {exc}")
+
+            if not sample_notes:
+                sample_notes.append("(no matching small sample files found)")
+            report_lines.extend(sample_notes)
+            report_lines.extend(["", "=== Scan Log (last 500 lines) ==="])
+            report_lines.extend(captured_lines[-500:])
+
+            zf.writestr("diag_report.txt", "\n".join(report_lines) + "\n")
+            zf.writestr("romfs_manifest.txt", "\n".join(manifest_lines) + "\n")
+        return str(zip_path)
+    except Exception as exc:
+        captured_lines.append(f"[diag] failed to write diag zip: {type(exc).__name__}: {exc}")
+        return ""
+
 def run_real_shader_split(
     romfs_session,
     main_nso_path: str,
@@ -549,6 +727,10 @@ def run_real_shader_split(
         import game as _sk_game
         import shader_split
         shader_split.GAME = _sk_game.load()
+        # Reset per-run diagnostic counters in cached format readers (Chaquopy keeps modules alive across runs).
+        for _mname, _mod in list(sys.modules.items()):
+            if _mod is not None and (_mname == "ssr_ue3" or _mname.endswith(".ssr_ue3")) and hasattr(_mod, "_UE3_DIAG_SEEN"):
+                _mod._UE3_DIAG_SEEN = 0
         from shellkit_py.direct_romfs import DirectRomfsImage
     except Exception as exc:
         if fault_fh is not None:
@@ -861,11 +1043,22 @@ def run_real_shader_split(
                 "split_log": "\n".join(captured_lines[-30:]),
                 "notes": f"0 NVN shaders ({api_label} — no NVN shaders; compiled natively at runtime){override_note}.",
             })
+        diag_zip = _write_diag_zip(
+            work=work,
+            title_id=title_id,
+            romfs_session=cancellable_session,
+            main_nso_path=main_nso_path,
+            native_lib_dir=native_lib_dir,
+            captured_lines=captured_lines,
+            gfx_api=gfx_api,
+            gfx_reason=gfx_reason,
+        )
         return json.dumps({
             "ok": False,
             "shader_count": 0,
             "error": "0 shaders were extracted from this game's RomFS/ExeFS. ShellKit refuses to export an empty profile.",
-            "split_log": "\n".join(captured_lines[-30:]),
+            "split_log": "\n".join(captured_lines[-60:]),
+            "diag_zip_path": diag_zip,
             "unoodle": unoodle_info(native_lib_dir),
         })
 

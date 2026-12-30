@@ -1,7 +1,12 @@
 package dev.shellkit.app.engine
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import com.chaquo.python.Python
+import java.io.File
 import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONArray
 import org.json.JSONObject
@@ -100,7 +105,14 @@ object PythonBridge {
                 } else {
                     rawErr
                 }
-                val fullErr = if (splitLog.isNotEmpty()) "$baseErr\n\n--- shader_split log ---\n$splitLog" else baseErr
+                val diagZipPath = obj.optString("diag_zip_path", "").trim()
+                val diagNote = if (diagZipPath.isNotEmpty()) {
+                    saveDiagZipToDownloads(context, diagZipPath)
+                } else {
+                    ""
+                }
+                val errWithDiag = if (diagNote.isNotEmpty()) "$baseErr\n\n$diagNote" else baseErr
+                val fullErr = if (splitLog.isNotEmpty()) "$errWithDiag\n\n--- shader_split log ---\n$splitLog" else errWithDiag
                 throw IllegalStateException(fullErr)
             }
             val count = obj.optInt("shader_count", 0)
@@ -159,5 +171,54 @@ object PythonBridge {
                 notes = "[${obj.optString("used_reader", "python")}] ${obj.optString("notes", "")}",
             )
         }.getOrNull()
+    }
+
+    private fun saveDiagZipToDownloads(context: Context, zipPath: String): String {
+        val src = File(zipPath)
+        if (!src.isFile || src.length() <= 0L) return ""
+        val safeName = src.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val sizeMb = String.format(java.util.Locale.US, "%.2f", src.length() / (1024.0 * 1024.0))
+        val savedPath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relPath = "${Environment.DIRECTORY_DOWNLOADS}/ShellKit_Logs"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = runCatching {
+                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            }.getOrNull()
+            if (uri != null) {
+                runCatching {
+                    resolver.openOutputStream(uri, "w")?.use { out ->
+                        src.inputStream().use { inp -> inp.copyTo(out) }
+                        out.flush()
+                    } ?: error("Cannot open Downloads stream")
+                    resolver.update(uri, ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }, null, null)
+                    "Downloads/ShellKit_Logs/$safeName"
+                }.onFailure {
+                    runCatching { resolver.delete(uri, null, null) }
+                }.getOrNull()
+            } else null
+        } else {
+            runCatching {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "ShellKit_Logs",
+                ).apply { mkdirs() }
+                val dst = File(dir, safeName)
+                src.copyTo(dst, overwrite = true)
+                "Downloads/ShellKit_Logs/$safeName"
+            }.getOrNull()
+        }
+        return if (savedPath != null) {
+            "[DIAG] Saved diagnostic bundle to $savedPath ($sizeMb MB) — send this zip for debugging."
+        } else {
+            "[DIAG] Diagnostic bundle created at ${src.name} ($sizeMb MB), but could not copy to Downloads/ShellKit_Logs."
+        }
     }
 }
