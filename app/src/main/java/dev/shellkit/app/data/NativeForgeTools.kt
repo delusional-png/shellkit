@@ -555,6 +555,7 @@ object ShaderFormatPreflight {
         Triple("Telltale (.ttarch2)", "ttarch2", { p -> p.endsWith(".ttarch2") }),
         Triple("Yacht Club (.yc)", "ycd", { p -> p.endsWith(".yc") }),
         Triple("Capcom (.arc)", "ssr_arc", { p -> p.endsWith(".arc") }),
+        Triple("Frozenbyte (.fbq)", "ssr_fbq", { p -> p.endsWith(".fbq") }),
         Triple("Godot (.pck)", "ssr_godot", { p -> p.endsWith(".pck") }),
         Triple("GameMaker Studio (game.win / data.win)", "gles-no-nvn", { p ->
             val base = p.replace('\\', '/').substringAfterLast('/')
@@ -581,7 +582,7 @@ object ShaderFormatPreflight {
         }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "(no extensions)"
         return FormatPreflightResult(
             likelySupported = false,
-            label = "Unrecognized container ($topExt) — scanning with 49 built-in readers",
+            label = "Unrecognized container ($topExt) — scanning with 50 built-in readers",
             matchedReader = "auto-scan",
         )
     }
