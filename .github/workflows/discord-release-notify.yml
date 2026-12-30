@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   notify:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || (github.event.action == 'published' && !github.event.release.prerelease) || github.event.action == 'prereleased'
+    if: github.event_name != 'release' || (github.event.action == 'published' && !github.event.release.prerelease) || github.event.action == 'prereleased'
     runs-on: ubuntu-latest
     steps:
       - name: Post release embed as Amethyst
