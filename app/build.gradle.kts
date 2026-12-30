@@ -6,6 +6,12 @@ plugins {
 }
 
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val ciTagVersion = System.getenv("GITHUB_REF_NAME")
+    ?.takeIf { System.getenv("GITHUB_REF")?.startsWith("refs/tags/v") == true }
+    ?.removePrefix("v")
+    ?.removePrefix("V")
+    ?.replace(Regex("-pnk$", RegexOption.IGNORE_CASE), "")
+    ?.takeIf { it.isNotBlank() }
 val ksPath = System.getenv("SHELLKIT_KEYSTORE_PATH")
 val ksPass = System.getenv("SHELLKIT_KEYSTORE_PASS")
 val ksAlias = System.getenv("SHELLKIT_KEY_ALIAS")
@@ -24,8 +30,8 @@ android {
         applicationId = "dev.shellkit.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 26 + ciRunNumber
-        versionName = "0.1.26-beta"
+        versionCode = 27 + ciRunNumber
+        versionName = ciTagVersion ?: "0.1.27-beta"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

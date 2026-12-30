@@ -417,8 +417,8 @@ fun ShellKitApp(
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable(onClick = onOpenUpdateDialog),
-                            color = cs.primaryContainer.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                            color = cs.surface,
+                            border = BorderStroke(1.dp, shellKitSuccessColor().copy(alpha = 0.55f)),
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Row(
@@ -455,7 +455,7 @@ fun ShellKitApp(
                                     text = "Update",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = cs.primary,
+                                    color = shellKitSuccessColor(),
                                 )
                                 IconButton(
                                     onClick = onDismissUpdateBanner,
