@@ -102,5 +102,37 @@ class TestUe3Chunk64(unittest.TestCase):
             ss.oodle = orig_oodle
 
 
+    def test_ue3_body_64bit_skips_unsupported_codec02_chunk(self):
+        ss = _load_shader_split()
+        orig_oodle = ss.oodle
+        def fake_oodle(blk, u):
+            if blk[:2] == b"\x8c\x02":
+                raise SystemExit("[RED] Oodle- or LZ5-compressed game files: unsupported codec 0x02")
+            if blk[:2] == b"\x8c\x06":
+                return b"MK11_KRAKEN_SHADER_BODY_" * 4
+            return b"X" * u
+        ss.oodle = fake_oodle
+        try:
+            header = ss.UE3_TAG + struct.pack("<HH", 0x0300, 0x009D) + b"\x00" * 32
+            b0 = b"\x8c\x02" + b"\x00" * 30
+            b1 = b"\x8c\x06" + b"\x00" * 30
+            chunk0 = (
+                ss.UE3_TAG + b"\x00\x00\x00\x00"
+                + struct.pack("<QQQ", 0x20000, len(b0), 64)
+                + struct.pack("<QQ", len(b0), 64)
+                + b0
+            )
+            chunk1 = (
+                ss.UE3_TAG + b"\x00\x00\x00\x00"
+                + struct.pack("<QQQ", 0x20000, len(b1), 96)
+                + struct.pack("<QQ", len(b1), 96)
+                + b1
+            )
+            body = ss.ue3_body(header + chunk0 + chunk1, "/Asset/LiuKang_B_Fatality_shaders.xxx")
+            self.assertEqual(body, header + (b"MK11_KRAKEN_SHADER_BODY_" * 4))
+        finally:
+            ss.oodle = orig_oodle
+
+
 if __name__ == "__main__":
     unittest.main()
