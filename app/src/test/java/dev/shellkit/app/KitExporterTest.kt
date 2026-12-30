@@ -3,6 +3,7 @@ package dev.shellkit.app
 import dev.shellkit.app.engine.KitExportOptions
 import dev.shellkit.app.engine.KitExporter
 import dev.shellkit.app.engine.KitFormat
+import dev.shellkit.app.engine.KitFpsCapMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -273,5 +274,95 @@ class KitExporterTest {
         assertTrue("Expected min_app warning, got: $joined", joined.contains("0.3.0"))
         assertTrue("Expected third-party warning, got: $joined", joined.contains("third-party"))
         assertTrue("Expected skipped module warning, got: $joined", joined.contains("patches"))
+    }
+
+    @Test
+    fun fpsCapMode_gameOwnedDefaultLeavesProfileUntouched() {
+        val dir = tmp.newFolder("01003DA010E8A003")
+        File(dir, "game.tsv").writeText(
+            """
+            title_id	01003DA010E8A003
+            program_id	01003DA010E8A003
+            name	Frame Counted Indie
+            build	v0	1.0.0	main=38a937bb6d6c8f3d4c4dd2c6aaf61041
+            modules	main sdk
+            romfs_marker	data/test.bin
+            """.trimIndent() + "\n",
+            Charsets.UTF_8,
+        )
+        File(dir, "shader_map.tsv").writeText("0123456789abcdef\t/data/test.bin#s0\n", Charsets.UTF_8)
+        val outDir = tmp.newFolder("out_fps_default")
+
+        val pnk = KitExporter.exportPnkV1Kit(dir, outDir, options = KitExportOptions(fpsCapMode = KitFpsCapMode.GAME_OWNED))
+        ZipFile(pnk.outputFile).use { zf ->
+            val gameTsv = zf.getInputStream(zf.getEntry("profile/game.tsv")).bufferedReader().readText()
+            assertFalse(gameTsv.contains("fps_limit_present"))
+            assertFalse(gameTsv.contains("fps_limit_max"))
+            assertFalse(gameTsv.contains("fps_owned_default"))
+            assertFalse(gameTsv.contains("present_interval"))
+            val runtimeToml = zf.getInputStream(zf.getEntry("profile/runtime.toml")).bufferedReader().readText()
+            assertTrue(runtimeToml.contains("fps_limit = 0\n"))
+            assertTrue(runtimeToml.contains("fps_limit_max = 0\n"))
+            assertTrue(runtimeToml.contains("fps_limit_present = false\n"))
+            assertTrue(runtimeToml.contains("fps_owned_default = false\n"))
+            assertTrue(runtimeToml.contains("present_interval = \"game\"\n"))
+        }
+
+        val bk = KitExporter.exportUnsignedBuildKit(dir, outDir, options = KitExportOptions(fpsCapMode = KitFpsCapMode.GAME_OWNED))
+        ZipFile(bk.outputFile).use { zf ->
+            val kitTsv = zf.getInputStream(zf.getEntry("kit.tsv")).bufferedReader().readText()
+            val cols = kitTsv.lines().first { it.startsWith("index\t") }.removePrefix("index\t").split('\t')
+            assertEquals("", cols[15])
+            assertEquals("", cols[17])
+            assertEquals("", cols[31])
+            assertEquals("", cols[38])
+        }
+    }
+
+    @Test
+    fun fpsCapMode_optInEmitsPresentPacedCapsForBothMainAndStray() {
+        val profileDir = createSampleProfileDir("010044500CF8E009")
+        val outDir = tmp.newFolder("out_fps_optin")
+
+        for (mode in listOf(KitFpsCapMode.OPT_IN_60, KitFpsCapMode.OPT_IN_90, KitFpsCapMode.OPT_IN_120)) {
+            val modeOut = File(outDir, mode.name).apply { mkdirs() }
+            val pnk = KitExporter.exportPnkV1Kit(
+                profileDir = profileDir,
+                outputDir = modeOut,
+                options = KitExportOptions(fpsCapMode = mode),
+            )
+            assertTrue(KitExporter.verifyPnkV1Kit(pnk.outputFile).ok)
+            ZipFile(pnk.outputFile).use { zf ->
+                val gameTsv = zf.getInputStream(zf.getEntry("profile/game.tsv")).bufferedReader().readText()
+                assertFalse("Old fps_limit must be stripped", gameTsv.contains("fps_limit\t30"))
+                assertTrue(gameTsv.contains("fps_limit_present\t1\n"))
+                assertTrue(gameTsv.contains("fps_limit_max\t${mode.maxFps}\n"))
+                assertTrue(gameTsv.contains("fps_owned_default\t1\n"))
+                assertFalse("present_interval must stay game-owned by default", gameTsv.contains("present_interval\tdisplay"))
+
+                val runtimeToml = zf.getInputStream(zf.getEntry("profile/runtime.toml")).bufferedReader().readText()
+                assertTrue(runtimeToml.contains("fps_limit = 0\n"))
+                assertTrue(runtimeToml.contains("fps_limit_max = ${mode.maxFps}\n"))
+                assertTrue(runtimeToml.contains("fps_limit_present = true\n"))
+                assertTrue(runtimeToml.contains("fps_owned_default = true\n"))
+                assertTrue(runtimeToml.contains("present_interval = \"game\"\n"))
+            }
+
+            val bk = KitExporter.exportUnsignedBuildKit(
+                profileDir = profileDir,
+                outputDir = modeOut,
+                options = KitExportOptions(indexColumnCount = 57, fpsCapMode = mode),
+            )
+            assertTrue(KitExporter.verifyUnsignedBuildKit(bk.outputFile, expectedIndexColumns = 57).ok)
+            ZipFile(bk.outputFile).use { zf ->
+                val kitTsv = zf.getInputStream(zf.getEntry("kit.tsv")).bufferedReader().readText()
+                val cols = kitTsv.lines().first { it.startsWith("index\t") }.removePrefix("index\t").split('\t')
+                assertEquals("", cols[15])
+                assertEquals("1", cols[17])
+                assertEquals(mode.maxFps.toString(), cols[31])
+                assertEquals("1", cols[38])
+                assertEquals("", cols[48])
+            }
+        }
     }
 }

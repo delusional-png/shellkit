@@ -26,6 +26,33 @@ enum class KitFormat(val label: String, val extension: String) {
     PNK_V1(".pnk Kit (v1)", "pnk"),
 }
 
+enum class KitFpsCapMode(
+    val chipLabel: String,
+    val maxFps: Int,
+    val note: String,
+) {
+    GAME_OWNED(
+        chipLabel = "Game owned",
+        maxFps = 0,
+        note = "Safe default. Keeps the game's native Switch frame rate — no speed-up or slow-down on frame-counted games.",
+    ),
+    OPT_IN_60(
+        chipLabel = "Up to 60 fps",
+        maxFps = 60,
+        note = "Unlocks Game owned + 60/45/40/30/20 fps caps in Peanuts Native (present-paced). For delta-time games; switch back to Game owned if speed changes.",
+    ),
+    OPT_IN_90(
+        chipLabel = "Up to 90 fps",
+        maxFps = 90,
+        note = "Unlocks Game owned + 90/60/45/40/30/20 fps caps on high-Hz displays (present-paced). For delta-time games.",
+    ),
+    OPT_IN_120(
+        chipLabel = "Up to 120 fps",
+        maxFps = 120,
+        note = "Unlocks Game owned + 120/90/60/45/40/30/20 fps caps on high-Hz displays (present-paced). For delta-time games.",
+    ),
+}
+
 data class DiscoveredProfile(
     val titleId: String,
     val name: String,
@@ -44,6 +71,7 @@ data class KitExportOptions(
     val engineOverride: String = "auto",
     val indexColumnCount: Int = 57,
     val profileBinTarget: ProfileBinTarget = ProfileBinTarget.PEANUTS_0_2_2_1,
+    val fpsCapMode: KitFpsCapMode = KitFpsCapMode.GAME_OWNED,
 )
 
 data class KitExportResult(
@@ -222,7 +250,7 @@ object KitExporter {
         val gameTsvFile = File(profileDir, "game.tsv")
         require(gameTsvFile.isFile) { "Missing game.tsv in ${profileDir.absolutePath}" }
 
-        val parsed = parseGameTsv(gameTsvFile.readBytes())
+        val parsed = applyFpsCapMode(parseGameTsv(gameTsvFile.readBytes()), options.fpsCapMode)
         val tid = parsed.titleId
         val warnings = mutableListOf<String>()
 
@@ -535,7 +563,7 @@ object KitExporter {
         val gameTsvFile = File(profileDir, "game.tsv")
         require(gameTsvFile.isFile) { "Missing game.tsv in ${profileDir.absolutePath}" }
 
-        val parsed = parseGameTsv(gameTsvFile.readBytes())
+        val parsed = applyFpsCapMode(parseGameTsv(gameTsvFile.readBytes()), options.fpsCapMode)
         val tid = parsed.titleId
         val warnings = mutableListOf<String>()
 
@@ -1071,6 +1099,28 @@ object KitExporter {
         )
     }
 
+    private fun applyFpsCapMode(parsed: ParsedGameTsv, mode: KitFpsCapMode): ParsedGameTsv {
+        if (mode == KitFpsCapMode.GAME_OWNED) return parsed
+        val stripKeys = setOf("fps_limit", "fps_limit_present", "fps_limit_max", "fps_owned_default", "fps_target")
+        val keptLines = parsed.cleanText
+            .split('\n')
+            .filter { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) return@filter true
+                val key = raw.substringBefore('\t').trim()
+                key !in stripKeys
+            }
+            .dropLastWhile { it.isEmpty() }
+            .toMutableList()
+        // Opt-in present-paced caps: works on both Main Peanuts Native and Peanuts Native Stray.
+        // Intentionally omits present_interval=display so "Game owned" keeps native console pacing.
+        keptLines += "fps_limit_present\t1"
+        keptLines += "fps_limit_max\t${mode.maxFps}"
+        keptLines += "fps_owned_default\t1"
+        val updatedText = keptLines.joinToString("\n") + "\n"
+        return parseGameTsv(updatedText.toByteArray(Charsets.UTF_8))
+    }
+
     private fun buildUnsignedIndexRow(
         parsed: ParsedGameTsv,
         shaderTotal: Int,
@@ -1096,6 +1146,41 @@ object KitExporter {
             }
             sb.toString()
         }.joinToString(";")
+
+        fun rawVal(key: String): String =
+            parsed.rawMap[key]?.firstOrNull()?.firstOrNull()?.trim().orEmpty()
+        fun rawBool(key: String): Boolean {
+            val v = rawVal(key).lowercase(Locale.US)
+            return v == "1" || v == "true" || v == "yes" || v == "on"
+        }
+
+        val fpsLimit = rawVal("fps_limit")
+        if (fpsLimit.isNotEmpty() && fpsLimit != "0" && columnCount > 15) {
+            cols[15] = sanitizeTabFree(fpsLimit)
+        }
+        if (rawBool("fps_limit_present") && columnCount > 17) {
+            cols[17] = "1"
+        }
+        val fpsLimitMax = rawVal("fps_limit_max")
+        if (fpsLimitMax in setOf("60", "90", "120") && columnCount > 31) {
+            cols[31] = fpsLimitMax
+        }
+        val fpsLimitMin = rawVal("fps_limit_min")
+        if (fpsLimitMin in setOf("20", "30") && columnCount > 34) {
+            cols[34] = fpsLimitMin
+        }
+        val fpsModes = parsed.rawMap["fps_modes"]?.firstOrNull()?.joinToString(" ")?.trim().orEmpty()
+        if (fpsModes.isNotEmpty() && columnCount > 35) {
+            cols[35] = sanitizeTabFree(fpsModes)
+        }
+        if (rawBool("fps_owned_default") && columnCount > 38) {
+            cols[38] = "1"
+        }
+        val fpsTarget = rawVal("fps_target")
+        if (fpsTarget.isNotEmpty() && fpsTarget != "0" && columnCount > 41) {
+            cols[41] = sanitizeTabFree(fpsTarget)
+        }
+
         if (parsed.opMode == "handheld" && columnCount > 47) {
             cols[47] = "handheld"
         }
@@ -1159,8 +1244,21 @@ object KitExporter {
         val stdallocCap = firstLong("stdalloc_cap", 0L)
         val memMapLimit = firstBool("mem_map_limit", false)
         val fpsLimit = firstLong("fps_limit", 0L)
+        val fpsLimitMax = firstLong("fps_limit_max", 0L)
+        val fpsLimitMin = firstLong("fps_limit_min", 0L)
         val fpsTarget = firstLong("fps_target", 0L)
+        val fpsModes = parsed.rawMap["fps_modes"]?.firstOrNull()
+            ?.flatMap { it.split(',', ' ') }
+            ?.mapNotNull { it.trim().toLongOrNull() }
+            ?: emptyList()
+        val presentInterval = when (parsed.rawMap["present_interval"]?.firstOrNull()?.firstOrNull()?.lowercase(Locale.US)) {
+            "display" -> "display"
+            else -> "game"
+        }
+        val fpsLimitPresent = firstBool("fps_limit_present", false)
         val fpsHold = firstBool("fps_hold", true)
+        val fpsOwnedDefault = firstBool("fps_owned_default", false)
+        val fpsStepElapsed = firstBool("fps_step_elapsed", false)
         val opMode = when (parsed.opMode) {
             "handheld", "docked", "auto" -> parsed.opMode
             else -> "auto"
@@ -1189,15 +1287,15 @@ object KitExporter {
             append("mem_map_limit = $memMapLimit\n")
             append("\n[pacing]\n")
             append("fps_limit = $fpsLimit\n")
-            append("fps_limit_max = 0\n")
-            append("fps_limit_min = 0\n")
+            append("fps_limit_max = $fpsLimitMax\n")
+            append("fps_limit_min = $fpsLimitMin\n")
             append("fps_target = $fpsTarget\n")
-            append("fps_modes = []\n")
-            append("present_interval = \"game\"\n")
-            append("fps_limit_present = false\n")
+            append("fps_modes = [${fpsModes.joinToString(", ")}]\n")
+            append("present_interval = \"$presentInterval\"\n")
+            append("fps_limit_present = $fpsLimitPresent\n")
             append("fps_hold = $fpsHold\n")
-            append("fps_owned_default = false\n")
-            append("fps_step_elapsed = false\n")
+            append("fps_owned_default = $fpsOwnedDefault\n")
+            append("fps_step_elapsed = $fpsStepElapsed\n")
             append("\n[display_defaults]\n")
             append("op_mode = \"$opMode\"\n")
             append("perf_mode = \"follow\"\n")

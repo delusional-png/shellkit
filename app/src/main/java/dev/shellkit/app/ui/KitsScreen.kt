@@ -58,6 +58,7 @@ import dev.shellkit.app.engine.DiscoveredProfile
 import dev.shellkit.app.engine.ExportedKitItem
 import dev.shellkit.app.engine.KitExportOptions
 import dev.shellkit.app.engine.KitFormat
+import dev.shellkit.app.engine.KitFpsCapMode
 import dev.shellkit.app.engine.ProfileBinTarget
 import dev.shellkit.app.engine.KitVerifyReport
 import dev.shellkit.app.ui.theme.shellKitErrorAccent
@@ -96,6 +97,7 @@ fun KitsScreen(
     var engineOverride by rememberSaveable { mutableStateOf("auto") }
     var indexColumnCount by rememberSaveable { mutableIntStateOf(57) }
     var profileBinTarget by rememberSaveable { mutableStateOf(ProfileBinTarget.PEANUTS_0_2_2_1) }
+    var fpsCapMode by rememberSaveable { mutableStateOf(KitFpsCapMode.GAME_OWNED) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
 
     val options = KitExportOptions(
@@ -104,6 +106,7 @@ fun KitsScreen(
         engineOverride = engineOverride,
         indexColumnCount = indexColumnCount,
         profileBinTarget = profileBinTarget,
+        fpsCapMode = fpsCapMode,
     )
 
     LazyColumn(
@@ -427,6 +430,36 @@ fun KitsScreen(
                                     )
                                 }
                             }
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Frame Rate Options",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onSurfaceVariant,
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                            ) {
+                                KitFpsCapMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = fpsCapMode == mode,
+                                        onClick = { fpsCapMode = mode },
+                                        label = { Text(mode.chipLabel, maxLines = 1) },
+                                    )
+                                }
+                            }
+                            Text(
+                                text = fpsCapMode.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
                         }
 
                         if (BuildConfig.PNK_ONLY) {
