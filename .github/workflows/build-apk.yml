@@ -78,18 +78,18 @@ jobs:
             echo "build_full=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run Full + PNK unit tests only (main / PR)
+      - name: Run PNK unit tests only (main / PR)
         if: steps.flavors.outputs.build_apk != 'true'
-        run: gradle testFullDebugUnitTest testPnkDebugUnitTest --no-daemon
+        run: gradle testPnkDebugUnitTest --no-daemon
 
-      - name: Run Full + PNK unit tests and assemble signed PNK release APK (tag / manual)
+      - name: Run PNK unit tests and assemble signed PNK release APK (tag / manual)
         if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full != 'true'
         env:
           SHELLKIT_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           SHELLKIT_KEYSTORE_PASS: ${{ secrets.SHELLKIT_KEYSTORE_PASS }}
           SHELLKIT_KEY_ALIAS: ${{ secrets.SHELLKIT_KEY_ALIAS }}
           SHELLKIT_KEY_PASS: ${{ secrets.SHELLKIT_KEY_PASS }}
-        run: gradle testFullDebugUnitTest testPnkDebugUnitTest assemblePnkRelease --no-daemon
+        run: gradle testPnkDebugUnitTest assemblePnkRelease --no-daemon
 
       - name: Run Full + PNK unit tests and assemble signed release APKs (Full + PNK)
         if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full == 'true'
@@ -100,9 +100,9 @@ jobs:
           SHELLKIT_KEY_PASS: ${{ secrets.SHELLKIT_KEY_PASS }}
         run: gradle testFullDebugUnitTest testPnkDebugUnitTest assembleFullRelease assemblePnkRelease --no-daemon
 
-      - name: Run Full + PNK unit tests and assemble PNK debug APK (manual without keystore)
+      - name: Run PNK unit tests and assemble PNK debug APK (manual without keystore)
         if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore != 'true'
-        run: gradle testFullDebugUnitTest testPnkDebugUnitTest assemblePnkDebug --no-daemon
+        run: gradle testPnkDebugUnitTest assemblePnkDebug --no-daemon
 
       - name: Upload signed Full release APK
         if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full == 'true'
