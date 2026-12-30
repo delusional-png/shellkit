@@ -1,3 +1,10 @@
+### ShellKit PNK (`v0.1.30-beta-pnk`) — What's New
+- **Fixed Log Sharing & One-Tap Save Log (`.txt`):**
+  - **Share Logs** (and sharing saved logs in History) now exports and shares a real `.txt` file attachment instead of raw text, so Discord and other apps accept full build logs without hitting message length limits.
+  - Added a one-tap **Save Log (`.txt`)** download button next to Share in the top bar that saves directly to **`Downloads/ShellKit_Logs/`** on Android 9–17 (works even on stock Android / Pixel phones without a third-party file manager).
+- **Added 64-bit UE3 `.xxx` chunk decompression (*Mortal Kombat 11* / NetherRealm UE3):**
+  - `ue3_body()` now decodes 64-bit UE3 compressed chunk headers (`u64` tag + `u64` block/compressed/uncompressed sizes) used by *Mortal Kombat 11* (`*_shaders.xxx`) and similar UE3 titles, with expanded NVN control-length and `GLSLC`/`BNSH` fallbacks on decompressed `.xxx` packages.
+
 ### ShellKit PNK (`v0.1.29-beta-pnk`) — What's New
 - **Moved Legacy Build Kits (Peanuts Native 0.2.2) to the bottom of the PNK tab:**
   - The collapsed **Legacy Build Kits (0.2.2)** card is now at the very bottom of the **PNK** tab (tap **Show** to expand) so it's reachable in ShellKit PNK while staying completely out of the way on the main Extract screen.

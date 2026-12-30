@@ -4,4 +4,5 @@
     <files-path name="exported_kits" path="shellkit_store/exported_kits/" />
     <files-path name="compressed_outputs" path="compressed/" />
     <cache-path name="app_updates" path="app_updates/" />
+    <cache-path name="shared_logs" path="shared_logs/" />
 </paths>

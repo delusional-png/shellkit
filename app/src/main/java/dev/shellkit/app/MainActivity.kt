@@ -625,7 +625,8 @@ class MainActivity : ComponentActivity() {
                         statusBanner = "Reset to built-in tools ($removed custom pack(s) removed)."
                     },
                     onCopyLogs = { copyToClipboard("ShellKit Logs", buildLogger.exportText()) },
-                    onShareLogs = { sharePlainText("ShellKit Build Log", buildLogger.exportText()) },
+                    onSaveLogs = { saveLogToDownloads(defaultLogFileName(), buildLogger.exportText()) },
+                    onShareLogs = { shareLogAsTxtFile("ShellKit Build Log", defaultLogFileName(), buildLogger.exportText()) },
                     onRequestSupport = { report ->
                         val url = SupportReporter.buildIssueUrl(report)
                         runCatching {
@@ -753,7 +754,7 @@ class MainActivity : ComponentActivity() {
                         if (text.isBlank()) {
                             statusBanner = "Saved log is empty: $fileName"
                         } else {
-                            sharePlainText("ShellKit Log ($fileName)", text)
+                            shareLogAsTxtFile("ShellKit Log ($fileName)", fileName, text)
                         }
                     },
                     onDeleteSavedLog = { fileName ->
@@ -2272,6 +2273,90 @@ class MainActivity : ComponentActivity() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText(label, text))
         statusBanner = "Copied $label to clipboard."
+    }
+
+    private fun defaultLogFileName(): String {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+        return "ShellKit_Build_Log_$stamp.txt"
+    }
+
+    private fun shareLogAsTxtFile(subject: String, fileName: String, text: String) {
+        if (text.isBlank()) {
+            statusBanner = "No logs to share yet."
+            return
+        }
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").let {
+            if (it.endsWith(".txt", ignoreCase = true)) it else "$it.txt"
+        }
+        val outFile = runCatching {
+            val dir = File(cacheDir, "shared_logs").apply { mkdirs() }
+            File(dir, safeName).apply { writeText(text, Charsets.UTF_8) }
+        }.getOrNull()
+        if (outFile == null) {
+            sharePlainText(subject, text)
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", outFile)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(safeName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, subject))
+    }
+
+    private fun saveLogToDownloads(fileName: String, text: String) {
+        if (text.isBlank()) {
+            statusBanner = "No logs to save yet."
+            return
+        }
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").let {
+            if (it.endsWith(".txt", ignoreCase = true)) it else "$it.txt"
+        }
+        val savedPath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relPath = "${Environment.DIRECTORY_DOWNLOADS}/ShellKit_Logs"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = runCatching {
+                contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            }.getOrNull()
+            if (uri != null) {
+                runCatching {
+                    contentResolver.openOutputStream(uri, "w")?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Cannot open Downloads stream")
+                    contentResolver.update(uri, ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }, null, null)
+                    "Downloads/ShellKit_Logs/$safeName"
+                }.onFailure {
+                    runCatching { contentResolver.delete(uri, null, null) }
+                }.getOrNull()
+            } else null
+        } else {
+            runCatching {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "ShellKit_Logs",
+                ).apply { mkdirs() }
+                File(dir, safeName).writeText(text, Charsets.UTF_8)
+                "Downloads/ShellKit_Logs/$safeName"
+            }.getOrNull()
+        }
+        val msg = if (savedPath != null) {
+            "Saved log to $savedPath"
+        } else {
+            "Could not save log to Downloads — use Share to export .txt."
+        }
+        statusBanner = msg
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
     private fun sharePlainText(subject: String, text: String) {

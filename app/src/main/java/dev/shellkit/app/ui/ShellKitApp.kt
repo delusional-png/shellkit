@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -199,6 +200,7 @@ fun ShellKitApp(
     onUpdateExtractorFromGithub: (String, String) -> Unit = { _, _ -> },
     onResetToolPacks: () -> Unit,
     onCopyLogs: () -> Unit,
+    onSaveLogs: () -> Unit = {},
     onShareLogs: () -> Unit,
     onRequestSupport: (UnsupportedReportInput) -> Unit,
     onCopyReport: (UnsupportedReportInput) -> Unit,
@@ -356,10 +358,17 @@ fun ShellKitApp(
                             }
                         }
                         if (hasLogs) {
+                            IconButton(onClick = onSaveLogs) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Save build log (.txt)",
+                                    tint = cs.primary,
+                                )
+                            }
                             IconButton(onClick = onShareLogs) {
                                 Icon(
                                     imageVector = Icons.Rounded.Share,
-                                    contentDescription = "Share background build logs",
+                                    contentDescription = "Share build log (.txt)",
                                     tint = cs.primary,
                                 )
                             }

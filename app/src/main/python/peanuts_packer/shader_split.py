@@ -3162,19 +3162,51 @@ def _ue3_block_decode(blk, u):
         pass
     return oodle(blk, u)
 
+def _ue3_is_chunk64(d, i):
+    if i + 32 > len(d) or d[i:i + 8] != UE3_TAG + b'\x00\x00\x00\x00':
+        return False
+    bs, cs, us = struct.unpack_from('<QQQ', d, i + 8)
+    if not (0 < bs <= 0x1000000 and 0 < cs <= len(d) - i and 0 < us):
+        return False
+    nb = (us + bs - 1) // bs
+    return i + 32 + 16 * nb <= len(d)
+
+def _ue3_is_chunk32(d, i):
+    if i + 16 > len(d) or d[i:i + 4] != UE3_TAG:
+        return False
+    bs, cs, us = struct.unpack_from('<III', d, i + 4)
+    if not (0 < bs <= 0x1000000 and 0 < cs <= len(d) - i and 0 < us):
+        return False
+    nb = (us + bs - 1) // bs
+    return i + 16 + 8 * nb <= len(d)
+
 def ue3_body(d, label):
     """An Unreal Engine 3 package with its compressed chunks decoded: the summary, then chunks, each {tag, u32 block size, u32 compressed and raw size of the chunk, then per block a u32
-    compressed and raw size} and the blocks (Batman: Arkham Knight: blocks of 0x20000 bytes, Oodle Mermaid, 8C 0A; BioShock Infinite: LZ4 blocks, including whole-file compressed packages
-    whose first chunk sits at offset 0 and 32 KB zero-padded tails; a block stored whole has its two sizes equal). Zlib and LZ4 blocks are decoded here,
-    the others go to the game's own decoder (oodle). A package without chunks is returned as it is"""
+    compressed and raw size} (or 64-bit tag+sizes as in Mortal Kombat 11 / NetherRealm UE3: u64 tag 0x9E2A83C1, u64 block/comp/raw sizes, u64 per-block comp/raw sizes) and the blocks
+    (Batman: Arkham Knight: blocks of 0x20000 bytes, Oodle Mermaid, 8C 0A; BioShock Infinite: LZ4 blocks, including whole-file compressed packages whose first chunk sits at offset 0 and
+    32 KB zero-padded tails; a block stored whole has its two sizes equal). Zlib and LZ4 blocks are decoded here, the others go to the game's own decoder (oodle). A package without chunks is returned as it is"""
     whole = len(d) >= 16 and d[:4] == UE3_TAG and struct.unpack_from('<I', d, 4)[0] in _UE3_WHOLE_BLOCKS
-    i = 0 if whole else d.find(UE3_TAG, 4)
+    if whole:
+        i = 0
+    else:
+        i = d.find(UE3_TAG, 4)
+        while i >= 0 and not (_ue3_is_chunk64(d, i) or _ue3_is_chunk32(d, i)):
+            i = d.find(UE3_TAG, i + 4)
     if i < 0: return d
     out = [] if whole else [d[:i]]
     while i < len(d):
         if d[i:i + 4] != UE3_TAG:
             if not any(d[i:]): break   # BioShock Infinite: 32 KB zero padding after the last chunk
             red(f'{label}: no compressed chunk at {i:#x} (the chunks do not run to the end of the package)')
+        if _ue3_is_chunk64(d, i):
+            bs, cs, us = struct.unpack_from('<QQQ', d, i + 8)
+            nb = (us + bs - 1) // bs; o = i + 32 + 16 * nb
+            for k in range(nb):
+                c, u = struct.unpack_from('<QQ', d, i + 32 + 16 * k)
+                blk = span(d, o, c, f'{label} chunk64 at {i:#x} block {k}')
+                out.append(blk if c == u else _ue3_block_decode(blk, u)); o += c
+            i = o
+            continue
         if i + 16 > len(d): red(f'{label}: truncated compressed chunk at {i:#x}')
         bs, cs, us = struct.unpack_from('<III', d, i + 4)
         if not bs: red(f'{label}: chunk at {i:#x} has block size 0')
@@ -3258,6 +3290,10 @@ def ue3_shaders(d, label):
         n = struct.unpack_from('<I', d, c + 0x704)[0]; a = c - n
         if a < 12 or d[a:a + 4] not in (GFX_MAGIC, CS_MAGIC): continue
         nctl = next((lc for k in (4, 8) if a - k - 4 >= 0 for ln, lc in [struct.unpack_from('<II', d, a - k - 4)] if ln == n and 0x760 <= lc <= 0x1000), None)
+        if nctl is None:
+            lc = struct.unpack_from('<I', d, c + 0x20)[0]
+            if 0x760 <= lc <= 0x4000 and c + lc <= len(d):
+                nctl = lc
         if nctl is None or c + nctl > len(d): continue
         ctl, code = d[c:c + nctl], d[a:c]
         st = 'cs' if code[:4] == CS_MAGIC else sph_stage(code)
