@@ -1,3 +1,9 @@
+### ShellKit PNK (`v0.1.31-beta-pnk`) — What's New
+- **Fixed 64-bit UE3 `.xxx` chunk decoding (*Mortal Kombat 11* / NetherRealm UE3):**
+  - `ue3_body()` now handles non-zero trailing footers (e.g. `mko\0...`) and inter-chunk gaps cleanly instead of aborting and discarding decompressed chunks, and tightens chunk bounds checks.
+  - Fast-pathed Oodle-compressed UE3 blocks (`0x8C` / `0xCC`) directly to `unoodle` before probing LZ4 for faster, cleaner decompression across large `.xxx` sets.
+  - Added compact `[diag] ue3` diagnostics (capped to 3 zero-shader `*_shaders.xxx` files) to surface decoded sizes and shader magic hits in saved `.txt` logs.
+
 ### ShellKit PNK (`v0.1.30-beta-pnk`) — What's New
 - **Fixed Log Sharing & One-Tap Save Log (`.txt`):**
   - **Share Logs** (and sharing saved logs in History) now exports and shares a real `.txt` file attachment instead of raw text, so Discord and other apps accept full build logs without hitting message length limits.

@@ -3150,7 +3150,10 @@ _UE3_WHOLE_BLOCKS = (0x10000, 0x20000, 0x40000, 0x80000, 0x100000)
 def ue3_package(head): return head[:4] == UE3_TAG and len(head) >= 8 and (0 < struct.unpack_from('<H', head, 4)[0] < 0x8000 or struct.unpack_from('<I', head, 4)[0] in _UE3_WHOLE_BLOCKS)
 
 def _ue3_block_decode(blk, u):
-    """Decode one UE3 compressed chunk block (zlib, LZ4 block as in BioShock Infinite, else Oodle)."""
+    """Decode one UE3 compressed chunk block (Oodle, zlib, or LZ4 block as in BioShock Infinite)."""
+    if len(blk) >= 2 and blk[0] in (0x8C, 0xCC):
+        try: return oodle(blk, u)
+        except Exception: pass
     if blk[:1] == b'\x78':
         try: return zlib.decompress(blk)
         except zlib.error: pass
@@ -3169,7 +3172,7 @@ def _ue3_is_chunk64(d, i):
     if not (0 < bs <= 0x1000000 and 0 < cs <= len(d) - i and 0 < us):
         return False
     nb = (us + bs - 1) // bs
-    return i + 32 + 16 * nb <= len(d)
+    return i + 32 + 16 * nb + cs <= len(d)
 
 def _ue3_is_chunk32(d, i):
     if i + 16 > len(d) or d[i:i + 4] != UE3_TAG:
@@ -3178,7 +3181,13 @@ def _ue3_is_chunk32(d, i):
     if not (0 < bs <= 0x1000000 and 0 < cs <= len(d) - i and 0 < us):
         return False
     nb = (us + bs - 1) // bs
-    return i + 16 + 8 * nb <= len(d)
+    return i + 16 + 8 * nb + cs <= len(d)
+
+def _ue3_find_next_chunk(d, start):
+    j = d.find(UE3_TAG, start)
+    while j >= 0 and not (_ue3_is_chunk64(d, j) or _ue3_is_chunk32(d, j)):
+        j = d.find(UE3_TAG, j + 4)
+    return j
 
 def ue3_body(d, label):
     """An Unreal Engine 3 package with its compressed chunks decoded: the summary, then chunks, each {tag, u32 block size, u32 compressed and raw size of the chunk, then per block a u32
@@ -3189,14 +3198,18 @@ def ue3_body(d, label):
     if whole:
         i = 0
     else:
-        i = d.find(UE3_TAG, 4)
-        while i >= 0 and not (_ue3_is_chunk64(d, i) or _ue3_is_chunk32(d, i)):
-            i = d.find(UE3_TAG, i + 4)
+        i = _ue3_find_next_chunk(d, 4)
     if i < 0: return d
     out = [] if whole else [d[:i]]
+    decoded_chunks = 0
     while i < len(d):
         if d[i:i + 4] != UE3_TAG:
             if not any(d[i:]): break   # BioShock Infinite: 32 KB zero padding after the last chunk
+            nxt = _ue3_find_next_chunk(d, i + 1)
+            if nxt >= 0:
+                i = nxt
+                continue
+            if decoded_chunks > 0: break   # NetherRealm / MK11: non-zero trailing footer (e.g. mko\0) after the last chunk
             red(f'{label}: no compressed chunk at {i:#x} (the chunks do not run to the end of the package)')
         if _ue3_is_chunk64(d, i):
             bs, cs, us = struct.unpack_from('<QQQ', d, i + 8)
@@ -3205,6 +3218,7 @@ def ue3_body(d, label):
                 c, u = struct.unpack_from('<QQ', d, i + 32 + 16 * k)
                 blk = span(d, o, c, f'{label} chunk64 at {i:#x} block {k}')
                 out.append(blk if c == u else _ue3_block_decode(blk, u)); o += c
+            decoded_chunks += 1
             i = o
             continue
         if i + 16 > len(d): red(f'{label}: truncated compressed chunk at {i:#x}')
@@ -3215,6 +3229,7 @@ def ue3_body(d, label):
             c, u = struct.unpack_from('<II', d, i + 16 + 8 * k)
             blk = span(d, o, c, f'{label} chunk at {i:#x} block {k}')
             out.append(blk if c == u else _ue3_block_decode(blk, u)); o += c
+        decoded_chunks += 1
         i = o
     return b''.join(out)
 

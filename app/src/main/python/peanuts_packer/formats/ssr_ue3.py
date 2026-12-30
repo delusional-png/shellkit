@@ -285,12 +285,19 @@ def takes(ss, path, rel, head, args):
     return head[:4] == b'BMSG' or ss.ue3_package(head)   # a package: the tag and a positive file version (UE3)
 
 
+_UE3_DIAG_SEEN = 0
+
+
 def scan(ss, path, rel, head, args, found, trees):
+    global _UE3_DIAG_SEEN
     with ss.open(path, 'rb') as f: d = f.read()
     body = d
+    body_err = None
     if d[:4] == ss.UE3_TAG:
         try: body = ss.ue3_body(d, '/' + rel)
-        except (SystemExit, Exception): body = d
+        except (SystemExit, Exception) as e:
+            body_err = f'{type(e).__name__}:{e}'
+            body = d
     res = ss.ue3_shaders(body, '/' + rel)
     if not res and (ss.GFX_MAGIC in body or ss.CS_MAGIC in body or b'\x0c\x05' in body):
         res = _extract_lz4_nvn(ss, body, '/' + rel)
@@ -300,5 +307,27 @@ def scan(ss, path, rel, head, args, found, trees):
     if not res and b'BNSH' in body:
         try: res = ss.bnsh_shaders(body, 0, '/' + rel)
         except (SystemExit, Exception): res = []
+    if not res and _UE3_DIAG_SEEN < 3 and ('shader' in rel.lower() or body_err is not None):
+        _UE3_DIAG_SEEN += 1
+        c_ctl = body.count(ss.CTL_MAGIC)
+        c_gfx = body.count(ss.GFX_MAGIC)
+        c_cs = body.count(ss.CS_MAGIC)
+        c_lslg = body.count(b'LSLG')
+        c_bnsh = body.count(b'BNSH')
+        c_dnbc = body.count(b'DNBC')
+        c_dksh = body.count(b'DKSH')
+        c_spv = body.count(b'\x03\x02\x23\x07')
+        extra = ''
+        if c_ctl:
+            o = body.find(ss.CTL_MAGIC)
+            pre = body[max(0, o - 16):o].hex()
+            post = body[o:min(len(body), o + 36)].hex()
+            extra = f' ctl@{o:#x} pre={pre} post={post}'
+        elif c_gfx:
+            o = body.find(ss.GFX_MAGIC)
+            extra = f' gfx@{o:#x} around={body[max(0, o - 12):min(len(body), o + 24)].hex()}'
+        else:
+            extra = f' head32={body[:32].hex()}'
+        print(f'[diag] ue3 {rel}: raw={len(d)} body={len(body)} err={body_err} ctl={c_ctl} gfx={c_gfx} cs={c_cs} lslg={c_lslg} bnsh={c_bnsh} dnbc={c_dnbc} dksh={c_dksh} spv={c_spv}{extra}', flush=True)
     found += res
     return rel, ss.uniq_keys(found), ss.var_pairs(found), trees

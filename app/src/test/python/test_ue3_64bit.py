@@ -62,6 +62,45 @@ class TestUe3Chunk64(unittest.TestCase):
         body = ss.ue3_body(raw, "/CombinedShaderCache-Switch.xxx")
         self.assertEqual(body, header + payload)
 
+    def test_ue3_body_64bit_nonzero_footer_and_gap(self):
+        ss = _load_shader_split()
+        header = ss.UE3_TAG + struct.pack("<HH", 0x0300, 0x009D) + b"\x00" * 32
+        p1 = b"CHUNK_ONE_SHADER_DATA_" * 200
+        p2 = b"CHUNK_TWO_SHADER_DATA_" * 200
+        c1, c2 = zlib.compress(p1), zlib.compress(p2)
+        chunk1 = (
+            ss.UE3_TAG + b"\x00\x00\x00\x00"
+            + struct.pack("<QQQ", 0x20000, len(c1), len(p1))
+            + struct.pack("<QQ", len(c1), len(p1))
+            + c1
+        )
+        chunk2 = (
+            ss.UE3_TAG + b"\x00\x00\x00\x00"
+            + struct.pack("<QQQ", 0x20000, len(c2), len(p2))
+            + struct.pack("<QQ", len(c2), len(p2))
+            + c2
+        )
+        gap = b"\xAA\xBB\xCC\xDD" * 4
+        footer = bytes.fromhex("6d6b6f004f0000000000000000000000")  # MK11 mko\0 footer
+        raw = header + chunk1 + gap + chunk2 + footer
+        body = ss.ue3_body(raw, "/Asset/BGND_CYBERLINKUEIASSEMBLY_ScriptAssets.xxx")
+        self.assertEqual(body, header + p1 + p2)
+
+    def test_ue3_block_decode_oodle_fastpath(self):
+        ss = _load_shader_split()
+        orig_oodle = ss.oodle
+        called = []
+        def fake_oodle(blk, u):
+            called.append((blk[:2], u))
+            return b"Z" * u
+        ss.oodle = fake_oodle
+        try:
+            out = ss._ue3_block_decode(b"\x8c\x06FAKE_OODLE_STREAM", 64)
+            self.assertEqual(out, b"Z" * 64)
+            self.assertEqual(called, [(b"\x8c\x06", 64)])
+        finally:
+            ss.oodle = orig_oodle
+
 
 if __name__ == "__main__":
     unittest.main()
