@@ -42,6 +42,7 @@ data class PipelineRunState(
     val unsupportedReport: UnsupportedReportInput? = null,
     val completedPnkName: String? = null,
     val completedTitleId: String? = null,
+    val completedGameName: String? = null,
     val completedExportDir: String? = null,
     val errorSummary: String? = null,
     val runtimeWarning: String? = null,

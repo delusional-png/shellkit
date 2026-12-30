@@ -112,6 +112,7 @@ fun AnimatedPipelineDeck(
                 CompletedKitCard(
                     fileName = profileName,
                     titleId = state.completedTitleId,
+                    gameName = state.completedGameName,
                     exportDir = state.completedExportDir,
                     runtimeWarning = state.runtimeWarning,
                     onShare = { onShareCompletedPnk(profileName) },
@@ -164,6 +165,7 @@ fun AnimatedPipelineDeck(
 private fun CompletedKitCard(
     fileName: String,
     titleId: String?,
+    gameName: String? = null,
     exportDir: String?,
     runtimeWarning: String? = null,
     onShare: () -> Unit,
@@ -201,7 +203,9 @@ private fun CompletedKitCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (BuildConfig.PNK_ONLY) {
-                    "Profile ready for ${titleId ?: fileName.substringBefore("-")}. Tap Save / Export PNK below, or manage all new & earlier profiles in the PNK tab."
+                    val tidLabel = titleId ?: fileName.substringBefore("-")
+                    val gameLabel = if (!gameName.isNullOrBlank()) "$gameName ($tidLabel)" else tidLabel
+                    "Profile ready for $gameLabel. Tap Save / Export PNK below, or manage all new & earlier profiles in the PNK tab."
                 } else if (!exportDir.isNullOrBlank()) {
                     "$fileName saved. Flat TSVs exported to $exportDir"
                 } else {

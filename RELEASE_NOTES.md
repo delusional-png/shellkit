@@ -1,3 +1,13 @@
+### ShellKit PNK (`v0.1.33-beta-pnk`) — What's New
+- **Fixed stale update NSP carrying over when switching games:**
+  - Picking a new Base NSP (or tapping **Next Game**) now automatically clears any previously selected Update NSP so an update from an earlier game can never stay attached by mistake.
+- **Show game title on the Ready card:**
+  - The **Verified Game Profile Ready** card now displays the game's actual title next to its Title ID (for example, `Game Name (0100...)`) so you can verify the exact game before exporting.
+- **Includes the `v0.1.32-beta-pnk` native ARM64 Oodle LZNA & BitKnit fix (*Mortal Kombat 11*).**
+- **What to watch out for:**
+  - **Double-check the game title** on the green Ready card before saving/importing a `.pnk` if you have multiple games or seasons in the same folder.
+  - ***Mortal Kombat 11* / UE3 `.xxx`:** Native LZNA & BitKnit decompression is now active; if a UE3 `.xxx` title still reports 0 shaders after decompression, tap **Save Log (`.txt`)** and share it so we can check its decoded shader wrapper.
+
 ### ShellKit PNK (`v0.1.32-beta-pnk`) — What's New
 - **Added native ARM64 Oodle LZNA & BitKnit decompression (*Mortal Kombat 11*):**
   - Compiled `ooz`'s `lzna.cpp` and `bitknit.cpp` directly into `libunoodle.so` (`ooz-arm64-neon-shellkit-1.2+lzna+bitknit+yaz0`) with full ARM64 NEON intrinsics, replacing the previous stubbed-out LZNA/BitKnit hooks that caused *Mortal Kombat 11* `.xxx` chunks (`27 → 272`, `740 → 1783`) to fail decompression.

@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             persistReadGrant(uri)
             baseDump = resolveDump(uri)
+            updateDump = null
             verifiedDumpKey = null
             cachedVerifiedReport = null
             lastBuiltDumpKey = null
@@ -2146,6 +2147,7 @@ class MainActivity : ComponentActivity() {
                 steps = steps.toList(),
                 completedPnkName = pnkFileName,
                 completedTitleId = resolvedTitleId,
+                completedGameName = survey.gameName,
                 completedExportDir = flatProfileDir.absolutePath,
                 runtimeWarning = glslcNotice,
             )
