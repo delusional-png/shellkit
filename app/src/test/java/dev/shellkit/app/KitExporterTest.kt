@@ -365,4 +365,19 @@ class KitExporterTest {
             }
         }
     }
+
+    @Test
+    fun exportPnkV1Kit_preservesCore017TuneTsvWhenPresent() {
+        val profileDir = createSampleProfileDir("010044500CF8E00A")
+        File(profileDir, "tune.tsv").writeText("build\tshadow_range\tcascades\n00112233445566778899aabbccddeeff\t100\t2\n", Charsets.UTF_8)
+        val outDir = tmp.newFolder("out_pnk_tune")
+        val pnk = KitExporter.exportPnkV1Kit(profileDir = profileDir, outputDir = outDir)
+        assertTrue(KitExporter.verifyPnkV1Kit(pnk.outputFile).ok)
+        ZipFile(pnk.outputFile).use { zf ->
+            val entry = zf.getEntry("profile/tune.tsv")
+            assertTrue("profile/tune.tsv must be preserved for core-0.1.7+", entry != null)
+            val text = zf.getInputStream(entry).bufferedReader().readText()
+            assertTrue(text.contains("shadow_range"))
+        }
+    }
 }

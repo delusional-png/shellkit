@@ -1,3 +1,13 @@
+### ShellKit PNK (`v0.1.26-beta-pnk`) — What's New
+- **Opt-in Frame Rate Options (`Game owned` / `Up to 60 fps` / `Up to 90 fps` / `Up to 120 fps`):**
+  - Added a **Frame Rate Options** selector in the **PNK** tab before exporting a `.pnk` kit.
+  - **`Game owned`** stays the safe default (leaving `game.tsv` untouched so games whose logic is tied to frame count never speed up or slow down).
+  - Choosing **Up to 60 / 90 / 120 fps** writes the safe present-paced keys (`fps_limit_present 1`, `fps_limit_max`, `fps_owned_default 1`) so both main Peanuts Native and Peanuts Native Stray unlock `Game owned` + `60 / 45 / 40 / 30 / 20` (and `90 / 120` on high-Hz displays) for delta-time games like *Little Kitty, Big City*.
+- **Peanuts Native `core-0.1.7` `.pnk` compatibility:**
+  - Automatically preserves optional per-build `tune.tsv` / `pnk_tune.tsv` tables as `profile/tune.tsv` inside exported `.pnk` v1 kits while remaining fully compatible with older Peanuts Native builds.
+- **Clearer PNK UI labels:**
+  - Updated the main action button and pipeline headings in ShellKit PNK to **`Build PNK Kit`**, **`PNK Kit Pipeline`**, **`Validate PNK Kit`**, and **`Build & Save PNK Kit`**.
+
 ### ShellKit PNK (`v0.1.25-beta-pnk`) — What's New
 - **Added GameMaker Studio 2 / OpenGL ES & Vulkan (`no NVN shaders`) profile support:**
   - Switch GameMaker Studio 2 games (such as *Star of Providence* `010077001CCE8000` and *Well Dweller*) render through OpenGL ES (EGL) and compile GLSL shaders at runtime instead of shipping precompiled NVN shader binaries.

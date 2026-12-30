@@ -1120,7 +1120,10 @@ private fun BuildScreen(
                     ) {
                         Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Extract Profile", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (BuildConfig.PNK_ONLY) "Build PNK Kit" else "Extract Profile",
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
                 }
@@ -1129,7 +1132,7 @@ private fun BuildScreen(
 
         item {
             Text(
-                text = "Profile Extraction Pipeline",
+                text = if (BuildConfig.PNK_ONLY) "PNK Kit Pipeline" else "Profile Extraction Pipeline",
                 style = MaterialTheme.typography.titleSmall,
                 color = cs.onSurfaceVariant,
             )

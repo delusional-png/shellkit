@@ -576,6 +576,11 @@ object KitExporter {
         if (smokeFile.isFile) {
             payloadEntries["profile/smoke.tsv"] = normalizeLf(smokeFile.readBytes())
         }
+        val tuneFile = File(profileDir, "tune.tsv").takeIf { it.isFile }
+            ?: File(profileDir, "pnk_tune.tsv").takeIf { it.isFile }
+        if (tuneFile != null && tuneFile.length() > 0L) {
+            payloadEntries["profile/tune.tsv"] = normalizeLf(tuneFile.readBytes())
+        }
 
         var shaderCount = 0
         profileDir.listFiles()?.sortedBy { it.name }?.forEach { f ->
