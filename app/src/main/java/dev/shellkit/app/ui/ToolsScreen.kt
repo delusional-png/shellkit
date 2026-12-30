@@ -1,7 +1,6 @@
 package dev.shellkit.app.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,18 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
@@ -34,43 +29,24 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.shellkit.app.BuildConfig
 import dev.shellkit.app.data.PlaytestLogSummary
 import dev.shellkit.app.data.PrewarmKeysInfo
 import dev.shellkit.app.data.ProfileInspectReport
 import dev.shellkit.app.data.SupportReporter
 import dev.shellkit.app.data.UpstreamSearchResult
-import dev.shellkit.app.data.formatBytes
-import dev.shellkit.app.engine.DiscoveredProfile
-import dev.shellkit.app.engine.ExportedKitItem
-import dev.shellkit.app.engine.KitExportOptions
-import dev.shellkit.app.engine.KitFormat
-import dev.shellkit.app.engine.KitFpsCapMode
-import dev.shellkit.app.engine.KitVerifyReport
-import dev.shellkit.app.engine.ProfileBinTarget
-import dev.shellkit.app.ui.theme.shellKitErrorAccent
 import dev.shellkit.app.ui.theme.shellKitSuccessColor
 
 @Composable
@@ -93,38 +69,9 @@ fun ToolsScreen(
     onOpenGameIssueReport: () -> Unit,
     onShareDebugLogs: () -> Unit,
     onCopyAiFixPrompt: () -> Unit = {},
-    legacyProfiles: List<DiscoveredProfile> = emptyList(),
-    legacyExportedKits: List<ExportedKitItem> = emptyList(),
-    legacyBusy: Boolean = false,
-    legacyResultMessage: String? = null,
-    legacyVerifyReport: KitVerifyReport? = null,
-    legacyFpsCapMode: KitFpsCapMode = KitFpsCapMode.GAME_OWNED,
-    onSelectLegacyFpsCapMode: (KitFpsCapMode) -> Unit = {},
-    onExportLegacyBuildKit: (DiscoveredProfile, KitExportOptions) -> Unit = { _, _ -> },
-    onConvertPnkFileToLegacyBuildKit: (KitExportOptions) -> Unit = {},
-    onConvertExportedPnkToLegacyBuildKit: (ExportedKitItem, KitExportOptions) -> Unit = { _, _ -> },
-    onVerifyLegacyKit: (ExportedKitItem) -> Unit = {},
-    onShareLegacyKit: (ExportedKitItem) -> Unit = {},
-    onDeleteLegacyKit: (ExportedKitItem) -> Unit = {},
-    onDismissLegacyVerifyReport: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val okColor = shellKitSuccessColor()
-    val errColor = shellKitErrorAccent()
-    var legacyExpanded by rememberSaveable { mutableStateOf(false) }
-    var legacySelectedTitleId by rememberSaveable { mutableStateOf(legacyProfiles.firstOrNull()?.titleId) }
-    var legacyIndexCols by rememberSaveable { mutableIntStateOf(54) }
-    var legacyProfileTarget by rememberSaveable { mutableStateOf(ProfileBinTarget.PEANUTS_0_2_2_1) }
-    val legacySelectedProfile = legacyProfiles.firstOrNull { it.titleId == legacySelectedTitleId }
-        ?: legacyProfiles.firstOrNull()
-    val legacyOptions = KitExportOptions(
-        kitVersion = "1.0.0",
-        sourceLabel = "ShellKit legacy 0.2.2 unsigned build kit",
-        engineOverride = "auto",
-        indexColumnCount = legacyIndexCols,
-        profileBinTarget = legacyProfileTarget,
-        fpsCapMode = legacyFpsCapMode,
-    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -490,340 +437,6 @@ fun ToolsScreen(
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Share Logs")
-                    }
-                }
-            }
-        }
-
-        // 6. Legacy Build Kits (Peanuts Native 0.2.2) — PNK flavor only, collapsed by default
-        if (BuildConfig.PNK_ONLY) {
-            item {
-                val legacyBuildKits = legacyExportedKits.filter { it.format == KitFormat.BUILD_KIT }
-                val savedPnkKits = legacyExportedKits.filter { it.format == KitFormat.PNK_V1 }
-                Surface(
-                    color = cs.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Inventory2,
-                                    contentDescription = null,
-                                    tint = cs.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "Legacy Build Kits (0.2.2)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = cs.onSurface,
-                                    )
-                                    Text(
-                                        text = "Only for users still on Peanuts Native 0.2.2",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            TextButton(onClick = { legacyExpanded = !legacyExpanded }) {
-                                Text(if (legacyExpanded) "Hide" else "Show")
-                            }
-                        }
-
-                        if (legacyExpanded) {
-                            if (legacyBusy) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-                            if (!legacyResultMessage.isNullOrBlank()) {
-                                Text(
-                                    text = legacyResultMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.primary,
-                                )
-                            }
-                            if (legacyVerifyReport != null && legacyVerifyReport.format == KitFormat.BUILD_KIT) {
-                                Surface(
-                                    color = (if (legacyVerifyReport.ok) okColor else errColor).copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = if (legacyVerifyReport.ok) "Build Kit Verified" else "Verification Failed",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (legacyVerifyReport.ok) okColor else errColor,
-                                            )
-                                            TextButton(onClick = onDismissLegacyVerifyReport) {
-                                                Text("Dismiss")
-                                            }
-                                        }
-                                        Text(
-                                            text = legacyVerifyReport.summary,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = cs.onSurface,
-                                        )
-                                        legacyVerifyReport.errors.forEach { err ->
-                                            Text("• $err", style = MaterialTheme.typography.bodySmall, color = errColor)
-                                        }
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = "Build Kit target (match your Peanuts Native 0.2.2 build)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onSurfaceVariant,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                            ) {
-                                FilterChip(
-                                    selected = legacyIndexCols == 54,
-                                    onClick = { legacyIndexCols = 54 },
-                                    label = { Text("54 cols (0.2.x)") },
-                                )
-                                FilterChip(
-                                    selected = legacyIndexCols == 57,
-                                    onClick = { legacyIndexCols = 57 },
-                                    label = { Text("57 cols (dev)") },
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                            ) {
-                                ProfileBinTarget.entries.forEach { target ->
-                                    FilterChip(
-                                        selected = legacyProfileTarget == target,
-                                        onClick = { legacyProfileTarget = target },
-                                        label = { Text(target.label) },
-                                    )
-                                }
-                            }
-
-                            Text(
-                                text = "Frame Rate Options",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onSurfaceVariant,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                            ) {
-                                KitFpsCapMode.entries.forEach { mode ->
-                                    FilterChip(
-                                        selected = legacyFpsCapMode == mode,
-                                        onClick = { onSelectLegacyFpsCapMode(mode) },
-                                        label = { Text(mode.chipLabel, maxLines = 1) },
-                                    )
-                                }
-                            }
-                            Text(
-                                text = legacyFpsCapMode.note,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
-                            )
-
-                            Text(
-                                text = "Create Legacy Build Kit (.zip) from extracted profile",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = cs.onSurface,
-                            )
-                            if (legacyProfiles.isEmpty()) {
-                                Text(
-                                    text = "No extracted profiles found yet. Extract a game first, or convert an existing .pnk file below.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant,
-                                )
-                            } else {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                ) {
-                                    legacyProfiles.forEach { p ->
-                                        FilterChip(
-                                            selected = p.titleId == legacySelectedProfile?.titleId,
-                                            onClick = { legacySelectedTitleId = p.titleId },
-                                            label = {
-                                                Text(
-                                                    p.name.ifBlank { p.titleId },
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            },
-                                        )
-                                    }
-                                }
-                                Button(
-                                    onClick = {
-                                        legacySelectedProfile?.let { onExportLegacyBuildKit(it, legacyOptions) }
-                                    },
-                                    enabled = !legacyBusy && legacySelectedProfile != null,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = cs.primary,
-                                        contentColor = cs.onPrimary,
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                ) {
-                                    Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Create Legacy Build Kit (.zip)", fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-
-                            Text(
-                                text = "Convert .pnk / Completed .pnk to Legacy Build Kit (.zip)",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = cs.onSurface,
-                            )
-                            OutlinedButton(
-                                onClick = { onConvertPnkFileToLegacyBuildKit(legacyOptions) },
-                                enabled = !legacyBusy,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                            ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Pick .pnk File to Convert", fontWeight = FontWeight.SemiBold)
-                            }
-
-                            if (savedPnkKits.isNotEmpty()) {
-                                Text(
-                                    text = "Or convert a saved PNK kit:",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant,
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                ) {
-                                    savedPnkKits.forEach { pnkItem ->
-                                        OutlinedButton(
-                                            onClick = { onConvertExportedPnkToLegacyBuildKit(pnkItem, legacyOptions) },
-                                            enabled = !legacyBusy,
-                                            shape = RoundedCornerShape(10.dp),
-                                        ) {
-                                            Text(
-                                                pnkItem.file.name,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = "Import in Peanuts Native 0.2.2: Settings › App › Build kits › Allow unsigned build kits › Use a kit file… (saved in Download/ShellKit_Kits/build-kits/).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
-                            )
-
-                            if (legacyBuildKits.isNotEmpty()) {
-                                Text(
-                                    text = "Exported Legacy Build Kits (${legacyBuildKits.size})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cs.onSurface,
-                                )
-                                legacyBuildKits.forEach { item ->
-                                    Surface(
-                                        color = cs.surfaceVariant.copy(alpha = 0.4f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = item.file.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = cs.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = "${item.titleId} · ${formatBytes(item.sizeBytes)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = cs.onSurfaceVariant,
-                                            )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                OutlinedButton(
-                                                    onClick = { onVerifyLegacyKit(item) },
-                                                    enabled = !legacyBusy,
-                                                    modifier = Modifier.weight(1f),
-                                                    shape = RoundedCornerShape(10.dp),
-                                                ) {
-                                                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text("Verify")
-                                                }
-                                                Button(
-                                                    onClick = { onShareLegacyKit(item) },
-                                                    enabled = !legacyBusy,
-                                                    modifier = Modifier.weight(1f),
-                                                    shape = RoundedCornerShape(10.dp),
-                                                ) {
-                                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text("Share")
-                                                }
-                                                IconButton(
-                                                    onClick = { onDeleteLegacyKit(item) },
-                                                    enabled = !legacyBusy,
-                                                ) {
-                                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }

@@ -1,3 +1,8 @@
+### ShellKit PNK (`v0.1.29-beta-pnk`) — What's New
+- **Moved Legacy Build Kits (Peanuts Native 0.2.2) to the bottom of the PNK tab:**
+  - The collapsed **Legacy Build Kits (0.2.2)** card is now at the very bottom of the **PNK** tab (tap **Show** to expand) so it's reachable in ShellKit PNK while staying completely out of the way on the main Extract screen.
+  - Supports target index width (`54 cols (0.2.x)` / `57 cols (dev)`), `profile.bin` schema (`0.2.2.1 (stable)` / `0.2.3 / dev`), **Frame Rate Options** (`Game owned` / `Up to 60 / 90 / 120 fps`), creating unsigned Build Kits (`.zip`) from extracted profiles, and converting any `.pnk` / completed `.pnk` kit.
+
 ### ShellKit PNK (`v0.1.28-beta-pnk`) — What's New
 - **Legacy Build Kits (Peanuts Native 0.2.2) in Tools:**
   - Added a collapsed-by-default **Legacy Build Kits (0.2.2)** card at the bottom of the **Tools** tab so it stays out of the way of normal users on the main screen and PNK tab.
