@@ -498,7 +498,7 @@ fun ToolsScreen(
         // 6. Legacy Build Kits (Peanuts Native 0.2.2) — PNK flavor only, collapsed by default
         if (BuildConfig.PNK_ONLY) {
             item {
-                val legacyBuildKits = legacyExportedKits.filter { it.format == KitFormat.BUILD_KIT_ZIP }
+                val legacyBuildKits = legacyExportedKits.filter { it.format == KitFormat.BUILD_KIT }
                 val savedPnkKits = legacyExportedKits.filter { it.format == KitFormat.PNK_V1 }
                 Surface(
                     color = cs.surface,
@@ -556,7 +556,7 @@ fun ToolsScreen(
                                     color = cs.primary,
                                 )
                             }
-                            if (legacyVerifyReport != null && legacyVerifyReport.format == KitFormat.BUILD_KIT_ZIP) {
+                            if (legacyVerifyReport != null && legacyVerifyReport.format == KitFormat.BUILD_KIT) {
                                 Surface(
                                     color = (if (legacyVerifyReport.ok) okColor else errColor).copy(alpha = 0.12f),
                                     shape = RoundedCornerShape(10.dp),

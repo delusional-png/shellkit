@@ -1,3 +1,10 @@
+### ShellKit PNK (`v0.1.28-beta-pnk`) — What's New
+- **Legacy Build Kits (Peanuts Native 0.2.2) in Tools:**
+  - Added a collapsed-by-default **Legacy Build Kits (0.2.2)** card at the bottom of the **Tools** tab so it stays out of the way of normal users on the main screen and PNK tab.
+  - Users still on Peanuts Native 0.2.2 can choose target index width (`54 cols (0.2.x)` / `57 cols (dev)`), `profile.bin` schema (`0.2.2.1 (stable)` / `0.2.3 / dev`), and **Frame Rate Options** (`Game owned` / `Up to 60 / 90 / 120 fps`), then create unsigned Build Kits (`.zip`) from extracted profiles or convert any `.pnk` / completed `.pnk` kit into a Build Kit.
+- **Frozenbyte `.fbq` v2/v3 shader extraction:**
+  - Added native Frozenbyte `.fbq` shader archive support (e.g. *Trine 3*) to the shader extraction pipeline.
+
 ### ShellKit PNK (`v0.1.26-beta-pnk`) — What's New
 - **Opt-in Frame Rate Options (`Game owned` / `Up to 60 fps` / `Up to 90 fps` / `Up to 120 fps`):**
   - Added a **Frame Rate Options** selector in the **PNK** tab before exporting a `.pnk` kit.
