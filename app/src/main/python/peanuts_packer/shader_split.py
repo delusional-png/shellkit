@@ -3323,17 +3323,17 @@ def ue3_shaders(d, label):
         n = struct.unpack_from('<I', d, c + 0x704)[0]
         if n < 0x40: continue
         ctl = code = None
-        # Layout A (Batman: Arkham Knight): code area immediately before control section
+        # 1. Strict Layout A (Batman: Arkham Knight): explicit (code_len, ctl_len) header before code area
         a = c - n
         if a >= 12 and d[a:a + 4] in (GFX_MAGIC, CS_MAGIC):
             nctl = next((lc for k in (4, 8) if a - k - 4 >= 0 for ln, lc in [struct.unpack_from('<II', d, a - k - 4)] if ln == n and 0x760 <= lc <= 0x1000), None)
-            if nctl is None:
-                lc = struct.unpack_from('<I', d, c + 0x20)[0]
-                if 0x760 <= lc <= 0x4000 and c + lc <= len(d):
-                    nctl = lc
             if nctl is not None and c + nctl <= len(d):
-                ctl, code = d[c:c + nctl], d[a:c]
-        # Layout B (Mortal Kombat 11 / NetherRealm UE3): control section immediately before code area
+                cand_ctl, cand_code = d[c:c + nctl], d[a:c]
+                if record_problem(cand_ctl, cand_code) is None:
+                    ctl, code = cand_ctl, cand_code
+        # 2. Layout B (Mortal Kombat 11 / NetherRealm UE3): control section immediately before code area
+        #    Checked before loose Layout A fallback so adjacent [ctl][code][ctl][code] records cannot
+        #    steal an earlier shader's code area or slice across a neighboring CTL_MAGIC header.
         if ctl is None:
             cands = [struct.unpack_from('<I', d, c + 0x20)[0]]
             if c >= 4:
@@ -3341,8 +3341,17 @@ def ue3_shaders(d, label):
             for lc in cands:
                 a2 = c + lc
                 if 0x760 <= lc <= 0x100000 and a2 + n <= len(d) and d[a2:a2 + 4] in (GFX_MAGIC, CS_MAGIC):
-                    ctl, code = d[c:c + lc], d[a2:a2 + n]
-                    break
+                    cand_ctl, cand_code = d[c:c + lc], d[a2:a2 + n]
+                    if record_problem(cand_ctl, cand_code) is None:
+                        ctl, code = cand_ctl, cand_code
+                        break
+        # 3. Loose Layout A fallback: code-before-control without explicit (code_len, ctl_len) header
+        if ctl is None and a >= 0 and d[a:a + 4] in (GFX_MAGIC, CS_MAGIC):
+            lc = struct.unpack_from('<I', d, c + 0x20)[0]
+            if 0x760 <= lc <= 0x4000 and c + lc <= len(d):
+                cand_ctl, cand_code = d[c:c + lc], d[a:c]
+                if record_problem(cand_ctl, cand_code) is None:
+                    ctl, code = cand_ctl, cand_code
         if ctl is None or code is None: continue
         st = 'cs' if code[:4] == CS_MAGIC else sph_stage(code)
         why = check(label, st, ctl, code) if st else 'no stage in the code area header'

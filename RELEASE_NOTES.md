@@ -1,3 +1,9 @@
+### ShellKit PNK (`v0.1.35-beta-pnk`) — What's New
+- **Fixed *Mortal Kombat 11* final shader-save crash (`the control magic appears in the code area`):**
+  - `ue3_shaders()` now checks **control-before-code** (MK11 / NetherRealm UE3) before the loose code-before-control fallback, preventing adjacent shader records from stealing a neighbor's code area or slicing across a neighboring control header.
+  - Validates `record_problem(ctl, code) is None` before accepting any UE3 shader record so a bad/overlapping record can never abort saving the rest of the shaders.
+- **Note for building *Mortal Kombat 11* `.pnk` profiles:** Pair with **Peanuts PNK Maker v0.1.15+** for the matching fix.
+
 ### ShellKit PNK (`v0.1.34-beta-pnk`) — What's New
 - **Fixed *Mortal Kombat 11* & NetherRealm UE3 shader extraction (6,200+ shaders verified):**
   - `ue3_body()` now skips small unsupported Oodle `0x02` header/import chunks inside 64-bit UE3 `.xxx` packages instead of aborting before decoding the Oodle Kraken `ShaderCache` chunks.
