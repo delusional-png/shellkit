@@ -48,12 +48,13 @@ object PnkPacker {
     private const val DEFAULT_MEM_USED_BYTES = 0x4000000L // 64 MiB Horizon default
     private const val MAX_MEM_USED_BYTES = 0x20000000L // 512 MiB sanity cap
     private const val MEM_USED_ALIGN_BYTES = 0x200000L // 2 MiB Switch heap granularity
+    private const val MEM_USED_CUSHION_BYTES = 0x800000L // 8 MiB headroom for rewriter patch areas + stacks
     private val BUILD_HEX_RE = Regex("^[0-9A-Fa-f]{16,64}$")
 
     private fun resolveMemUsedBytes(exefsTotalMemoryBytes: Long?): Long {
         if (exefsTotalMemoryBytes == null || exefsTotalMemoryBytes <= 0L) return DEFAULT_MEM_USED_BYTES
         val alignedWithCushion =
-            ((exefsTotalMemoryBytes + MEM_USED_ALIGN_BYTES - 1L) and -(MEM_USED_ALIGN_BYTES)) + MEM_USED_ALIGN_BYTES
+            ((exefsTotalMemoryBytes + MEM_USED_ALIGN_BYTES - 1L) and -(MEM_USED_ALIGN_BYTES)) + MEM_USED_CUSHION_BYTES
         return alignedWithCushion.coerceIn(DEFAULT_MEM_USED_BYTES, MAX_MEM_USED_BYTES)
     }
 

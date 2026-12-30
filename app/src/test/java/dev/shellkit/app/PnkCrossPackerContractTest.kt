@@ -62,10 +62,10 @@ class PnkCrossPackerContractTest {
         assertEquals("0100F6C00641C000", report.titleId)
         assertEquals(2, report.shaderRowCount)
 
-        // Verify auto-sized mem_used is written for >64 MiB games
+        // Verify auto-sized mem_used is written for >64 MiB games (66 MiB + 8 MiB cushion = 74 MiB = 0x4A00000)
         ZipFile(out).use { zf ->
             val gameTsv = zf.getInputStream(zf.getEntry("profile/game.tsv")).bufferedReader().readText()
-            assertTrue("Expected mem_used override in game.tsv", gameTsv.contains("mem_used\t0x4400000"))
+            assertTrue("Expected mem_used override in game.tsv", gameTsv.contains("mem_used\t0x4A00000"))
         }
     }
 

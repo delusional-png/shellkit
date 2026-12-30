@@ -4,6 +4,8 @@
   - Added a one-tap **Save Log (`.txt`)** download button next to Share in the top bar that saves directly to **`Downloads/ShellKit_Logs/`** on Android 9–17 (works even on stock Android / Pixel phones without a third-party file manager).
 - **Added 64-bit UE3 `.xxx` chunk decompression (*Mortal Kombat 11* / NetherRealm UE3):**
   - `ue3_body()` now decodes 64-bit UE3 compressed chunk headers (`u64` tag + `u64` block/compressed/uncompressed sizes) used by *Mortal Kombat 11* (`*_shaders.xxx`) and similar UE3 titles, with expanded NVN control-length and `GLSLC`/`BNSH` fallbacks on decompressed `.xxx` packages.
+- **Improved `mem_used` headroom for large multi-module games:**
+  - Auto-sized `mem_used` in generated `.pnk` kits now adds an 8 MiB cushion over ExeFS mapped module sizes to prevent `SetHeapSize > app pool` boot crashes on large 3-module games.
 
 ### ShellKit PNK (`v0.1.29-beta-pnk`) — What's New
 - **Moved Legacy Build Kits (Peanuts Native 0.2.2) to the bottom of the PNK tab:**

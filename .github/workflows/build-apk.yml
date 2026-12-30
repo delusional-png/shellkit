@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,6 +38,7 @@ jobs:
             app/src/main/python/peanuts_packer/formats/*.py
           python3 app/src/test/python/test_runner_contract.py
           python3 app/src/test/python/test_cpck_zip.py
+          python3 app/src/test/python/test_ue3_64bit.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -84,7 +85,13 @@ jobs:
 
       - name: Run PNK unit tests only (main / PR)
         if: steps.flavors.outputs.build_apk != 'true'
-        run: gradle testPnkDebugUnitTest --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            gradle testPnkDebugUnitTest --no-daemon && break
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "Gradle attempt $attempt failed (transient Maven/network error?); retrying in 15s..."
+            sleep 15
+          done
 
       - name: Run PNK unit tests and assemble signed PNK release APK (tag / manual)
         if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full != 'true'
@@ -93,7 +100,13 @@ jobs:
           SHELLKIT_KEYSTORE_PASS: ${{ secrets.SHELLKIT_KEYSTORE_PASS }}
           SHELLKIT_KEY_ALIAS: ${{ secrets.SHELLKIT_KEY_ALIAS }}
           SHELLKIT_KEY_PASS: ${{ secrets.SHELLKIT_KEY_PASS }}
-        run: gradle testPnkDebugUnitTest assemblePnkRelease --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            gradle testPnkDebugUnitTest assemblePnkRelease --no-daemon && break
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "Gradle attempt $attempt failed (transient Maven/network error?); retrying in 15s..."
+            sleep 15
+          done
 
       - name: Run Full + PNK unit tests and assemble signed release APKs (Full + PNK)
         if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full == 'true'
@@ -102,11 +115,23 @@ jobs:
           SHELLKIT_KEYSTORE_PASS: ${{ secrets.SHELLKIT_KEYSTORE_PASS }}
           SHELLKIT_KEY_ALIAS: ${{ secrets.SHELLKIT_KEY_ALIAS }}
           SHELLKIT_KEY_PASS: ${{ secrets.SHELLKIT_KEY_PASS }}
-        run: gradle testFullDebugUnitTest testPnkDebugUnitTest assembleFullRelease assemblePnkRelease --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            gradle testFullDebugUnitTest testPnkDebugUnitTest assembleFullRelease assemblePnkRelease --no-daemon && break
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "Gradle attempt $attempt failed (transient Maven/network error?); retrying in 15s..."
+            sleep 15
+          done
 
       - name: Run PNK unit tests and assemble PNK debug APK (manual without keystore)
         if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore != 'true'
-        run: gradle testPnkDebugUnitTest assemblePnkDebug --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            gradle testPnkDebugUnitTest assemblePnkDebug --no-daemon && break
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "Gradle attempt $attempt failed (transient Maven/network error?); retrying in 15s..."
+            sleep 15
+          done
 
       - name: Upload signed Full release APK
         if: steps.flavors.outputs.build_apk == 'true' && steps.keystore.outputs.has_keystore == 'true' && steps.flavors.outputs.build_full == 'true'
