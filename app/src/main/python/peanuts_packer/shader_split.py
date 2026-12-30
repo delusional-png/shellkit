@@ -3320,15 +3320,30 @@ def ue3_shaders(d, label):
     for m in re.finditer(re.escape(CTL_MAGIC), d):
         c = m.start()
         if c + 0x708 > len(d): continue
-        n = struct.unpack_from('<I', d, c + 0x704)[0]; a = c - n
-        if a < 12 or d[a:a + 4] not in (GFX_MAGIC, CS_MAGIC): continue
-        nctl = next((lc for k in (4, 8) if a - k - 4 >= 0 for ln, lc in [struct.unpack_from('<II', d, a - k - 4)] if ln == n and 0x760 <= lc <= 0x1000), None)
-        if nctl is None:
-            lc = struct.unpack_from('<I', d, c + 0x20)[0]
-            if 0x760 <= lc <= 0x4000 and c + lc <= len(d):
-                nctl = lc
-        if nctl is None or c + nctl > len(d): continue
-        ctl, code = d[c:c + nctl], d[a:c]
+        n = struct.unpack_from('<I', d, c + 0x704)[0]
+        if n < 0x40: continue
+        ctl = code = None
+        # Layout A (Batman: Arkham Knight): code area immediately before control section
+        a = c - n
+        if a >= 12 and d[a:a + 4] in (GFX_MAGIC, CS_MAGIC):
+            nctl = next((lc for k in (4, 8) if a - k - 4 >= 0 for ln, lc in [struct.unpack_from('<II', d, a - k - 4)] if ln == n and 0x760 <= lc <= 0x1000), None)
+            if nctl is None:
+                lc = struct.unpack_from('<I', d, c + 0x20)[0]
+                if 0x760 <= lc <= 0x4000 and c + lc <= len(d):
+                    nctl = lc
+            if nctl is not None and c + nctl <= len(d):
+                ctl, code = d[c:c + nctl], d[a:c]
+        # Layout B (Mortal Kombat 11 / NetherRealm UE3): control section immediately before code area
+        if ctl is None:
+            cands = [struct.unpack_from('<I', d, c + 0x20)[0]]
+            if c >= 4:
+                cands.append(struct.unpack_from('<I', d, c - 4)[0])
+            for lc in cands:
+                a2 = c + lc
+                if 0x760 <= lc <= 0x100000 and a2 + n <= len(d) and d[a2:a2 + 4] in (GFX_MAGIC, CS_MAGIC):
+                    ctl, code = d[c:c + lc], d[a2:a2 + n]
+                    break
+        if ctl is None or code is None: continue
         st = 'cs' if code[:4] == CS_MAGIC else sph_stage(code)
         why = check(label, st, ctl, code) if st else 'no stage in the code area header'
         if why: red(f'{label}: shader record at {c:#x} ({st}): {why}')
