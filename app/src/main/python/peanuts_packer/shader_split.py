@@ -3202,6 +3202,8 @@ def ue3_body(d, label):
     if i < 0: return d
     out = [] if whole else [d[:i]]
     decoded_chunks = 0
+    decoded_blocks = 0
+    first_chunk64_err = None
     while i < len(d):
         if d[i:i + 4] != UE3_TAG:
             if not any(d[i:]): break   # BioShock Infinite: 32 KB zero padding after the last chunk
@@ -3217,7 +3219,20 @@ def ue3_body(d, label):
             for k in range(nb):
                 c, u = struct.unpack_from('<QQ', d, i + 32 + 16 * k)
                 blk = span(d, o, c, f'{label} chunk64 at {i:#x} block {k}')
-                out.append(blk if c == u else _ue3_block_decode(blk, u)); o += c
+                if c == u:
+                    out.append(blk)
+                    decoded_blocks += 1
+                else:
+                    try:
+                        out.append(_ue3_block_decode(blk, u))
+                        decoded_blocks += 1
+                    except (SystemExit, Exception) as e:
+                        # NetherRealm / MK11 stores the tiny name/import table chunk with Oodle codec 0x02
+                        # (not Kraken/Mermaid/Leviathan/LZNA/BitKnit), while shader cache chunks use 0x8c 0x06
+                        # (Kraken). Skip the unsupported block and keep decoding the remaining shader chunks.
+                        if first_chunk64_err is None:
+                            first_chunk64_err = e
+                o += c
             decoded_chunks += 1
             i = o
             continue
@@ -3230,7 +3245,10 @@ def ue3_body(d, label):
             blk = span(d, o, c, f'{label} chunk at {i:#x} block {k}')
             out.append(blk if c == u else _ue3_block_decode(blk, u)); o += c
         decoded_chunks += 1
+        decoded_blocks += 1
         i = o
+    if decoded_blocks == 0 and first_chunk64_err is not None:
+        raise first_chunk64_err
     return b''.join(out)
 
 DNBC_MAGIC = b'DNBC'
