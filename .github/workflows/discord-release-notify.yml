@@ -97,7 +97,13 @@ jobs:
           if published_at:
               embed["timestamp"] = published_at
 
-          msg_body = {"username": "Amethyst", "embeds": [embed]}
+          ping_role_id = "1587700361479589959"
+          msg_body = {
+              "username": "Amethyst",
+              "content": f"<@&{ping_role_id}>",
+              "allowed_mentions": {"roles": [ping_role_id]},
+              "embeds": [embed],
+          }
           if avatar_url:
               msg_body["avatar_url"] = avatar_url
 
