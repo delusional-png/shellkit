@@ -25,9 +25,10 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           AVATAR_URL: "https://cdn.discordapp.com/avatars/1587338301977665558/f8d839a5c64140ac78e7ce15e09ddecc.png?size=256"
+          PING_ROLE_ID: "1587700361479589959"
         run: |
           python3 - << 'EOF'
-          import json, os, urllib.request
+          import json, os, re, urllib.request
 
           repo = os.environ["GITHUB_REPOSITORY"]
           gh_tok = os.environ["GITHUB_TOKEN"]
@@ -35,6 +36,7 @@ jobs:
           if wh_url.endswith("/github"):
               wh_url = wh_url[:-7]
           avatar_url = os.environ.get("AVATAR_URL", "").strip()
+          ping_role_id = os.environ.get("PING_ROLE_ID", "").strip()
 
           def gh_get(path):
               req = urllib.request.Request(
@@ -64,19 +66,23 @@ jobs:
           prerelease = bool(rel.get("prerelease"))
           published_at = rel.get("published_at") or rel.get("created_at")
 
+          # Replace inline `code` pills with clean **bold** (avoid double-bolding)
+          body = re.sub(r"\*\*`([^`\n]+)`\*\*", r"**\1**", body)
+          body = re.sub(r"(?<!`)`([^`\n]+)`(?!`)", r"**\1**", body)
+
           if len(body) > 3700:
               body = body[:3700].rstrip() + f"\n\n… [Read full changelog]({url})"
 
           is_shellkit = repo.lower().endswith("/shellkit")
           project_name = "ShellKit" if is_shellkit else "Peanuts PNK Maker"
-          color = 0x9B59B6 if is_shellkit else 0xF5A623
+          color = 0x38BDF8  # Icy blue matching Amethyst's avatar
 
           assets = rel.get("assets") or []
           if assets:
               dl_lines = []
               for a in assets[:8]:
                   mb = a.get("size", 0) / (1024 * 1024)
-                  dl_lines.append(f"• [{a['name']}]({a['browser_download_url']}) (`{mb:.1f} MB`)")
+                  dl_lines.append(f"• [{a['name']}]({a['browser_download_url']}) ({mb:.1f} MB)")
               dl_value = "\n".join(dl_lines)
           else:
               dl_value = f"[View Release on GitHub]({url})"
@@ -89,21 +95,19 @@ jobs:
               "color": color,
               "fields": [
                   {"name": "Downloads", "value": dl_value[:1024], "inline": False},
-                  {"name": "Tag", "value": f"`{tag_name}`", "inline": True},
-                  {"name": "Channel", "value": "Pre-release" if prerelease else "Stable", "inline": True},
               ],
               "footer": {"text": f"{repo} • Posted by Amethyst"},
           }
           if published_at:
               embed["timestamp"] = published_at
 
-          ping_role_id = "1587700361479589959"
           msg_body = {
               "username": "Amethyst",
-              "content": f"<@&{ping_role_id}>",
-              "allowed_mentions": {"roles": [ping_role_id]},
               "embeds": [embed],
           }
+          if ping_role_id:
+              msg_body["content"] = f"<@&{ping_role_id}>"
+              msg_body["allowed_mentions"] = {"roles": [ping_role_id]}
           if avatar_url:
               msg_body["avatar_url"] = avatar_url
 
