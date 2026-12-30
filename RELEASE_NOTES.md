@@ -1,3 +1,9 @@
+### ShellKit PNK (`v0.1.34-beta-pnk`) — What's New
+- **Fixed *Mortal Kombat 11* & NetherRealm UE3 shader extraction (6,200+ shaders verified):**
+  - `ue3_body()` now skips small unsupported Oodle `0x02` header/import chunks inside 64-bit UE3 `.xxx` packages instead of aborting before decoding the Oodle Kraken `ShaderCache` chunks.
+  - `ue3_shaders()` now supports **control-before-code** NVN shader records alongside the classic code-before-control layout, extracting *Mortal Kombat 11* vertex and pixel shaders cleanly.
+- **Note for building *Mortal Kombat 11* `.pnk` profiles:** Pair with **Peanuts PNK Maker v0.1.14+** so the on-device shader split uses the matching MK11 UE3 layout.
+
 ### ShellKit PNK (`v0.1.33-beta-pnk`) — What's New
 - **Fixed stale update NSP carrying over when switching games:**
   - Picking a new Base NSP (or tapping **Next Game**) now automatically clears any previously selected Update NSP so an update from an earlier game can never stay attached by mistake.
