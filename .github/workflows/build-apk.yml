@@ -217,3 +217,11 @@ jobs:
                 --generate-notes
             fi
           fi
+
+  notify_discord:
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/discord-release-notify.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

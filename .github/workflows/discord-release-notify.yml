@@ -2,7 +2,14 @@ name: Discord Release Notify (Amethyst)
 
 on:
   release:
-    types: [published]
+    types: [published, prereleased]
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to post (blank = latest)"
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       tag:
@@ -15,6 +22,7 @@ permissions:
 
 jobs:
   notify:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || (github.event.action == 'published' && !github.event.release.prerelease) || github.event.action == 'prereleased'
     runs-on: ubuntu-latest
     steps:
       - name: Post release embed as Amethyst
