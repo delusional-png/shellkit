@@ -289,7 +289,7 @@ fun ShellKitApp(
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val visibleNavTabs = remember {
         if (BuildConfig.PNK_ONLY) {
-            AppTab.entries.filter { it != AppTab.TOOLS && it != AppTab.STORAGE }
+            AppTab.entries.filter { it != AppTab.STORAGE }
         } else {
             AppTab.entries.filter { it != AppTab.STORAGE }
         }
@@ -319,7 +319,7 @@ fun ShellKitApp(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = if (BuildConfig.PNK_ONLY) "ShellKit PNK" else "ShellKit",
+                                text = if (BuildConfig.PNK_ONLY) "ShellKit Diag" else "ShellKit",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
