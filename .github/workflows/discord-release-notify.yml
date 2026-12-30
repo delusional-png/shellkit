@@ -19,21 +19,22 @@ jobs:
     steps:
       - name: Post release embed as Amethyst
         env:
-          AMETHYST_BOT_TOKEN: ${{ secrets.AMETHYST_BOT_TOKEN }}
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_EVENT_PATH: ${{ github.event_path }}
           INPUT_TAG: ${{ inputs.tag }}
-          CHANNEL_ID: "1587343565108023336"
+          AVATAR_URL: "https://cdn.discordapp.com/avatars/1587338301977665558/f8d839a5c64140ac78e7ce15e09ddecc.png?size=256"
         run: |
           python3 - << 'EOF'
-          import json, os, urllib.request, urllib.error
+          import json, os, urllib.request
 
           repo = os.environ["GITHUB_REPOSITORY"]
           gh_tok = os.environ["GITHUB_TOKEN"]
-          bot_tok = os.environ["AMETHYST_BOT_TOKEN"].strip()
-          chan_id = os.environ["CHANNEL_ID"]
+          wh_url = os.environ["DISCORD_RELEASES_WEBHOOK"].strip().rstrip("/")
+          if wh_url.endswith("/github"):
+              wh_url = wh_url[:-7]
+          avatar_url = os.environ.get("AVATAR_URL", "").strip()
 
           def gh_get(path):
               req = urllib.request.Request(
@@ -96,35 +97,17 @@ jobs:
           if published_at:
               embed["timestamp"] = published_at
 
-          payload = json.dumps({"embeds": [embed]}).encode("utf-8")
+          msg_body = {"username": "Amethyst", "embeds": [embed]}
+          if avatar_url:
+              msg_body["avatar_url"] = avatar_url
+
           req = urllib.request.Request(
-              f"https://discord.com/api/v10/channels/{chan_id}/messages",
-              data=payload,
-              headers={
-                  "Authorization": "Bot " + bot_tok,
-                  "Content-Type": "application/json",
-                  "User-Agent": "AmethystReleaseBot/1.0",
-              },
+              wh_url + "?wait=true",
+              data=json.dumps(msg_body).encode("utf-8"),
+              headers={"Content-Type": "application/json", "User-Agent": "AmethystReleaseBot/1.0"},
               method="POST",
           )
           with urllib.request.urlopen(req, timeout=20) as r:
               msg = json.loads(r.read().decode("utf-8"))
               print("Posted release message id:", msg["id"])
-
-          # Try crossposting in Announcement channel (best-effort)
-          try:
-              creq = urllib.request.Request(
-                  f"https://discord.com/api/v10/channels/{chan_id}/messages/{msg['id']}/crosspost",
-                  data=b"{}",
-                  headers={
-                      "Authorization": "Bot " + bot_tok,
-                      "Content-Type": "application/json",
-                      "User-Agent": "AmethystReleaseBot/1.0",
-                  },
-                  method="POST",
-              )
-              with urllib.request.urlopen(creq, timeout=15) as cr:
-                  print("Crossposted:", cr.status)
-          except Exception as e:
-              print("Crosspost skipped:", e)
           EOF
