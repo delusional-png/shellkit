@@ -1,3 +1,8 @@
+### ShellKit PNK (`v0.1.32-beta-pnk`) — What's New
+- **Added native ARM64 Oodle LZNA & BitKnit decompression (*Mortal Kombat 11*):**
+  - Compiled `ooz`'s `lzna.cpp` and `bitknit.cpp` directly into `libunoodle.so` (`ooz-arm64-neon-shellkit-1.2+lzna+bitknit+yaz0`) with full ARM64 NEON intrinsics, replacing the previous stubbed-out LZNA/BitKnit hooks that caused *Mortal Kombat 11* `.xxx` chunks (`27 → 272`, `740 → 1783`) to fail decompression.
+  - Verified bit-exact decompression across Kraken, LZNA, and BitKnit on ARM64.
+
 ### ShellKit PNK (`v0.1.31-beta-pnk`) — What's New
 - **Fixed 64-bit UE3 `.xxx` chunk decoding (*Mortal Kombat 11* / NetherRealm UE3):**
   - `ue3_body()` now handles non-zero trailing footers (e.g. `mko\0...`) and inter-chunk gaps cleanly instead of aborting and discarding decompressed chunks, and tightens chunk bounds checks.

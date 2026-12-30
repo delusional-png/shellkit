@@ -27,23 +27,38 @@ static inline void _mm_storeh_pi(__m64 *p, __m128 a) { uint64_t v = vgetq_lane_u
 static inline __m128 _mm_castsi128_ps(__m128i a) { return vreinterpretq_f32_s64(a); }
 
 static inline __m128i _mm_set1_epi8(char c) { return OOZ_M(vdupq_n_u8((uint8_t)c)); }
+static inline __m128i _mm_set1_epi16(short w) { return vreinterpretq_s64_s16(vdupq_n_s16(w)); }
 static inline __m128i _mm_set1_epi32(int i) { return vreinterpretq_s64_s32(vdupq_n_s32(i)); }
+static inline __m128i _mm_cvtsi32_si128(int i) { return vreinterpretq_s64_s32(vsetq_lane_s32(i, vdupq_n_s32(0), 0)); }
+static inline __m128i _mm_set_epi16(short e7, short e6, short e5, short e4, short e3, short e2, short e1, short e0) {
+  int16_t v[8] = {e0, e1, e2, e3, e4, e5, e6, e7};
+  return vreinterpretq_s64_s16(vld1q_s16(v));
+}
 
 static inline __m128i _mm_add_epi8(__m128i a, __m128i b) { return OOZ_M(vaddq_u8(OOZ_U8(a), OOZ_U8(b))); }
 static inline __m128i _mm_sub_epi8(__m128i a, __m128i b) { return OOZ_M(vsubq_u8(OOZ_U8(a), OOZ_U8(b))); }
+static inline __m128i _mm_add_epi16(__m128i a, __m128i b) { return vreinterpretq_s64_s16(vaddq_s16(vreinterpretq_s16_s64(a), vreinterpretq_s16_s64(b))); }
+static inline __m128i _mm_sub_epi16(__m128i a, __m128i b) { return vreinterpretq_s64_s16(vsubq_s16(vreinterpretq_s16_s64(a), vreinterpretq_s16_s64(b))); }
 static inline __m128i _mm_and_si128(__m128i a, __m128i b) { return OOZ_M(vandq_u8(OOZ_U8(a), OOZ_U8(b))); }
 static inline __m128i _mm_xor_si128(__m128i a, __m128i b) { return OOZ_M(veorq_u8(OOZ_U8(a), OOZ_U8(b))); }
 static inline __m128i _mm_max_epu8(__m128i a, __m128i b) { return OOZ_M(vmaxq_u8(OOZ_U8(a), OOZ_U8(b))); }
 static inline __m128i _mm_cmpeq_epi8(__m128i a, __m128i b) { return OOZ_M(vceqq_u8(OOZ_U8(a), OOZ_U8(b))); }
+static inline __m128i _mm_cmpgt_epi16(__m128i a, __m128i b) { return vreinterpretq_s64_u16(vcgtq_s16(vreinterpretq_s16_s64(a), vreinterpretq_s16_s64(b))); }
 
 // interleave the low (high) 8 bytes of a and b: a0 b0 a1 b1 ...
 static inline __m128i _mm_unpacklo_epi8(__m128i a, __m128i b) { return OOZ_M(vzip1q_u8(OOZ_U8(a), OOZ_U8(b))); }
 static inline __m128i _mm_unpackhi_epi8(__m128i a, __m128i b) { return OOZ_M(vzip2q_u8(OOZ_U8(a), OOZ_U8(b))); }
+static inline __m128i _mm_unpacklo_epi16(__m128i a, __m128i b) { return vreinterpretq_s64_s16(vzip1q_s16(vreinterpretq_s16_s64(a), vreinterpretq_s16_s64(b))); }
+static inline __m128i _mm_packs_epi16(__m128i a, __m128i b) { return vreinterpretq_s64_s8(vcombine_s8(vqmovn_s16(vreinterpretq_s16_s64(a)), vqmovn_s16(vreinterpretq_s16_s64(b)))); }
 
 // each 16-bit lane shifted right by n (0 when n > 15, as SSE2)
 static inline __m128i _mm_srli_epi16(__m128i a, int n) {
   if (n > 15) return vdupq_n_s64(0);
   return vreinterpretq_s64_u16(vshlq_u16(vreinterpretq_u16_s64(a), vdupq_n_s16((int16_t)-n)));
+}
+static inline __m128i _mm_srai_epi16(__m128i a, int n) {
+  if (n > 15) n = 15;
+  return vreinterpretq_s64_s16(vshlq_s16(vreinterpretq_s16_s64(a), vdupq_n_s16((int16_t)-n)));
 }
 
 // the whole register shifted left by n bytes (towards the higher lanes), zeros in; kraken.cpp passes 1, 2, 4 and 8

@@ -10,16 +10,8 @@
 
 typedef unsigned char byte;
 
-// Defined in ooz/kraken.cpp
+// Defined in ooz/kraken.cpp (with ooz/lzna.cpp and ooz/bitknit.cpp linked in)
 int Kraken_Decompress(const byte *src, size_t src_len, byte *dst, size_t dst_len);
-
-// LZNA and Bitknit are intentionally omitted (matches Peanuts Native unoodle.cpp).
-struct LznaState;
-struct BitknitState;
-int LZNA_DecodeQuantum(byte *, byte *, byte *, const byte *, const byte *, struct LznaState *) { return -1; }
-void LZNA_InitLookup(struct LznaState *) {}
-void BitknitState_Init(struct BitknitState *) {}
-size_t Bitknit_Decode(const byte *, const byte *, byte *, byte *, byte *, struct BitknitState *) { return (size_t)-1; }
 
 static const size_t OOZ_SLACK = 64;
 static const size_t OOZ_LIMIT = (size_t)256 << 20; // 256 MiB cap (keeps dual padded buffers within Android RAM limits)
@@ -28,7 +20,7 @@ extern "C" {
 
 __attribute__((visibility("default")))
 const char *unoodle_version(void) {
-    return "ooz-arm64-neon-shellkit-1.1+yaz0";
+    return "ooz-arm64-neon-shellkit-1.2+lzna+bitknit+yaz0";
 }
 
 __attribute__((visibility("default")))

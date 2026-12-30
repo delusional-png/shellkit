@@ -4,6 +4,8 @@ project(shellkit_unoodle LANGUAGES CXX)
 add_library(unoodle SHARED
     unoodle_bridge.cpp
     ooz/kraken.cpp
+    ooz/lzna.cpp
+    ooz/bitknit.cpp
 )
 
 target_include_directories(unoodle PRIVATE
