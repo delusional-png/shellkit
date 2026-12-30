@@ -23,7 +23,7 @@ import java.util.zip.ZipOutputStream
 
 enum class KitFormat(val label: String, val extension: String) {
     BUILD_KIT("Build Kit (.zip)", "zip"),
-    PNK_V1(".pnk Kit (v1)", "pnk"),
+    PNK_V1("PNK Kit (v1)", "pnk"),
 }
 
 enum class KitFpsCapMode(

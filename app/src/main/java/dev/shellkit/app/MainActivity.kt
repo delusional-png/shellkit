@@ -74,6 +74,7 @@ import dev.shellkit.app.engine.ExportedKitItem
 import dev.shellkit.app.engine.KitExportOptions
 import dev.shellkit.app.engine.KitExporter
 import dev.shellkit.app.engine.KitFormat
+import dev.shellkit.app.engine.KitFpsCapMode
 import dev.shellkit.app.engine.KitVerifyReport
 import dev.shellkit.app.engine.PythonBridge
 import dev.shellkit.app.engine.ShaderExtractor
@@ -145,6 +146,7 @@ class MainActivity : ComponentActivity() {
     private var cachedVerifiedReport: IntegrityReport? = null
     private var lastBuiltDumpKey by mutableStateOf<String?>(null)
     private var workerCount by mutableStateOf(2)
+    private var selectedFpsCapMode by mutableStateOf(KitFpsCapMode.GAME_OWNED)
     private var verifyIntegrityBeforeExtract by mutableStateOf(true)
     private var autoBuildTestApk by mutableStateOf(true)
     private var upstreamGameTsv by mutableStateOf<String?>(null)
@@ -284,14 +286,14 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         contentResolver.openInputStream(uri)?.use { input ->
                             tmpFile.outputStream().use { out -> input.copyTo(out) }
-                        } ?: error("Could not read selected .pnk file.")
+                        } ?: error("Could not read selected PNK file.")
                     }
                 }
                 copied.onSuccess {
                     convertPnkFileToBuildKit(tmpFile, pendingConvertPnkOptions, deleteSourceAfter = true)
                 }.onFailure { err ->
                     tmpFile.delete()
-                    lastKitResultMessage = "Failed to read .pnk: ${err.message ?: err.javaClass.simpleName}"
+                    lastKitResultMessage = "Failed to read PNK: ${err.message ?: err.javaClass.simpleName}"
                     statusBanner = lastKitResultMessage
                 }
             }
@@ -349,7 +351,7 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         contentResolver.openInputStream(uri)?.use { stream ->
                             PnkInspector.inspect(name, stream)
-                        } ?: throw IllegalStateException("Could not open selected .pnk file.")
+                        } ?: throw IllegalStateException("Could not open selected PNK file.")
                     }
                 }
                 res.fold(
@@ -650,6 +652,10 @@ class MainActivity : ComponentActivity() {
                         workerCount = j.coerceIn(1, 4)
                         prefs.edit().putInt("worker_count", workerCount).apply()
                         statusBanner = "Extraction speed set to J=$workerCount workers."
+                    },
+                    fpsCapMode = selectedFpsCapMode,
+                    onSelectFpsCapMode = { mode ->
+                        selectedFpsCapMode = mode
                     },
                     upstreamProfileStatus = upstreamProfileStatus,
                     onClearUpstreamProfile = {
@@ -2486,7 +2492,7 @@ class MainActivity : ComponentActivity() {
         if (kitExportBusy) return
         val tid = titleId.trim().uppercase()
         kitExportBusy = true
-        statusBanner = "Packaging .pnk kit for $tid..."
+        statusBanner = "Packaging PNK kit for $tid..."
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -2505,7 +2511,7 @@ class MainActivity : ComponentActivity() {
                         profileDir = File(profile.dirPath),
                         outputDir = exportedKitsStoreDir(),
                         publicCopyDir = pubSub,
-                        options = KitExportOptions(),
+                        options = KitExportOptions(fpsCapMode = selectedFpsCapMode),
                     )
                 }
             }
@@ -2517,10 +2523,10 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this@MainActivity, "Saved ${res.outputFile.name}", Toast.LENGTH_SHORT).show()
                 refreshKitsState()
                 if (shareAfter) {
-                    shareExportedFile(res.outputFile, "Save / Share .pnk Kit")
+                    shareExportedFile(res.outputFile, "Save / Share PNK Kit")
                 }
             }.onFailure { err ->
-                val msg = "Failed to export .pnk: ${err.message ?: err.javaClass.simpleName}"
+                val msg = "Failed to export PNK: ${err.message ?: err.javaClass.simpleName}"
                 lastKitResultMessage = msg
                 statusBanner = msg
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
@@ -2579,7 +2585,7 @@ class MainActivity : ComponentActivity() {
     ) {
         if (kitExportBusy) return
         kitExportBusy = true
-        lastKitResultMessage = "Exporting Build Kit + .pnk v1 for ${profile.name}..."
+        lastKitResultMessage = "Exporting Build Kit + PNK v1 for ${profile.name}..."
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -2604,8 +2610,8 @@ class MainActivity : ComponentActivity() {
                 lastKitResultMessage =
                     "Exported & verified BOTH formats for ${profile.name} (${profile.titleId}):\n" +
                     "• Build Kit: ${bk.publicCopyPath ?: bk.outputFile.name}\n" +
-                    "• .pnk v1: ${pnk.publicCopyPath ?: pnk.outputFile.name}"
-                statusBanner = "Exported Build Kit + .pnk v1 for ${profile.titleId}"
+                    "• PNK v1: ${pnk.publicCopyPath ?: pnk.outputFile.name}"
+                statusBanner = "Exported Build Kit + PNK v1 for ${profile.titleId}"
                 refreshKitsState()
             }.onFailure { err ->
                 lastKitResultMessage = "Export failed: ${err.message ?: err.javaClass.simpleName}"

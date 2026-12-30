@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -114,6 +115,7 @@ import dev.shellkit.app.engine.DiscoveredProfile
 import dev.shellkit.app.BuildConfig
 import dev.shellkit.app.engine.ExportedKitItem
 import dev.shellkit.app.engine.KitExportOptions
+import dev.shellkit.app.engine.KitFpsCapMode
 import dev.shellkit.app.engine.KitVerifyReport
 import dev.shellkit.app.ui.theme.ShellKitDimens
 import dev.shellkit.app.ui.theme.shellKitErrorAccent
@@ -211,6 +213,8 @@ fun ShellKitApp(
     onDeleteHistoryEntry: (BuildHistoryEntry) -> Unit,
     workerCount: Int = 2,
     onSelectWorkerCount: (Int) -> Unit = {},
+    fpsCapMode: KitFpsCapMode = KitFpsCapMode.GAME_OWNED,
+    onSelectFpsCapMode: (KitFpsCapMode) -> Unit = {},
     upstreamProfileStatus: String? = null,
     onClearUpstreamProfile: () -> Unit = {},
     forkRepo: String = "delusional-png/peanuts-native-stray",
@@ -513,6 +517,8 @@ fun ShellKitApp(
                             onReportGameIssue = onReportGameIssue,
                             workerCount = workerCount,
                             onSelectWorkerCount = onSelectWorkerCount,
+                            fpsCapMode = fpsCapMode,
+                            onSelectFpsCapMode = onSelectFpsCapMode,
                             upstreamProfileStatus = upstreamProfileStatus,
                             onClearUpstreamProfile = onClearUpstreamProfile,
                             onPushInTermux = onPushInTermux,
@@ -579,6 +585,8 @@ fun ShellKitApp(
                             isBusy = kitExportBusy,
                             lastResultMessage = lastKitResultMessage,
                             verifyReport = kitVerifyReport,
+                            fpsCapMode = fpsCapMode,
+                            onSelectFpsCapMode = onSelectFpsCapMode,
                             onRefresh = onRefreshKits,
                             onExportBuildKit = onExportBuildKit,
                             onExportPnkKit = onExportPnkKit,
@@ -736,6 +744,8 @@ private fun BuildScreen(
     onReportGameIssue: () -> Unit = {},
     workerCount: Int = 2,
     onSelectWorkerCount: (Int) -> Unit = {},
+    fpsCapMode: KitFpsCapMode = KitFpsCapMode.GAME_OWNED,
+    onSelectFpsCapMode: (KitFpsCapMode) -> Unit = {},
     upstreamProfileStatus: String? = null,
     onClearUpstreamProfile: () -> Unit = {},
     onPushInTermux: (String, String?) -> Unit = { _, _ -> },
@@ -1091,6 +1101,77 @@ private fun BuildScreen(
                             }
                         }
                     }
+                }
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Frame Rate Options",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        KitFpsCapMode.entries.forEach { mode ->
+                            val selected = fpsCapMode == mode
+                            if (selected) {
+                                Button(
+                                    onClick = { onSelectFpsCapMode(mode) },
+                                    enabled = !pipeline.isRunning,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.primary,
+                                        contentColor = cs.onPrimary,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        mode.chipLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onSelectFpsCapMode(mode) },
+                                    enabled = !pipeline.isRunning,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        mode.chipLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = fpsCapMode.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
                 }
             }
 

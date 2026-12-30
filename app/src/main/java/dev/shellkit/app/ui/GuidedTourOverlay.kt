@@ -55,7 +55,7 @@ private val TOUR_SLIDES = if (dev.shellkit.app.BuildConfig.PNK_ONLY) {
         TourSlide(
             icon = Icons.Rounded.Key,
             title = "1. Private Key Vault",
-            body = "Import your Switch prod.keys once. It stays locked inside private app storage and is never copied into exported .pnk kits or logs.",
+            body = "Import your Switch prod.keys once. It stays locked inside private app storage and is never copied into exported PNK kits or logs.",
         ),
         TourSlide(
             icon = Icons.Rounded.Memory,
@@ -64,8 +64,8 @@ private val TOUR_SLIDES = if (dev.shellkit.app.BuildConfig.PNK_ONLY) {
         ),
         TourSlide(
             icon = Icons.Rounded.VerifiedUser,
-            title = "3. Export .pnk v1 Kits",
-            body = "Open the PNK tab to package any extracted profile into a verified .pnk v1 kit, saved in Download/ShellKit_Kits/pnk-kits/.",
+            title = "3. Export PNK v1 Kits",
+            body = "Open the PNK tab to package any extracted profile into a verified PNK v1 kit, saved in Download/ShellKit_Kits/pnk-kits/.",
         ),
         TourSlide(
             icon = Icons.Rounded.Compress,

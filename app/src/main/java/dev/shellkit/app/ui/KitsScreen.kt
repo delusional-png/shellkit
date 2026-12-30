@@ -71,6 +71,8 @@ fun KitsScreen(
     isBusy: Boolean,
     lastResultMessage: String?,
     verifyReport: KitVerifyReport?,
+    fpsCapMode: KitFpsCapMode = KitFpsCapMode.GAME_OWNED,
+    onSelectFpsCapMode: (KitFpsCapMode) -> Unit = {},
     onRefresh: () -> Unit,
     onExportBuildKit: (DiscoveredProfile, KitExportOptions) -> Unit,
     onExportPnkKit: (DiscoveredProfile, KitExportOptions) -> Unit,
@@ -97,7 +99,6 @@ fun KitsScreen(
     var engineOverride by rememberSaveable { mutableStateOf("auto") }
     var indexColumnCount by rememberSaveable { mutableIntStateOf(57) }
     var profileBinTarget by rememberSaveable { mutableStateOf(ProfileBinTarget.PEANUTS_0_2_2_1) }
-    var fpsCapMode by rememberSaveable { mutableStateOf(KitFpsCapMode.GAME_OWNED) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
 
     val options = KitExportOptions(
@@ -122,7 +123,7 @@ fun KitsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (BuildConfig.PNK_ONLY) ".pnk Kits" else "Build Kits & .pnk Kits",
+                        text = if (BuildConfig.PNK_ONLY) "PNK Kits" else "Build Kits & PNK Kits",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onSurface,
@@ -130,9 +131,9 @@ fun KitsScreen(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (BuildConfig.PNK_ONLY) {
-                            "Package any extracted profile into a .pnk v1 kit."
+                            "Package any extracted profile into a PNK v1 kit."
                         } else {
-                            "Package any extracted profile for Peanuts Native (Build Kit .zip or .pnk v1)."
+                            "Package any extracted profile for Peanuts Native (Build Kit .zip or PNK v1)."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
@@ -412,7 +413,7 @@ fun KitsScreen(
                                 }
                             }
                             Text(
-                                text = ".pnk Engine Tag",
+                                text = "PNK Engine Tag",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = cs.onSurfaceVariant,
                             )
@@ -450,7 +451,7 @@ fun KitsScreen(
                                 KitFpsCapMode.entries.forEach { mode ->
                                     FilterChip(
                                         selected = fpsCapMode == mode,
-                                        onClick = { fpsCapMode = mode },
+                                        onClick = { onSelectFpsCapMode(mode) },
                                         label = { Text(mode.chipLabel, maxLines = 1) },
                                     )
                                 }
@@ -475,10 +476,10 @@ fun KitsScreen(
                             ) {
                                 Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Export .pnk Kit (v1)", fontWeight = FontWeight.SemiBold)
+                                Text("Export PNK Kit (v1)", fontWeight = FontWeight.SemiBold)
                             }
                             Text(
-                                text = "Exported .pnk v1 kits are saved in Download/ShellKit_Kits/pnk-kits/ and ready to verify or share.",
+                                text = "Exported PNK v1 kits are saved in Download/ShellKit_Kits/pnk-kits/ and ready to verify or share.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )
@@ -511,7 +512,7 @@ fun KitsScreen(
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
                                     Text(
-                                        ".pnk Kit (v1)",
+                                        "PNK Kit (v1)",
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -526,7 +527,7 @@ fun KitsScreen(
                             ) {
                                 Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Export Both (Build Kit + .pnk v1)", fontWeight = FontWeight.SemiBold)
+                                Text("Export Both (Build Kit + PNK v1)", fontWeight = FontWeight.SemiBold)
                             }
                             Text(
                                 text = "How to import Build Kit in Peanuts Native: Settings › App › Build kits › turn on Allow unsigned build kits › tap Use a kit file… and pick kit-<TID>-unsigned.zip from Download/ShellKit_Kits/build-kits/.",
@@ -553,13 +554,13 @@ fun KitsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Convert .pnk / Completed .pnk to Build Kit (.zip)",
+                            text = "Convert PNK / Completed PNK to Build Kit (.zip)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = cs.onSurface,
                         )
                         Text(
-                            text = "Pick any .pnk kit or completed .pnk kit (from ShellKit, Peanuts PNK Maker fork, or 0.2.2 dev) to generate an unsigned Build Kit (.zip) for your chosen target.",
+                            text = "Pick any PNK kit or completed PNK kit (from ShellKit, Peanuts PNK Maker fork, or 0.2.2 dev) to generate an unsigned Build Kit (.zip) for your chosen target.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
@@ -578,7 +579,7 @@ fun KitsScreen(
                             }
                         }
                         Text(
-                            text = "Supports profile/game.tsv, completed .pnk shader sets & pipeline keys, and runtime.toml-only .pnk kits (synthesizes game.tsv + profile.bin automatically).",
+                            text = "Supports profile/game.tsv, completed PNK shader sets & pipeline keys, and runtime.toml-only PNK kits (synthesizes game.tsv + profile.bin automatically).",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
@@ -590,7 +591,7 @@ fun KitsScreen(
                         ) {
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Pick .pnk File to Convert", fontWeight = FontWeight.SemiBold)
+                            Text("Pick PNK File to Convert", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -605,7 +606,7 @@ fun KitsScreen(
         }
         item {
             Text(
-                text = if (BuildConfig.PNK_ONLY) "Exported .pnk Kits (${visibleKits.size})" else "Exported Kits (${visibleKits.size})",
+                text = if (BuildConfig.PNK_ONLY) "Exported PNK Kits (${visibleKits.size})" else "Exported Kits (${visibleKits.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = cs.onSurface,
@@ -622,9 +623,9 @@ fun KitsScreen(
                 ) {
                     Text(
                         text = if (BuildConfig.PNK_ONLY) {
-                            "No .pnk kits exported yet. Select a profile above and export a .pnk Kit."
+                            "No PNK kits exported yet. Select a profile above and export a PNK Kit."
                         } else {
-                            "No kits exported yet. Select a profile above and export a Build Kit (.zip) or .pnk Kit."
+                            "No kits exported yet. Select a profile above and export a Build Kit (.zip) or PNK Kit."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,

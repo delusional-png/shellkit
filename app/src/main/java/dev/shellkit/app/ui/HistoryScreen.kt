@@ -247,7 +247,7 @@ fun HistoryScreen(
                                 ) {
                                     Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Save / Export .pnk")
+                                    Text("Save / Export PNK")
                                 }
                             } else {
                                 FilledTonalButton(

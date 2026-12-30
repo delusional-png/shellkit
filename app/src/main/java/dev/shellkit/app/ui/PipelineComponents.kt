@@ -201,7 +201,7 @@ private fun CompletedKitCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (BuildConfig.PNK_ONLY) {
-                    "Profile ready for ${titleId ?: fileName.substringBefore("-")}. Tap Save / Export .pnk below, or manage all new & earlier profiles in the PNK tab."
+                    "Profile ready for ${titleId ?: fileName.substringBefore("-")}. Tap Save / Export PNK below, or manage all new & earlier profiles in the PNK tab."
                 } else if (!exportDir.isNullOrBlank()) {
                     "$fileName saved. Flat TSVs exported to $exportDir"
                 } else {
@@ -259,7 +259,7 @@ private fun CompletedKitCard(
                     )
                     if (BuildConfig.PNK_ONLY) {
                         Text(
-                            text = "1. Tap Save / Export .pnk below to generate and save your .pnk v1 kit.",
+                            text = "1. Tap Save / Export PNK below to generate and save your PNK v1 kit.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
@@ -304,7 +304,7 @@ private fun CompletedKitCard(
                     ) {
                         Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Save / Export .pnk", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("Save / Export PNK", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 } else {
                     Button(
@@ -578,7 +578,17 @@ private fun StepDepthCard(stepNumber: Int, step: PipelineStepState) {
                     }
                 }
                 val rightLabel = when {
-                    step.durationMs != null -> String.format("%.1fs", step.durationMs / 1000.0)
+                    step.durationMs != null -> {
+                        val ms = step.durationMs.coerceAtLeast(0L)
+                        val totalTenths = (ms + 50L) / 100L
+                        val mins = totalTenths / 600L
+                        val remSec = (totalTenths % 600L) / 10.0
+                        if (mins > 0L) {
+                            String.format(java.util.Locale.US, "%dm %.1fs", mins, remSec)
+                        } else {
+                            String.format(java.util.Locale.US, "%.1fs", remSec)
+                        }
+                    }
                     isActive -> {
                         val secs = (liveElapsedMs / 1000L).coerceAtLeast(0L)
                         val timeText = if (secs >= 60L) "${secs / 60L}m ${secs % 60L}s" else "${secs}s"

@@ -489,7 +489,15 @@ fun CompressScreen(
                         }
 
                         if (res.success) {
-                            val secStr = String.format(java.util.Locale.US, "%.1fs", res.elapsedMs / 1000.0)
+                            val elapsedMs = res.elapsedMs.coerceAtLeast(0L)
+                            val totalTenths = (elapsedMs + 50L) / 100L
+                            val mins = totalTenths / 600L
+                            val remSec = (totalTenths % 600L) / 10.0
+                            val secStr = if (mins > 0L) {
+                                String.format(java.util.Locale.US, "%dm %.1fs", mins, remSec)
+                            } else {
+                                String.format(java.util.Locale.US, "%.1fs", remSec)
+                            }
                             val deltaStr = if (res.operation == NszOperation.COMPRESS && res.savedBytes > 0L) {
                                 "Saved ${formatBytes(res.savedBytes)} (${String.format(java.util.Locale.US, "%.1f%%", abs(res.savedPercent))} smaller)"
                             } else {
