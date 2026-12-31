@@ -2198,8 +2198,19 @@ class MainActivity : ComponentActivity() {
             if (icon.exists()) icon.delete()
         }
         historyStore.removeEntry(entry.id)
-        historyEntries = historyStore.listEntries()
+        val remaining = historyStore.listEntries()
+        historyEntries = remaining
+        val tid = entry.titleId.trim().uppercase()
+        if (tid.length == 16 && remaining.none { it.titleId.trim().equals(tid, ignoreCase = true) }) {
+            runCatching { File(filesDir, "profiles/$tid").deleteRecursively() }
+            runCatching {
+                val pubDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val pubDir = File(pubDownloads, "ShellKit_Profiles/$tid")
+                if (pubDir.isDirectory) pubDir.deleteRecursively()
+            }
+        }
         storageSnapshot = cacheTracker.scan()
+        refreshKitsState()
         statusBanner = "Deleted ${entry.fileName} from History."
     }
 
@@ -2557,9 +2568,38 @@ class MainActivity : ComponentActivity() {
         return if (runCatching { root.mkdirs(); root.canWrite() }.getOrDefault(false)) root else null
     }
 
+    private fun pruneStalePrivateProfiles() {
+        val privateRoot = File(filesDir, "profiles")
+        if (!privateRoot.isDirectory) return
+        val activeTids = HashSet<String>()
+        for (entry in historyStore.listEntries()) {
+            val tid = entry.titleId.trim().uppercase()
+            if (tid.length == 16) activeTids += tid
+        }
+        val zipDir = cacheTracker.dirFor(CacheCategory.EXPORTED_PNK)
+        val tidRegex = Regex("([0-9A-Fa-f]{16})")
+        zipDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".zip", ignoreCase = true)) {
+                tidRegex.find(f.name)?.groupValues?.getOrNull(1)?.uppercase()?.let { activeTids += it }
+            }
+        }
+        privateRoot.listFiles()?.forEach { dir ->
+            if (dir.isDirectory) {
+                val tid = dir.name.trim().uppercase()
+                if (tid !in activeTids) {
+                    runCatching { dir.deleteRecursively() }
+                }
+            }
+        }
+    }
+
     private fun refreshKitsState() {
+        val skipPrune = pipelineState.isRunning
         lifecycleScope.launch {
             val (profiles, kits) = withContext(Dispatchers.IO) {
+                if (!skipPrune) {
+                    pruneStalePrivateProfiles()
+                }
                 hydrateProfilesFromHistoryZips()
                 val roots = mutableListOf<File>()
                 roots += File(filesDir, "profiles")
