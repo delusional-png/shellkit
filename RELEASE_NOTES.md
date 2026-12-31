@@ -1,3 +1,10 @@
+### ShellKit PNK (`v0.1.38-beta-pnk`) — What's New
+- **Fixed PNK tab Refresh keeping deleted profiles:**
+  - Deleting a game from **History** now removes its private extracted profile folder when no other History entry remains for that Title ID and refreshes the PNK tab immediately.
+  - Tapping **Refresh** on the PNK tab now cleans up any previously deleted leftover profile folders automatically (while leaving manually placed folders in `Downloads/ShellKit_Profiles/` and all exported `.pnk` files untouched).
+- **Auto-saved Author handle:**
+  - Your optional **Author (GitHub handle)** under **Kit Options** is now remembered automatically across restarts so you only have to enter it once.
+
 ### ShellKit PNK (`v0.1.37-beta-pnk`) — What's New
 - **PR-ready `.pnk` exports (`kitctl` / `pnk-profile` v1.1.0 alignment):**
   - `kit.toml` now uses canonical `peanuts/<title_id>` IDs, defaults `source` to the `peanuts-kits` repo path for that title, and removes placeholder branding strings from `kit.toml` and `profile/game.tsv`.
