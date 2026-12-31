@@ -101,6 +101,24 @@ class ProfileRecipeManager(private val recipesDir: File) {
                 isBuiltIn = true,
             ),
             GameProfileRecipe(
+                id = "builtin_mk11",
+                name = "Mortal Kombat 11 (UE3)",
+                titleId = "0100F2200C984000",
+                engineFamily = "ue3",
+                matchMarkers = listOf("Startup_shaders.xxx", "GlobalShaders_shaders.xxx"),
+                fpsTarget = 30,
+                runtimeExtraToml = """
+                    [policies.gpu]
+                    pso_async = "off"
+
+                    [env]
+                    DM_NET_CLOCK = "1"
+                    DM_VK_IMG_UPGRADE_HELD = "1"
+                """.trimIndent(),
+                notes = "Unreal Engine 3 NetherRealm Switch profile (offline network clock, held texture upgrade, pso_async=off).",
+                isBuiltIn = true,
+            ),
+            GameProfileRecipe(
                 id = "builtin_telltale",
                 name = "Telltale Tool Generic (.ttarch2)",
                 engineFamily = "telltale",

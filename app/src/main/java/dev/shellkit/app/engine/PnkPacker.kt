@@ -569,14 +569,25 @@ object PnkPacker {
                         append("address_space\t$unityAs\n")
                     }
                     else -> {
+                        val isMk11 = titleId.equals("0100F2200C984000", ignoreCase = true)
                         append("mem_reserve\t0x100000000\n")
                         append("mem_alias\t0x10000000\n")
                         append("mem_stack\t0x10000000\n")
                         append("app_pool\t0xCD500000\n")
                         val isGameMaker = spec.engineFamily.equals("gamemaker", ignoreCase = true)
-                        append("sys_resource\t${if (isGameMaker) "0x0" else "0x2000000"}\n")
-                        spec.addressSpaceBits?.takeIf { it in setOf(36, 39) }?.let {
+                        append("sys_resource\t${if (isGameMaker || isMk11) "0x0" else "0x2000000"}\n")
+                        val asBits = spec.addressSpaceBits?.takeIf { it in setOf(36, 39) } ?: if (isMk11) 36 else null
+                        asBits?.let {
                             append("address_space\t$it\n")
+                        }
+                        if (isMk11) {
+                            append("depth_mode\tzero\n")
+                            append("mem_map_limit\ttrue\n")
+                            append("option\tDM_NET_CLOCK\tOffline network clock\tAnswers network clock queries from the device clock so offline startup does not stall. Restart the game to apply.\trestart\n")
+                            append("option\tDM_VK_IMG_UPGRADE_HELD\tHeld texture storage upgrade\tAllows compute shaders to write held display textures without flickering. Restart the game to apply.\trestart\n")
+                            append("recommend\tany\tpso_async=off\n")
+                            append("recommend\tany\toption.DM_NET_CLOCK=on\n")
+                            append("recommend\tany\toption.DM_VK_IMG_UPGRADE_HELD=on\n")
                         }
                     }
                 }
@@ -749,7 +760,8 @@ object PnkPacker {
                 append("render_pass = \"dynamic\"\n")
                 append("barrier_mode = \"coalesced\"\n")
                 append("pso_prep = \"seeded_and_learned\"\n")
-                append("pso_async = \"async_skip_warm\"\n")
+                val isMk11 = titleId.equals("0100F2200C984000", ignoreCase = true)
+                append("pso_async = \"${if (isMk11) "off" else "async_skip_warm"}\"\n")
                 append("sparse_textures = \"auto\"\n")
                 append("render_cond = true\n")
                 append("gpu_timestamps = \"segment\"\n")

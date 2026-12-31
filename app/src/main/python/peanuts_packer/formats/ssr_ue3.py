@@ -299,7 +299,7 @@ def scan(ss, path, rel, head, args, found, trees):
             body_err = f'{type(e).__name__}:{e}'
             body = d
     res = ss.ue3_shaders(body, '/' + rel)
-    if not res and (ss.GFX_MAGIC in body or ss.CS_MAGIC in body or b'\x0c\x05' in body):
+    if not res and (ss.GFX_MAGIC in body or ss.CS_MAGIC in body or _CS_0C05_RE.search(body)):
         res = _extract_lz4_nvn(ss, body, '/' + rel)
     if not res and b'LSLG' in body:
         try: res = ss.glslc_shaders(body, '/' + rel, need=False)
