@@ -2,7 +2,6 @@ name: Build ShellKit APK
 
 on:
   push:
-    branches: [ main ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
@@ -29,6 +28,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify RELEASE_NOTES.md matches release tag
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${{ github.ref_name }}"
+          HEADING="$(grep -m1 '^### ' RELEASE_NOTES.md || true)"
+          if [[ "$HEADING" != *"$TAG"* ]]; then
+            echo "ERROR: Top heading of RELEASE_NOTES.md ('$HEADING') does not match tag '$TAG'."
+            echo "Update RELEASE_NOTES.md before creating tag $TAG."
+            exit 1
+          fi
 
       - name: Verify Python syntax and bridge contracts
         run: |

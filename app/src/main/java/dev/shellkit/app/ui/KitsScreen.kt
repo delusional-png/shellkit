@@ -1,5 +1,6 @@
 package dev.shellkit.app.ui
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,9 +96,16 @@ fun KitsScreen(
     }
     val selectedProfile = profiles.firstOrNull { it.titleId == selectedTitleId } ?: profiles.firstOrNull()
 
+    val context = LocalContext.current
+    val kitPrefs = remember(context) {
+        context.getSharedPreferences("shellkit_kit_prefs", Context.MODE_PRIVATE)
+    }
+
     var kitVersion by rememberSaveable { mutableStateOf("1.0.0") }
     var sourceLabel by rememberSaveable { mutableStateOf("") }
-    var authorName by rememberSaveable { mutableStateOf("") }
+    var authorName by rememberSaveable {
+        mutableStateOf(kitPrefs.getString("pnk_author_name", "") ?: "")
+    }
     var engineOverride by rememberSaveable { mutableStateOf("auto") }
     var indexColumnCount by rememberSaveable { mutableIntStateOf(57) }
     var profileBinTarget by rememberSaveable { mutableStateOf(ProfileBinTarget.PEANUTS_0_2_2_1) }
@@ -379,8 +388,11 @@ fun KitsScreen(
                             )
                             OutlinedTextField(
                                 value = authorName,
-                                onValueChange = { authorName = it },
-                                label = { Text("Author (GitHub handle, optional)") },
+                                onValueChange = {
+                                    authorName = it
+                                    kitPrefs.edit().putString("pnk_author_name", it.trim()).apply()
+                                },
+                                label = { Text("Author (GitHub handle, saved automatically)") },
                                 placeholder = { Text("Leave blank to omit authors") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
