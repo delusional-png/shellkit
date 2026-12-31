@@ -1,3 +1,10 @@
+### ShellKit PNK (`v0.1.37-beta-pnk`) — What's New
+- **PR-ready `.pnk` exports (`kitctl` / `pnk-profile` v1.1.0 alignment):**
+  - `kit.toml` now uses canonical `peanuts/<title_id>` IDs, defaults `source` to the `peanuts-kits` repo path for that title, and removes placeholder branding strings from `kit.toml` and `profile/game.tsv`.
+  - Added an optional **Author (GitHub handle)** field under **Kit Options** (supports single or comma-separated handles; leave blank to omit `authors`).
+  - `profile/runtime.toml` now matches `pnk-profile` v1.1.0 defaults: updated engine family/preset names (`ue3_v1`, `ue4_v1`, `ue5_v1`, `unity_modern` / `unity_modern_v1`, `nintendo_sead_v1`, `custom_v1`), `mem_map_limit = true`, `baseline = 0` (keeping `min_app = "0.2.3"` valid), single-escaped `\t` build tokens, `shader_note`, trailing `[metadata]` arrays, and `[legacy_env]`.
+  - Multi-version kits with an update build now include both base and update entries in `profile/runtime.toml`.
+
 ### ShellKit PNK (`v0.1.35-beta-pnk`) — What's New
 - **Fixed *Mortal Kombat 11* final shader-save crash (`the control magic appears in the code area`):**
   - `ue3_shaders()` now checks **control-before-code** (MK11 / NetherRealm UE3) before the loose code-before-control fallback, preventing adjacent shader records from stealing a neighbor's code area or slicing across a neighboring control header.
