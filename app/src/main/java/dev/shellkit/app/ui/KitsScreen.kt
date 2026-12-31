@@ -95,7 +95,8 @@ fun KitsScreen(
     val selectedProfile = profiles.firstOrNull { it.titleId == selectedTitleId } ?: profiles.firstOrNull()
 
     var kitVersion by rememberSaveable { mutableStateOf("1.0.0") }
-    var sourceLabel by rememberSaveable { mutableStateOf("ShellKit local unsigned kit") }
+    var sourceLabel by rememberSaveable { mutableStateOf("") }
+    var authorName by rememberSaveable { mutableStateOf("") }
     var engineOverride by rememberSaveable { mutableStateOf("auto") }
     var indexColumnCount by rememberSaveable { mutableIntStateOf(57) }
     var profileBinTarget by rememberSaveable { mutableStateOf(ProfileBinTarget.PEANUTS_0_2_2_1) }
@@ -106,7 +107,8 @@ fun KitsScreen(
 
     val options = KitExportOptions(
         kitVersion = kitVersion.trim().ifEmpty { "1.0.0" },
-        sourceLabel = sourceLabel.trim().ifEmpty { "ShellKit local unsigned kit" },
+        sourceLabel = sourceLabel.trim(),
+        authorName = authorName.trim(),
         engineOverride = engineOverride,
         indexColumnCount = indexColumnCount,
         profileBinTarget = profileBinTarget,
@@ -376,9 +378,18 @@ fun KitsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
+                                value = authorName,
+                                onValueChange = { authorName = it },
+                                label = { Text("Author (GitHub handle, optional)") },
+                                placeholder = { Text("Leave blank to omit authors") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
                                 value = sourceLabel,
                                 onValueChange = { sourceLabel = it },
-                                label = { Text("Source Label") },
+                                label = { Text("Source URL / Label (optional)") },
+                                placeholder = { Text("Auto: peanuts-kits repo URL") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
