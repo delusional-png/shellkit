@@ -1,3 +1,8 @@
+### ShellKit PNK (`v0.1.39-beta-pnk`) — What's New
+- **Added streaming UbiArt `.ipk` archive reader (*Rayman Legends: Definitive Edition* & UbiArt games):**
+  - Recognizes Ubisoft UbiArt Framework `.ipk` archives (`0x50EC12BA`, v3/v4/v5/v7/v8) and streams only shader-relevant entries (such as compiled `.fxb` GLSLC effect files) instead of skipping multi-GB `.ipk` bundles like `bundle_nn.ipk` at the 512 MiB raw-file cap.
+  - Supports raw, zlib, raw-deflate, and LZMA compressed entries while skipping `enginedata/shaders_dev/` and non-shader media/texture/audio assets for fast, low-memory scanning.
+
 ### ShellKit PNK (`v0.1.38-beta-pnk`) — What's New
 - **Fixed PNK tab Refresh keeping deleted profiles:**
   - Deleting a game from **History** now removes its private extracted profile folder when no other History entry remains for that Title ID and refreshes the PNK tab immediately.
