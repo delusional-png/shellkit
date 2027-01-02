@@ -2,6 +2,9 @@ package dev.shellkit.app
 
 import android.Manifest
 import android.app.ActivityManager
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.util.Rational
 import android.app.ApplicationExitInfo
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -56,6 +59,7 @@ import dev.shellkit.app.data.ProfileRecipeManager
 import dev.shellkit.app.data.StepId
 import dev.shellkit.app.data.StepStatus
 import dev.shellkit.app.data.SupportReporter
+import dev.shellkit.app.data.SystemMonitor
 import dev.shellkit.app.data.ToolPackInfo
 import dev.shellkit.app.data.ToolPackManager
 import dev.shellkit.app.data.UnsupportedReportInput
@@ -95,6 +99,7 @@ import dev.shellkit.app.ui.BatchQueueItem
 import dev.shellkit.app.ui.CompressUiState
 import dev.shellkit.app.ui.QueueItemStatus
 import dev.shellkit.app.ui.SelectedDump
+import dev.shellkit.app.ui.PipMonitorOverlay
 import dev.shellkit.app.ui.ShellKitApp
 import dev.shellkit.app.ui.theme.ShellKitTheme
 import kotlinx.coroutines.CancellationException
@@ -118,9 +123,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var recipeManager: ProfileRecipeManager
     private lateinit var historyStore: BuildHistoryStore
     private lateinit var checkpointStore: PipelineCheckpointStore
+    private lateinit var systemMonitor: SystemMonitor
 
     private var activeBuildJob: Job? = null
+    private var liveMonitorJob: Job? = null
     private val activeBuildRunId = AtomicLong(0L)
+    private val liveLogLock = Any()
+    private val liveLogBuffer = ArrayDeque<String>(64)
+
+    private var isInPipMode by mutableStateOf(false)
+    private var pipAutoEnterEnabled by mutableStateOf(true)
+    private val deviceSupportsPip: Boolean
+        get() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     private var keyStatus by mutableStateOf(KeyVault(File("")).status())
     private var storageSnapshot by mutableStateOf(CacheTracker(File(""), File("")).scan())
@@ -477,7 +491,9 @@ class MainActivity : ComponentActivity() {
         historyStore = BuildHistoryStore(File(filesDir, "shellkit_store/build_history.tsv"))
         checkpointStore = PipelineCheckpointStore(File(filesDir, "shellkit_store/pipeline_checkpoint.properties"))
 
+        systemMonitor = SystemMonitor(this)
         autoCleanCache = prefs.getBoolean("auto_clean_cache", true)
+        pipAutoEnterEnabled = prefs.getBoolean("pip_monitor_enabled", true)
         workerCount = prefs.getInt("worker_count", 2).coerceIn(1, 4)
         verifyIntegrityBeforeExtract = prefs.getBoolean("verify_integrity_before_extract", true)
         autoBuildTestApk = prefs.getBoolean("auto_build_test_apk", true)
@@ -498,6 +514,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ShellKitTheme {
+                if (isInPipMode) {
+                    PipMonitorOverlay(state = pipelineState)
+                } else {
                 ShellKitApp(
                     keyStatus = keyStatus,
                     storage = storageSnapshot,
@@ -731,6 +750,14 @@ class MainActivity : ComponentActivity() {
                     profileInspectReport = profileInspectReport,
                     onPickProfileZip = { pickProfileZipLauncher.launch(arrayOf("*/*")) },
                     onCopyAiFixPrompt = { copyAiFixPrompt() },
+                    canUsePip = deviceSupportsPip,
+                    pipAutoEnterEnabled = pipAutoEnterEnabled,
+                    onTogglePipAutoEnter = { enabled ->
+                        pipAutoEnterEnabled = enabled
+                        prefs.edit().putBoolean("pip_monitor_enabled", enabled).apply()
+                        syncPipParams(pipelineState.isRunning)
+                    },
+                    onEnterPip = { enterPipMonitor() },
                     verifyIntegrityBeforeExtract = verifyIntegrityBeforeExtract,
                     onToggleVerifyIntegrity = { enabled ->
                         verifyIntegrityBeforeExtract = enabled
@@ -853,6 +880,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                 )
+                }
             }
         }
     }
@@ -1374,12 +1402,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            clearLiveConsole()
+            val runStartedAtMs = System.currentTimeMillis()
             pipelineState = PipelineRunState(
                 isRunning = true,
                 isPreviewMode = false,
                 targetLabel = dump.displayName,
                 steps = steps.toList(),
+                liveLogLines = emptyList(),
+                telemetry = systemMonitor.sample(runStartedAtMs),
+                startedAtMs = runStartedAtMs,
             )
+            BuildForegroundService.updateProgress(
+                this@MainActivity,
+                "Building ${dump.displayName}",
+                "Starting pipeline...",
+                0,
+                100,
+            )
+            startLiveMonitor(runStartedAtMs, dump.displayName)
 
             // Step 1: Streaming ROM dump integrity verification (never notifies on verifyOnly)
             var dumpFormat = when {
@@ -1882,8 +1923,12 @@ class MainActivity : ComponentActivity() {
                                                         ) {
                                                             glslcDetected.set(true)
                                                         }
-                                                        if (clean.isNotEmpty() && !clean.startsWith("progress:")) {
-                                                            appendLog(LogLevel.INFO, "shader_split", clean)
+                                                        if (clean.isNotEmpty()) {
+                                                            if (clean.startsWith("progress:")) {
+                                                                pushLiveConsoleLine(clean, replaceIfPrefix = "progress:")
+                                                            } else {
+                                                                appendLog(LogLevel.INFO, "shader_split", clean)
+                                                            }
                                                         }
                                                         runOnUiThread {
                                                             if (activeBuildRunId.get() != currentRunId) return@runOnUiThread
@@ -2177,6 +2222,10 @@ class MainActivity : ComponentActivity() {
                 pipelineState = pipelineState.copy(isRunning = false, steps = stoppedSteps)
             }
             throw ce
+        } finally {
+            if (activeBuildRunId.get() == currentRunId) {
+                stopLiveMonitor()
+            }
         }
     }
 
@@ -2280,6 +2329,131 @@ class MainActivity : ComponentActivity() {
     private fun appendLog(level: LogLevel, tag: String, msg: String) {
         buildLogger.log(level, tag, msg)
         hasLogs = true
+        if (pipelineState.isRunning) {
+            val prefix = if (level == LogLevel.ERROR) "[ERROR]" else "[$tag]"
+            pushLiveConsoleLine("$prefix $msg")
+        }
+    }
+
+    private fun clearLiveConsole() {
+        synchronized(liveLogLock) {
+            liveLogBuffer.clear()
+        }
+    }
+
+    private fun pushLiveConsoleLine(rawLine: String, replaceIfPrefix: String? = null) {
+        val clean = rawLine.replace('
+', ' ').replace('
+', ' ').trim().take(180)
+        if (clean.isEmpty()) return
+        val snapshot = synchronized(liveLogLock) {
+            if (replaceIfPrefix != null && liveLogBuffer.lastOrNull()?.startsWith(replaceIfPrefix) == true) {
+                liveLogBuffer.removeLast()
+            }
+            if (liveLogBuffer.size >= 60) {
+                liveLogBuffer.removeFirst()
+            }
+            liveLogBuffer.addLast(clean)
+            liveLogBuffer.toList()
+        }
+        runOnUiThread {
+            pipelineState = pipelineState.copy(liveLogLines = snapshot)
+        }
+    }
+
+    private fun buildPipParams(autoEnter: Boolean): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 10))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun syncPipParams(running: Boolean) {
+        if (!deviceSupportsPip) return
+        runCatching {
+            setPictureInPictureParams(buildPipParams(running && pipAutoEnterEnabled))
+        }
+    }
+
+    private fun enterPipMonitor() {
+        if (!deviceSupportsPip || isInPipMode) return
+        runCatching {
+            enterPictureInPictureMode(buildPipParams(pipelineState.isRunning && pipAutoEnterEnabled))
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+            pipelineState.isRunning &&
+            pipAutoEnterEnabled &&
+            deviceSupportsPip &&
+            !isInPipMode
+        ) {
+            enterPipMonitor()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipMode = isInPictureInPictureMode
+    }
+
+    override fun onDestroy() {
+        stopLiveMonitor()
+        super.onDestroy()
+    }
+
+    private fun startLiveMonitor(startedAtMs: Long, targetName: String) {
+        liveMonitorJob?.cancel()
+        systemMonitor.reset()
+        syncPipParams(running = true)
+        liveMonitorJob = lifecycleScope.launch(Dispatchers.Default) {
+            while (pipelineState.isRunning) {
+                val snap = systemMonitor.sample(startedAtMs)
+                val curState = pipelineState
+                val activeIdx = curState.steps.indexOfFirst { it.status == StepStatus.RUNNING }
+                val activeStep = if (activeIdx >= 0) curState.steps[activeIdx] else null
+                val overallPct = SystemMonitor.computeOverallPercent(curState.steps)
+                val detail = activeStep?.let {
+                    "${activeIdx + 1}/${curState.steps.size}: ${it.detail.ifBlank { it.id.title }}"
+                } ?: "Working..."
+                val subText = SystemMonitor.formatTelemetrySummary(snap)
+                val tailLines = curState.liveLogLines.takeLast(3)
+
+                withContext(Dispatchers.Main) {
+                    if (pipelineState.isRunning) {
+                        pipelineState = pipelineState.copy(telemetry = snap)
+                    }
+                }
+                if (curState.isRunning) {
+                    BuildForegroundService.updateProgress(
+                        context = this@MainActivity,
+                        title = "Building $targetName",
+                        text = detail,
+                        step = overallPct,
+                        total = 100,
+                        subText = subText,
+                        expandedLines = tailLines,
+                    )
+                }
+                delay(1500L)
+            }
+        }
+    }
+
+    private fun stopLiveMonitor() {
+        liveMonitorJob?.cancel()
+        liveMonitorJob = null
+        runOnUiThread {
+            syncPipParams(running = false)
+        }
     }
 
     private fun copyToClipboard(label: String, text: String) {

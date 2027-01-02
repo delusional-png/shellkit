@@ -243,6 +243,10 @@ fun ShellKitApp(
     onToggleVerifyIntegrity: (Boolean) -> Unit = {},
     autoBuildTestApk: Boolean = true,
     onToggleAutoBuildTestApk: (Boolean) -> Unit = {},
+    canUsePip: Boolean = false,
+    pipAutoEnterEnabled: Boolean = true,
+    onTogglePipAutoEnter: (Boolean) -> Unit = {},
+    onEnterPip: () -> Unit = {},
     savedBuildLogs: List<SavedBuildLog> = emptyList(),
     onCopySavedLog: (String) -> Unit = {},
     onShareSavedLog: (String) -> Unit = {},
@@ -534,6 +538,10 @@ fun ShellKitApp(
                             onCopyAiFixPrompt = onCopyAiFixPrompt,
                             verifyIntegrityBeforeExtract = verifyIntegrityBeforeExtract,
                             onToggleVerifyIntegrity = onToggleVerifyIntegrity,
+                            canUsePip = canUsePip,
+                            pipAutoEnterEnabled = pipAutoEnterEnabled,
+                            onTogglePipAutoEnter = onTogglePipAutoEnter,
+                            onEnterPip = onEnterPip,
                         )
                         AppTab.COMPRESS -> CompressScreen(
                             state = compressState,
@@ -761,6 +769,10 @@ private fun BuildScreen(
     onCopyAiFixPrompt: () -> Unit = {},
     verifyIntegrityBeforeExtract: Boolean = true,
     onToggleVerifyIntegrity: (Boolean) -> Unit = {},
+    canUsePip: Boolean = false,
+    pipAutoEnterEnabled: Boolean = true,
+    onTogglePipAutoEnter: (Boolean) -> Unit = {},
+    onEnterPip: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -1241,6 +1253,10 @@ private fun BuildScreen(
                 onReportGameIssue = onReportGameIssue,
                 onPushInTermux = onPushInTermux,
                 onCopyAiFixPrompt = onCopyAiFixPrompt,
+                canUsePip = canUsePip,
+                pipAutoEnterEnabled = pipAutoEnterEnabled,
+                onTogglePipAutoEnter = onTogglePipAutoEnter,
+                onEnterPip = onEnterPip,
             )
         }
 

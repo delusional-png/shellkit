@@ -44,23 +44,47 @@ object NotificationHelper {
         stepText: String,
         stepIndex: Int,
         totalSteps: Int,
+        subText: String? = null,
+        expandedLines: List<String> = emptyList(),
     ): Notification {
         ensureChannels(context)
         val openIntent = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, MainActivity::class.java),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+        val safeTotal = totalSteps.coerceAtLeast(1)
+        val safeStep = stepIndex.coerceIn(0, safeTotal)
+        val builder = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setContentText(stepText)
-            .setProgress(totalSteps, stepIndex, false)
+            .setProgress(safeTotal, safeStep, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setContentIntent(openIntent)
-            .build()
+        if (!subText.isNullOrBlank()) {
+            builder.setSubText(subText)
+        }
+        if (expandedLines.isNotEmpty() || !subText.isNullOrBlank()) {
+            val body = buildString {
+                append(stepText)
+                if (!subText.isNullOrBlank()) {
+                    append('\n')
+                    append(subText)
+                }
+                if (expandedLines.isNotEmpty()) {
+                    append('\n')
+                    append(expandedLines.takeLast(3).joinToString("\n"))
+                }
+            }
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        }
+        return builder.build()
     }
 
     fun showResultNotification(
@@ -72,7 +96,9 @@ object NotificationHelper {
         val openIntent = PendingIntent.getActivity(
             context,
             1,
-            Intent(context, MainActivity::class.java),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notif = NotificationCompat.Builder(context, CHANNEL_ALERTS)

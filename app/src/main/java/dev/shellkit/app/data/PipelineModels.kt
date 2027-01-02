@@ -46,4 +46,7 @@ data class PipelineRunState(
     val completedExportDir: String? = null,
     val errorSummary: String? = null,
     val runtimeWarning: String? = null,
+    val liveLogLines: List<String> = emptyList(),
+    val telemetry: LiveTelemetry? = null,
+    val startedAtMs: Long = 0L,
 )

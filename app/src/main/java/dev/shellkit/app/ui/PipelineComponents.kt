@@ -96,8 +96,19 @@ fun AnimatedPipelineDeck(
     onReportGameIssue: () -> Unit = {},
     onPushInTermux: (String, String?) -> Unit = { _, _ -> },
     onCopyAiFixPrompt: () -> Unit = {},
+    canUsePip: Boolean = false,
+    pipAutoEnterEnabled: Boolean = true,
+    onTogglePipAutoEnter: (Boolean) -> Unit = {},
+    onEnterPip: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LiveActivityConsoleCard(
+            state = state,
+            canUsePip = canUsePip,
+            pipAutoEnterEnabled = pipAutoEnterEnabled,
+            onTogglePipAutoEnter = onTogglePipAutoEnter,
+            onEnterPip = onEnterPip,
+        )
         state.steps.forEachIndexed { index, step ->
             StepDepthCard(stepNumber = index + 1, step = step)
         }
