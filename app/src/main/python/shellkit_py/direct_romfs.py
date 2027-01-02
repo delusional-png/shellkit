@@ -107,7 +107,7 @@ class DirectRomfsImage:
 
     _ARCHIVE_EXTS = (
         ".pak", ".utoc", ".ucas", ".arc", ".cpk", ".zip", ".bdt", ".pkz",
-        ".trpfs", ".pdat", ".mvgl", ".tiger", ".resources", ".vfs", ".sarc", ".szs", ".drp",
+        ".trpfs", ".pdat", ".mvgl", ".tiger", ".resources", ".vfs", ".sarc", ".szs", ".drp", ".ipk", ".fbq",
     )
     _LOOSE_SHADER_EXTS = (
         ".fxbnvn", ".nvn", ".glsl", ".shbin", ".bnsh", ".bahs", ".sharc",

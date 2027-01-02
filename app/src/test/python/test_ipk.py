@@ -9,9 +9,9 @@ import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[3]
-PACKER = ROOT / "app/src/main/python/peanuts_packer"
-sys.path[:0] = [str(PACKER), str(PACKER / "formats")]
+ROOT = Path(__file__).resolve().parents[2] / "main" / "python"
+PACKER = ROOT / "peanuts_packer"
+sys.path[:0] = [str(ROOT), str(PACKER), str(PACKER / "formats")]
 
 import shader_readers as sr
 import ssr_ipk
@@ -129,6 +129,7 @@ class TestSsrIpk(unittest.TestCase):
             p = Path(td) / "bad.ipk"
             p.write_bytes(ssr_ipk.IPK_MAGIC + b"\xff" * 64)
             fake_ss = SimpleNamespace(
+                open=open,
                 scan_blob=lambda *a: None,
                 glslc_shaders=lambda *a, **kw: [],
                 uniq_keys=lambda f: {},
@@ -145,6 +146,7 @@ class TestSsrIpk(unittest.TestCase):
             p = Path(td) / "bundle_nn.ipk"
             p.write_bytes(raw)
             fake_ss = SimpleNamespace(
+                open=open,
                 scan_blob=lambda data, label, out: None,
                 glslc_shaders=lambda data, label, need=False: (seen_labels.append(label), [(label + "#GLSLC@0x6", "ps", b"c", b"k")])[1],
                 uniq_keys=lambda f: {x[0]: x for x in f},
@@ -155,6 +157,25 @@ class TestSsrIpk(unittest.TestCase):
             self.assertEqual(rel, "bundle_nn.ipk")
             self.assertEqual(seen_labels, ["/bundle_nn.ipk/enginedata/shaders/compiled/nx/renderpct.fxb"])
             self.assertEqual(len(keys), 1)
+
+
+    def test_scan_supports_virtual_shellkit_romfs_path(self):
+        fxb_payload = b"HEADER" + ssr_ipk._GLSLC_MAGIC + b"BODY"
+        raw = _build_ipk([("enginedata/shaders/compiled/nx/", "renderpct.fxb", fxb_payload, "zlib", 1)])
+        vpath = "shellkit-romfs:01005FF002E2A000/bundle_nn.ipk"
+        seen_labels = []
+        fake_ss = SimpleNamespace(
+            open=lambda p, m="rb": io.BytesIO(raw) if p == vpath else (_ for _ in ()).throw(FileNotFoundError(p)),
+            scan_blob=lambda data, label, out: None,
+            glslc_shaders=lambda data, label, need=False: (seen_labels.append(label), [(label + "#GLSLC@0x6", "ps", b"c", b"k")])[1],
+            uniq_keys=lambda f: {x[0]: x for x in f},
+            var_pairs=lambda f: set(),
+        )
+        found = []
+        rel, keys, pairs, trees = ssr_ipk.scan(fake_ss, vpath, "bundle_nn.ipk", raw[:16], (vpath, "bundle_nn.ipk"), found, {})
+        self.assertEqual(rel, "bundle_nn.ipk")
+        self.assertEqual(seen_labels, ["/bundle_nn.ipk/enginedata/shaders/compiled/nx/renderpct.fxb"])
+        self.assertEqual(len(keys), 1)
 
 
 if __name__ == "__main__":

@@ -59,7 +59,9 @@ def _decode_name(raw):
 
 
 def _try_parse_entries(tbl, start, num_files, base_offset, file_size):
-    if num_files <= 0 or num_files > _MAX_ENTRIES or start > base_offset:
+    if num_files == 0:
+        return (start, []) if start == base_offset else None
+    if num_files < 0 or num_files > _MAX_ENTRIES or start > base_offset:
         return None
     pos = start
     entries = []
@@ -207,8 +209,9 @@ def iter_ipk_shader_members(f, file_size):
 
 
 def scan(ss, path, rel, head, args, found, trees):
-    file_size = os.path.getsize(path)
-    with open(path, 'rb') as f:
+    with ss.open(path, 'rb') as f:
+        f.seek(0, os.SEEK_END)
+        file_size = f.tell()
         members = iter_ipk_shader_members(f, file_size)
         if members is None:
             return None

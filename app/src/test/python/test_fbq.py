@@ -1,4 +1,5 @@
 """Tests for Frozenbyte FBQ v2/v3 archive shader extraction (ssr_fbq)."""
+import io
 import os
 import struct
 import sys
@@ -62,6 +63,7 @@ def _build_fbq(version: int, entries: list[tuple[str, int, int, bytes]]) -> byte
 
 
 class _DummySS:
+    open = staticmethod(open)
     os = os
 
     def __init__(self):
@@ -148,6 +150,18 @@ class FbqReaderTests(unittest.TestCase):
             ss = _DummySS()
             res = ssr_fbq.scan(ss, p, 'broken.fbq', bad[:16], (p, 'broken.fbq'), [], {})
             self.assertIsNone(res)
+
+
+    def test_scan_supports_virtual_shellkit_romfs_path(self):
+        raw_shader = b'BNSH\x00\x00\x00\x00' + b'A' * 32
+        fbq = _build_fbq(3, [('data/shader/virtual.bin', 0, len(raw_shader), raw_shader)])
+        vpath = 'shellkit-romfs:0100000000000000/shader1.fbq'
+        ss = _DummySS()
+        ss.open = lambda p, m='rb': io.BytesIO(fbq) if p == vpath else (_ for _ in ()).throw(FileNotFoundError(p))
+        found = []
+        res = ssr_fbq.scan(ss, vpath, 'shader1.fbq', fbq[:16], (vpath, 'shader1.fbq'), found, {})
+        self.assertIsNotNone(res)
+        self.assertEqual(len(res[1]), 1)
 
 
 if __name__ == '__main__':

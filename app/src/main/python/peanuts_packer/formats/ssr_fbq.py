@@ -147,8 +147,10 @@ def iter_fbq_members(f, fsize, version, data_base, entries, skip_media=True):
 
 
 def scan(ss, path, rel, head, args, found, trees):
-    fsize = os.path.getsize(path)
-    with open(path, 'rb') as f:
+    with ss.open(path, 'rb') as f:
+        f.seek(0, os.SEEK_END)
+        fsize = f.tell()
+        f.seek(0)
         parsed = _read_index(f, fsize)
         if parsed is None:
             return None

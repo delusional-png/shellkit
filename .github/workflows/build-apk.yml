@@ -49,6 +49,8 @@ jobs:
           python3 app/src/test/python/test_runner_contract.py
           python3 app/src/test/python/test_cpck_zip.py
           python3 app/src/test/python/test_ue3_64bit.py
+          python3 app/src/test/python/test_fbq.py
+          python3 app/src/test/python/test_ipk.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
