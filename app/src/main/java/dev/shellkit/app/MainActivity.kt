@@ -2342,9 +2342,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pushLiveConsoleLine(rawLine: String, replaceIfPrefix: String? = null) {
-        val clean = rawLine.replace('
-', ' ').replace('
-', ' ').trim().take(180)
+        val clean = rawLine.replace('\r', ' ').replace('\n', ' ').trim().take(180)
         if (clean.isEmpty()) return
         val snapshot = synchronized(liveLogLock) {
             if (replaceIfPrefix != null && liveLogBuffer.lastOrNull()?.startsWith(replaceIfPrefix) == true) {
